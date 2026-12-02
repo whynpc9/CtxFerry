@@ -46,3 +46,32 @@ func TestUnchangedParentDoesNotCoupleDocuments(t *testing.T) {
 		t.Fatal(e, selected, blocked)
 	}
 }
+
+func TestPlanDropsSupersededBodies(t *testing.T) {
+	project, doc, keeper := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	withBody := func(id, revision, object string) []byte {
+		var r map[string]any
+		json.Unmarshal(planRecord(id, "context", project, revision), &r)
+		r["payload"] = map[string]any{"body": objectManifest{"text/markdown", 1, object}}
+		b, _ := json.Marshal(r)
+		return b
+	}
+	old := withBody(doc, "old", "old")
+	remote := map[string][]byte{
+		recordPath(project): planRecord(project, "project", "", "p"),
+		recordPath(doc):     old,
+		recordPath(keeper):  withBody(keeper, "k", "shared"),
+		"objects/old":       []byte("o"),
+		"objects/shared":    []byte("s"),
+		"objects/orphan":    []byte("x"),
+	}
+	merged, selected, _, _, e := planOperations(remote, map[string][]byte{"objects/new": []byte("n")}, []operation{{doc, old, withBody(doc, "new", "new"), "d"}})
+	if e != nil || len(selected) != 1 {
+		t.Fatal(e, selected)
+	}
+	for path, want := range map[string]bool{"objects/new": true, "objects/shared": true, "objects/old": false, "objects/orphan": false} {
+		if _, ok := merged[path]; ok != want {
+			t.Fatalf("%s present=%v", path, ok)
+		}
+	}
+}

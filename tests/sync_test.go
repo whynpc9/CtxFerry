@@ -305,6 +305,11 @@ func TestPendingBeforeRejectedPushAndRestart(t *testing.T) {
 	if string(status.Data["state"]) != `"pending"` {
 		t.Fatal("lost pending")
 	}
+	// Local-only notes stay writable; shared edits wait for reconciliation.
+	local := obj(t, putDoc(t, h, "local", "private note", "local-only", "full").Success(t), "document")
+	edited := obj(t, putDoc(t, h, "local", "edited note", "local-only", "full", local["id"].(string), "--if-revision", local["revision"].(string)).Success(t), "document")
+	failure(t, putDoc(t, h, "local", "now shared", "shared", "full", edited["id"].(string), "--if-revision", edited["revision"].(string)), "push-pending")
+	failure(t, putDoc(t, h, "another", "shared body", "shared", "full"), "push-pending")
 	// The candidate exists durably even though the remote rejected it.
 	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces/default/catalog.sqlite"))
 	if err != nil {

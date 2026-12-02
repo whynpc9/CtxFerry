@@ -275,8 +275,9 @@ func (d *desktop) backupReceipt(c *ui.Context) {
 	})
 	card(c).Children(func() {
 		cardHeader(c, icFile, "Recovery guide", "Restore republishes under a new epoch. Local recovery rebuilds a device in a new data directory.", nil)
-		mono(c, "ctxferry workspace restore --from <backup> --if-head <head> --new-epoch <epoch>")
-		mono(c, "ctxferry workspace recover-local --from <backup>")
+		from := shellArgument(result.Destination)
+		mono(c, "ctxferry workspace restore --from "+from+" --new-epoch --if-head <current-head>")
+		mono(c, "ctxferry workspace recover-local --from "+from+" --data-dir <new-data-dir>")
 		ui.Button(c, "Open recovery guide").AlignSelf(ui.Start).OnClick(func() {
 			_ = mygo.Shell.OpenExternal("https://github.com/whynpc9/CtxFerry/blob/main/docs/content/recovery.md")
 		})

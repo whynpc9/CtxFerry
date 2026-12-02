@@ -79,6 +79,17 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	if d.skills.project != projectID || d.skills.name != "sample-skill" {
 		t.Fatalf("Skills route did not retain Project ID: %+v", d.skills.entries)
 	}
+	// Device-wide Skills must not keep the Project scope viewed before it.
+	click("Catalog")
+	click("Open device-wide Skills")
+	if d.skills.project != "" {
+		t.Fatalf("device-wide Skills kept Project %s", d.skills.project)
+	}
+	d.navigate(desktopRoute{Page: pageSkills, ProjectID: projectID})
+	window.Frame()
+	if d.skills.project != projectID || d.skills.name != "sample-skill" {
+		t.Fatalf("Skills route did not return to the Project: %+v", d.skills.entries)
+	}
 	click("Preview install…")
 	see("install plan")
 	see("Confirm install")

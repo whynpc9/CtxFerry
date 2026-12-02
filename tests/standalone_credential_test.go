@@ -294,6 +294,8 @@ func TestBatchEnvImport(t *testing.T) {
 	h.Run(t, "profile", "select", "staging", "--format=json").Success(t)
 	h.Run(t, "profile", "map-resource", "staging", "agent", "db", resourceID, "--format=json").Success(t)
 	mapped := []string{"onboard", "import-env", env, "--project=checkout", "--task=agent", "--field=DATABASE_URL", "--like=openai", "--key=STAGING_DB"}
+	// A mapped slot keeps its Resource, so a --resource nothing needs is refused.
+	failure(t, run(append(mapped, "--resource="+resourceID)...), "usage")
 	staged := confirm(mapped).Success(t)
 	if string(staged.Data["profile"]) != `"staging"` || importResult(t, staged).Binding.ResourceID != resourceID {
 		t.Fatalf("import ignored the selected Profile or its Resource mapping: %s %s", staged.Data["profile"], staged.Data["imports"])

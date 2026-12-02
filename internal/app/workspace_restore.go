@@ -288,12 +288,7 @@ func (a App) RestoreWorkspace(ctx context.Context, source, expected string, newE
 		if err != nil {
 			return result, err
 		}
-		if r.Value.Body != nil {
-			path := "objects/" + r.Value.Body.SHA256
-			files[path] = current[path]
-		}
-		if r.Kind == artifactKind && r.Artifact.Omitted == "" {
-			path := r.Artifact.objectPath()
+		for _, path := range r.publishedObjectPaths() {
 			files[path] = current[path]
 		}
 	}

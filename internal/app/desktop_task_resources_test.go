@@ -35,7 +35,8 @@ func TestDesktopTaskResourcesResolveProbeEvidence(t *testing.T) {
 	}
 	task, err := a.AddTask(ctx, projectID, checkout, "shared", TaskSpec{
 		Name: "check-db", Purpose: "Check database", MembershipID: bound.Binding.MembershipID, WorkingDirectory: ".", Program: "check", Argv: []string{},
-		ResourceSlots: []TaskResourceSlot{{Name: "db", Kind: "database", Stage: "dev"}},
+		// The unmapped cache slot must not hide evidence for the mapped one.
+		ResourceSlots: []TaskResourceSlot{{Name: "db", Kind: "database", Stage: "dev"}, {Name: "cache", Kind: "cache", Stage: "dev"}},
 	})
 	if err != nil {
 		t.Fatal(err)

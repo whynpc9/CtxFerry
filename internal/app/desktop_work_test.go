@@ -176,3 +176,35 @@ func TestDesktopArtifactAvailabilityAndIntegrity(t *testing.T) {
 		t.Fatalf("missing artifact state: %+v, %v", list, err)
 	}
 }
+
+func TestDesktopArtifactsNewestFirst(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	a := App{DataDir: filepath.Join(root, "catalog")}
+	if _, err := a.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	project, err := a.BindProject(ctx, t.TempDir(), "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added []string
+	for _, name := range []string{"first", "second", "third"} {
+		path := filepath.Join(root, name+".txt")
+		if err := os.WriteFile(path, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		item, err := a.AddArtifact(ctx, project.Project.ID, root, path, ArtifactRegistration{
+			Type: "text/plain", Sensitivity: "internal", CacheLimit: DefaultArtifactCacheLimit,
+			Provenance: &RunProvenance{SourceRevision: "test-revision", Profile: "none", Command: []string{name}, Summary: name},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		added = append(added, item.ID)
+	}
+	list, err := a.ListDesktopArtifacts(ctx, project.Project.ID)
+	if err != nil || len(list) != 3 || list[0].ID != added[2] || list[2].ID != added[0] {
+		t.Fatalf("not newest first: %+v, %v", list, err)
+	}
+}

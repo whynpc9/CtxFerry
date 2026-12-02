@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -346,4 +347,17 @@ func TestContextUsesSharedGitResolver(t *testing.T) {
 	}
 	// The global selector must work before the command as well as after it.
 	h.Run(t, "--project", field(t, project, "project"), "context", "get", id, "--format=json").Success(t)
+}
+
+func TestContextSearchAcceptsCursor(t *testing.T) {
+	h := contextHarness(t)
+	ids := []string{
+		field(t, putDoc(t, h, "first", "needle one", "local-only", "full").Success(t), "document"),
+		field(t, putDoc(t, h, "second", "needle two", "local-only", "full").Success(t), "document"),
+	}
+	slices.Sort(ids)
+	ds := documents(t, h.Run(t, "context", "search", "needle", "--cursor", ids[0], "--format=json").Success(t))
+	if len(ds) != 1 || ds[0]["id"] != ids[1] {
+		t.Fatal("search ignored its cursor", ds)
+	}
 }

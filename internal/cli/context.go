@@ -120,9 +120,10 @@ func contextCommand(ctx context.Context, invoke func(func(app.App) (any, error))
 		})
 	}
 	search := &cobra.Command{Use: "search <keywords>", Short: "Literal keyword search over agent-visible content (up to 100 results)", Args: cobra.ExactArgs(1)}
+	search.Flags().StringVar(&cursor, "cursor", "", "Continue the results after this UUID")
 	search.RunE = func(cmd *cobra.Command, args []string) error {
 		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			return a.QueryContext(ctx, *selector, cwd, "search", args[0], "")
+			return a.QueryContext(ctx, *selector, cwd, "search", args[0], cursor)
 		})
 	}
 	for _, cmd := range []*cobra.Command{show, get, search} {

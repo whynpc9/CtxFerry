@@ -207,12 +207,12 @@ func planEnvImport(ctx context.Context, q taskReader, loc configurationLocation,
 		item := EnvImportItem{Field: field, Requirement: req, Recover: in.recovers(field)}
 		var resourceID string
 		if !req.standalone() {
-			mapping, mapped, err := envResourceMapping(ctx, q, &cfg, task, req, resource)
+			mapping, mapped, used, err := envResourceMapping(ctx, q, &cfg, task, req, resource)
 			if err != nil {
 				return out, err
 			}
-			usedResource = usedResource || resource != nil
-			if resource == nil {
+			usedResource = usedResource || used
+			if !used {
 				revisions = append(revisions, mapped.Revision)
 			}
 			resources[field], resourceID, item.ResourcePurpose = mapping, mapping.ResourceID, mapped.Purpose
@@ -228,7 +228,7 @@ func planEnvImport(ctx context.Context, q taskReader, loc configurationLocation,
 		plan.Imports = append(plan.Imports, item)
 	}
 	if resource != nil && !usedResource {
-		return out, Fail("usage", "--resource applies only to requirements attached to a Resource slot")
+		return out, Fail("usage", "--resource applies only to requirements whose Resource slot the Profile does not map yet")
 	}
 	if len(cfg.ResourceMappings) > 512 || len(cfg.SecretMappings)+len(plan.Imports) > 512 {
 		return out, Fail("size-limit", "Profile has no capacity for another mapping")
@@ -269,27 +269,24 @@ func envRequirement(task Task, in EnvImport, field string) (CredentialRequiremen
 }
 
 // envResourceMapping returns the Resource mapping a slot-attached requirement
-// imports with: the selected Resource, added to cfg when the slot is not yet
-// mapped, or the Profile's existing mapping when none is selected.
-func envResourceMapping(ctx context.Context, q taskReader, cfg *configuration, task Task, req CredentialRequirement, selected *Resource) (ResourceMapping, Resource, error) {
-	if selected == nil {
+// imports with: the Profile's existing mapping, else the selected Resource,
+// added to cfg. used reports whether the selection was applied, so a batch can
+// mix mapped and unmapped slots and still refuse a selection nothing needs.
+func envResourceMapping(ctx context.Context, q taskReader, cfg *configuration, task Task, req CredentialRequirement, selected *Resource) (mapping ResourceMapping, resource Resource, used bool, err error) {
+	mapped := slices.ContainsFunc(cfg.ResourceMappings, func(m ResourceMapping) bool { return m.TaskID == task.ID && m.Slot == req.ResourceSlot })
+	if mapped || selected == nil {
 		resource, err := secretResource(ctx, q, *cfg, task, req)
 		if err != nil && Classify(err).Code == "binding-missing" {
-			return ResourceMapping{}, resource, Fail("usage", "choose the Resource for slot "+req.ResourceSlot+" with --resource")
+			return ResourceMapping{}, resource, false, Fail("usage", "choose the Resource for slot "+req.ResourceSlot+" with --resource")
 		}
-		return ResourceMapping{TaskID: task.ID, Slot: req.ResourceSlot, ResourceID: resource.ID}, resource, err
+		return ResourceMapping{TaskID: task.ID, Slot: req.ResourceSlot, ResourceID: resource.ID}, resource, false, err
 	}
 	if selected.Policy.Storage != "shared" || !compatibleResource(task.TaskSpec, req.ResourceSlot, selected.ResourceSpec) {
-		return ResourceMapping{}, *selected, Fail("incompatible", "Task and Resource must be shared and the Resource must match the slot kind and stage")
+		return ResourceMapping{}, *selected, false, Fail("incompatible", "Task and Resource must be shared and the Resource must match the slot kind and stage")
 	}
-	mapping := ResourceMapping{TaskID: task.ID, Slot: req.ResourceSlot, ResourceID: selected.ID}
-	i := slices.IndexFunc(cfg.ResourceMappings, func(m ResourceMapping) bool { return m.TaskID == task.ID && m.Slot == req.ResourceSlot })
-	if i < 0 {
-		cfg.ResourceMappings = append(cfg.ResourceMappings, mapping)
-	} else if cfg.ResourceMappings[i] != mapping {
-		return mapping, *selected, Fail("resource-mapping-exists", "this Profile already maps the Task slot to another Resource")
-	}
-	return mapping, *selected, nil
+	mapping = ResourceMapping{TaskID: task.ID, Slot: req.ResourceSlot, ResourceID: selected.ID}
+	cfg.ResourceMappings = append(cfg.ResourceMappings, mapping)
+	return mapping, *selected, true, nil
 }
 
 func (in EnvImport) validate() error {
