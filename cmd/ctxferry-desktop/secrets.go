@@ -251,7 +251,7 @@ func (d *desktop) unmappedSlotHandoff(c *ui.Context, requirement app.DesktopCred
 		cardHeader(c, icLink, "Resolve the Resource slot first", "A credential mapping must match the Resource mapped to this requirement's slot.", nil)
 		detail(c, "Required slot", s.slot.Status.ResourceSlot)
 		muted(c, "Choose the intended Resource in Resources & environments, copy its full Resource UUID into this command, then run it and Refresh.")
-		d.commandBlock(c, desktopCommand(d.core.DataDir, "profile", "map-resource", s.profile, s.task, s.slot.Status.ResourceSlot, "<resource-uuid>"), true)
+		d.commandBlock(c, desktopCommand(d.core.DataDir, "profile", "map-resource", s.profile, s.task, s.slot.Status.ResourceSlot, "<resource-uuid>", "--project", s.project), true)
 		d.afterRun(c, "After the slot is mapped and reread, the compatible shared reference preview becomes available.")
 		ui.Button(c, "Open Resources & environments").AlignSelf(ui.Start).OnClick(func() {
 			d.navigate(desktopRoute{Page: pageFleet, ProjectID: s.project})

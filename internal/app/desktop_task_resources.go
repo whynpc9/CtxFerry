@@ -38,6 +38,10 @@ func (a App) DesktopTaskResources(ctx context.Context, projectID, profile, taskI
 	out := make([]DesktopTaskResource, 0, len(task.ResourceSlots))
 	for _, slot := range task.ResourceSlots {
 		id, err := mappedResourceID(cfg, task, slot.Name)
+		if err != nil && Classify(err).Code == "binding-missing" {
+			// The view reports an unmapped slot without hiding the others.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +55,12 @@ func (a App) DesktopTaskResources(ctx context.Context, projectID, profile, taskI
 		return nil, err
 	}
 	for i := range out {
-		fleet, err := a.DesktopFleetView(ctx, projectID, out[i].Resource.ID)
+		// A slot may map a Resource owned by another Project. Read its
+		// evidence there, and only while this device subscribes to it.
+		fleet, err := a.DesktopFleetView(ctx, out[i].Resource.Scope.ID, out[i].Resource.ID)
+		if err != nil && Classify(err).Code == "not-subscribed" {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

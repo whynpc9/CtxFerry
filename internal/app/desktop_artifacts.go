@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
+	"time"
 )
 
 type DesktopArtifact struct {
@@ -59,6 +61,11 @@ func (a App) ListDesktopArtifacts(ctx context.Context, project string) ([]Deskto
 		}
 		out = append(out, artifact)
 	}
+	// The desktop lists newest first. Local and synced rows come from separate
+	// ascending reads; reversing first keeps equal timestamps newest first too.
+	created := func(m DesktopArtifact) time.Time { t, _ := time.Parse(time.RFC3339Nano, m.CreatedAt); return t }
+	slices.Reverse(out)
+	slices.SortStableFunc(out, func(x, y DesktopArtifact) int { return created(y).Compare(created(x)) })
 	return out, nil
 }
 

@@ -173,12 +173,13 @@ func (a App) ImportOnboardingNote(ctx context.Context, path string, in NoteImpor
 			Storage: in.Policy.Storage, Disclosure: in.Policy.AgentDisclosure,
 		}
 		var document ContextDoc
-		if err = writeContext(ctx, c, state.ProjectID, input, &document); err != nil {
+		shared, err := writeContext(ctx, c, state.ProjectID, input, &document)
+		if err != nil {
 			return false, err
 		}
 		receipt.DocumentID = document.ID
 		_, err = c.ExecContext(ctx, "INSERT INTO onboarding_notes(path,fingerprint,document_id) VALUES(?,?,?)", path, fingerprint, document.ID)
-		return in.Policy.Storage == "shared", err
+		return shared, err
 	})
 	return receipt, err
 }

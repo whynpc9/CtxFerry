@@ -259,7 +259,10 @@ func limitPublicationUnits(remote, local map[string][]byte, ops []operation, edg
 	return nil
 }
 
-func pruneLargeEvidence(files map[string][]byte) error {
+// Drop objects no record references, such as a replaced document body, so
+// they stop counting toward the current tree. Published history keeps them
+// for an explicit restore from an earlier commit.
+func pruneUnreferencedObjects(files map[string][]byte) error {
 	used := map[string]bool{}
 	for path, b := range files {
 		if !strings.HasPrefix(path, "records/") {
@@ -269,12 +272,12 @@ func pruneLargeEvidence(files map[string][]byte) error {
 		if err != nil {
 			return err
 		}
-		if r.Kind == artifactKind && r.Artifact.Omitted == "" {
-			used[r.Artifact.objectPath()] = true
+		for _, object := range r.publishedObjectPaths() {
+			used[object] = true
 		}
 	}
-	for path, data := range files {
-		if strings.HasPrefix(path, "objects/") && len(data) > BodyLimit && !used[path] {
+	for path := range files {
+		if strings.HasPrefix(path, "objects/") && !used[path] {
 			delete(files, path)
 		}
 	}

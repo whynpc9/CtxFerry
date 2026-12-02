@@ -185,8 +185,8 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 		result = map[string]any{"help": cmd.UsageString()}
 		return nil
 	}
-	project.RunE = root.RunE
 	root.AddCommand(skillCommand(ctx, invoke))
+	rejectUnknownSubcommands(root, root.RunE)
 	root.SetContext(ctx)
 	command, err := root.ExecuteC()
 	if taskRan {
@@ -371,4 +371,27 @@ func render(w io.Writer, result any) error {
 		_, err = fmt.Fprintf(w, "Repository: %s\nRemote alias: %s\n", r["repositoryId"], r["remote"])
 	}
 	return err
+}
+
+// Cobra treats an unknown word under a nested group as an argument and shows
+// help successfully. Make every group print help when bare and reject stray
+// words as usage errors, as the root already does.
+func rejectUnknownSubcommands(cmd *cobra.Command, help func(*cobra.Command, []string) error) {
+	for _, child := range cmd.Commands() {
+		if !child.HasSubCommands() {
+			continue
+		}
+		if child.Args == nil {
+			child.Args = func(c *cobra.Command, args []string) error {
+				if len(args) > 0 {
+					return app.Fail("usage", fmt.Sprintf("unknown command %q for %q", args[0], c.CommandPath()))
+				}
+				return nil
+			}
+		}
+		if !child.Runnable() {
+			child.RunE = help
+		}
+		rejectUnknownSubcommands(child, help)
+	}
 }

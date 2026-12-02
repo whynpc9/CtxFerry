@@ -958,8 +958,13 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 		return result, err
 	}
 	if len(selected) == 0 {
+		// Held operations stay queued, as a later status read reports.
 		result.Head = head
+		result.Pending = len(ops)
 		result.State = "synced"
+		if result.Pending > 0 {
+			result.State = "pending"
+		}
 		if len(conflicts) > 0 {
 			result.State = "conflict"
 			_, err = db.ExecContext(ctx, "UPDATE sync_state SET outcome='conflict'")
@@ -1016,11 +1021,8 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	result.Head = candidate
 	result.History = syncHistory(candidateHistory)
 	result.State = "synced"
-	for _, reason := range blocked {
-		if reason == publicationBudgetReason {
-			result.State = "pending"
-			break
-		}
+	if result.Pending > 0 {
+		result.State = "pending"
 	}
 	if len(conflicts) > 0 {
 		result.State = "conflict"

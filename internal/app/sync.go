@@ -594,11 +594,15 @@ func (a App) PreviewSync(ctx context.Context) (SyncResult, error) {
 	for _, path := range paths {
 		r.Files = append(r.Files, UploadFile{path, len(files[path]), digest(files[path])})
 	}
-	raw, err := json.Marshal(files)
-	if err != nil {
-		return r, err
-	}
-	_, err = db.ExecContext(ctx, "INSERT OR IGNORE INTO sync_previews VALUES(?,?,?)", fingerprint, fingerprint, string(raw))
+	// Approval needs only the fingerprint. Earlier versions also kept each
+	// preview's full snapshot, so clear those bytes while recording this one.
+	err = store.Write(ctx, db, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, "UPDATE sync_previews SET files='' WHERE files<>''"); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, "INSERT OR IGNORE INTO sync_previews VALUES(?,?,'')", fingerprint, fingerprint)
+		return err
+	})
 	return r, err
 }
 

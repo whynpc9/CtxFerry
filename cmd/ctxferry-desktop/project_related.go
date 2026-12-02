@@ -278,7 +278,7 @@ func (p *projectPage) taskDetail(c *ui.Context, task app.Task) {
 				}
 				if p.host != nil {
 					linkButton(c, "Open Resource "+evidence.Resource.Identity, icArrowR).AlignSelf(ui.Start).OnClick(func() {
-						p.host.navigate(desktopRoute{Page: pageFleet, ProjectID: p.target.ProjectID, RecordID: evidence.Resource.ID})
+						p.host.navigate(desktopRoute{Page: pageFleet, ProjectID: evidence.Resource.Scope.ID, RecordID: evidence.Resource.ID})
 					})
 				}
 			})
@@ -341,7 +341,7 @@ func (p *projectPage) taskTrustView(c *ui.Context, task app.Task) {
 				case r.review != nil:
 					profile = r.review.Profile
 				}
-				p.host.commandBlock(c, desktopCommand(p.host.core.DataDir, trustPreviewArgs(task.ID, profile, p.checkoutChoice)...), false)
+				p.host.commandBlock(c, desktopCommand(p.host.core.DataDir, trustPreviewArgs(p.target.ProjectID, task.ID, profile, p.checkoutChoice)...), false)
 			}
 		})
 	})
@@ -349,9 +349,10 @@ func (p *projectPage) taskTrustView(c *ui.Context, task app.Task) {
 
 // trustPreviewArgs builds the trust preview handoff. The profile is the
 // selected one, else the one the review resolved, such as the implicit
-// default; when it is empty the CLI resolves the Profile itself.
-func trustPreviewArgs(taskID, profile, checkout string) []string {
-	args := []string{"task", "trust", "preview", taskID}
+// default; when it is empty the CLI resolves the Profile itself. The explicit
+// Project keeps the command valid from a terminal outside the checkout.
+func trustPreviewArgs(projectID, taskID, profile, checkout string) []string {
+	args := []string{"task", "trust", "preview", taskID, "--project", projectID}
 	if profile != "" {
 		args = append(args, "--profile", profile)
 	}

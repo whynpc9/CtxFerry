@@ -104,7 +104,8 @@ func (d *desktop) enterWorkPage(refresh bool) {
 	}
 	switch d.route.Page {
 	case pageSkills:
-		if d.route.ProjectID != "" && d.route.ProjectID != d.skills.project {
+		// An empty route Project is the device-wide Skill catalog.
+		if d.route.ProjectID != d.skills.project {
 			d.setSkillProject(d.route.ProjectID)
 		} else if !d.skills.loading && !d.skills.busy && (refresh || !d.skills.loaded) {
 			d.loadSkills()
@@ -125,10 +126,14 @@ func (d *desktop) loadWorkProjects(refresh bool) {
 		return
 	}
 	p.loading = true
-	desktopJob(d, func(ctx context.Context) ([]app.Project, error) { return d.core.ReadProjects(ctx, true) }, func(projects []app.Project, err error) {
+	// Scoped tools require a subscription, so offer subscribed Projects only.
+	desktopJob(d, func(ctx context.Context) ([]app.Project, error) { return d.core.ReadProjects(ctx, false) }, func(projects []app.Project, err error) {
 		p.items, p.err, p.loading, p.loaded = projects, err, false, true
 		if err != nil {
 			return
+		}
+		if !slices.ContainsFunc(projects, func(p app.Project) bool { return p.ID == d.catalogProject }) {
+			d.catalogProject = ""
 		}
 		if d.catalogProject == "" && len(projects) > 0 {
 			d.catalogProject = projects[0].ID

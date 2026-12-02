@@ -333,3 +333,16 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 		t.Fatal("recovery exposed a catalog with corrupt payloads", err)
 	}
 }
+
+func TestWorkspaceRestoreKeepsPrivateSkillAddedAfterBackup(t *testing.T) {
+	a, remote, _ := initializedSync(t)
+	source := filepath.Join(t.TempDir(), "backup")
+	a.Run(t, "workspace", "backup", "--to", source, "--format=json").Success(t)
+	skill := t.TempDir()
+	writeSkillFixture(t, filepath.Join(skill, "SKILL.md"), skillFixtureBody("late-private", "added after the backup"), 0600)
+	a.Run(t, "skill", "add", "--share", "private", "--local", skill, "--format=json").Success(t)
+	a.Run(t, "sync", "--format=json").Success(t)
+	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
+	a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", head, "--format=json").Success(t)
+	a.Run(t, "sync", "--format=json").Success(t)
+}

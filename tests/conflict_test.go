@@ -222,10 +222,17 @@ func TestProjectSlugCollisionKeepsUnrelatedSyncFlowing(t *testing.T) {
 	held := obj(t, putDoc(t, b, "held child", "local collision child", "shared", "full", "--project", bp).Success(t), "document")
 	a.Run(t, "sync", "--format=json").Success(t)
 	replaceShared(t, b, d, "independent upload")
+	rounds := []testcli.Response{}
 	for i := 0; i < 2; i++ {
-		b.Run(t, "sync", "--format=json").Success(t)
+		rounds = append(rounds, b.Run(t, "sync", "--format=json").Success(t))
 	}
 	status := b.Run(t, "sync", "status", "--format=json").Success(t)
+	for _, round := range rounds {
+		// Both the partial and the blocked-only round report the held queue.
+		if string(round.Data["state"]) != `"pending"` || string(round.Data["pending"]) != string(status.Data["pending"]) {
+			t.Fatal("round hid held work", round, status)
+		}
+	}
 	if !strings.Contains(string(status.Data["blocked"]), bp) || !strings.Contains(string(status.Data["blocked"]), held["id"].(string)) {
 		t.Fatal("collision not durable", status)
 	}

@@ -239,6 +239,9 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			}
 		}
 	}
+	if err := pruneUnreferencedObjects(f); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	return f, selected, conflicts, blocked, nil
 }
 func overlayTombstones(ctx context.Context, c *sql.Conn, files map[string][]byte) error {
@@ -629,7 +632,7 @@ func applyExplicit(ctx context.Context, c *sql.Conn, f map[string][]byte, r publ
 		return e
 	}
 	f[recordPath(r.ID)] = b
-	if e := pruneLargeEvidence(f); e != nil {
+	if e := pruneUnreferencedObjects(f); e != nil {
 		return e
 	}
 	// Validate the replacement in its published context, never an unchecked identity/payload.

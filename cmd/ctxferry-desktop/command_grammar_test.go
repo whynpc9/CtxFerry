@@ -67,7 +67,7 @@ func TestDesktopCommandsMatchCLIGrammar(t *testing.T) {
 // never pass an empty --profile.
 func TestTrustPreviewCommandMatchesCLIGrammar(t *testing.T) {
 	for _, profile := range []string{"", "default", "staging"} {
-		args := trustPreviewArgs("8d7f0a7e-2f5b-4c4f-9a59-6f1c3a9d2e10", profile, "checkout")
+		args := trustPreviewArgs("4b1f9c2e-7d3a-4e8f-b6c5-1a2d3e4f5a6b", "8d7f0a7e-2f5b-4c4f-9a59-6f1c3a9d2e10", profile, "checkout")
 		for i, arg := range args {
 			if arg == "--profile" && args[i+1] == "" {
 				t.Errorf("%v: empty --profile", args)

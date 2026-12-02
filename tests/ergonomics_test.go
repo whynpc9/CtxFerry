@@ -124,3 +124,19 @@ func TestContextPutDefaultsAndGetByTitle(t *testing.T) {
 	}
 	failure(t, h.Run(t, "context", "put", receipt.ID, "--if-revision", receipt.Revision, "--title", "Release notes", "--body", "x", "--format=json"), "invalid-document")
 }
+
+func TestUnknownNestedCommandIsUsageError(t *testing.T) {
+	h := gitHarness(t)
+	for _, args := range [][]string{{"workspace", "typo"}, {"context", "typo"}, {"sync", "typo"}, {"task", "trust", "typo"}} {
+		r := h.Run(t, append(args, "--format=json")...)
+		failure(t, r, "usage")
+		if r.ExitCode != 2 {
+			t.Fatal(args, r)
+		}
+	}
+	for _, args := range [][]string{{"workspace"}, {"context"}, {"workspace", "--help"}} {
+		if r := h.Run(t, append(args, "--format=json")...).Success(t); r.Data["help"] == nil {
+			t.Fatal(args, r)
+		}
+	}
+}
