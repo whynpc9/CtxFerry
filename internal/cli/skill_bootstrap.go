@@ -4,49 +4,49 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-func skillBootstrapCommand(ctx context.Context, invoke func(func(app.App) (any, error)) func(*cobra.Command, []string) error) *cobra.Command {
-	group := &cobra.Command{Use: "bootstrap", Short: "Manage the local CtxFerry agent entry"}
+func skillBootstrapCommand(_ context.Context, invoke func(func(app.App) (any, error)) func(*cobra.Command, []string) error) *cobra.Command {
+	group := &cobra.Command{Use: "bootstrap", Short: "Manage the user-level CtxFerry agent Skill"}
 	for _, action := range []string{"install", "uninstall"} {
-		var target, preview string
+		var dryRun, force bool
+		short := "Install the CtxFerry Skill in ~/.agents/skills and link it from ~/.claude/skills"
+		if action == "uninstall" {
+			short = "Remove the CtxFerry Skill from ~/.agents/skills and ~/.claude/skills"
+		}
 		cmd := &cobra.Command{
 			Use:   action,
-			Short: "Preview changes to the CtxFerry Skill and any managed instructions",
+			Short: short,
 			Args:  cobra.NoArgs,
 			RunE: invoke(func(a app.App) (any, error) {
-				return a.BootstrapAgentEntry(ctx, target, action, preview)
+				return a.BootstrapAgentEntry(action, dryRun, force)
 			}),
 		}
-		cmd.Flags().StringVar(&target, "target", "", "User-level target: codex, claude-code, cursor, or pi")
-		cmd.Flags().StringVar(&preview, "preview", "", "Apply the token from the current preview")
+		cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show the changes without making them")
+		cmd.Flags().BoolVar(&force, "force", false, "Replace or remove a ctxferry Skill that CtxFerry did not install")
 		group.AddCommand(cmd)
 	}
 	return group
 }
 
 func renderAgentEntry(w io.Writer, plan app.AgentEntryPlan) error {
-	if _, err := fmt.Fprintf(w, "%s bootstrap %s (%s)\n", plan.Target, plan.Action, plan.Status); err != nil {
+	if _, err := fmt.Fprintf(w, "ctxferry Skill %s (%s)\n", plan.Action, plan.Status); err != nil {
 		return err
 	}
 	for _, write := range plan.Writes {
-		if _, err := fmt.Fprintf(w, "  %s %s\n", write.Action, write.Path); err != nil {
+		line := fmt.Sprintf("  %s %s", write.Action, write.Path)
+		if write.Target != "" {
+			line += " -> " + write.Target
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err
 		}
-		if plan.Preview != "" && write.Content != "" {
-			for line := range strings.SplitSeq(strings.TrimSuffix(write.Content, "\n"), "\n") {
-				if _, err := fmt.Fprintf(w, "    %s\n", line); err != nil {
-					return err
-				}
-			}
-		}
 	}
-	if plan.Preview != "" {
-		_, err := fmt.Fprintf(w, "\nTo apply: ctxferry skill bootstrap %s --target %s --preview %s\n", plan.Action, plan.Target, plan.Preview)
+	if plan.DryRun && len(plan.Writes) > 0 {
+		_, err := fmt.Fprintf(w, "\nTo apply: ctxferry skill bootstrap %s\n", plan.Action)
 		return err
 	}
 	return nil

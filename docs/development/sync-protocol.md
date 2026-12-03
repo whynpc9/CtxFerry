@@ -134,7 +134,7 @@ the repository root:
 go test -count=1 ./tests \
   -run '^(TestFirstPrivatePublish|TestTwoDeviceSync|TestCredentialedRun)$'
 go test -count=1 ./tests \
-  -run '^(TestStandaloneCredentials|TestSkillBootstrapPreservesInstructions|TestSkillBootstrapCustomHomesAndOwnedFiles|TestSkillBootstrapNativeDiscoveryTargets)$'
+  -run '^(TestStandaloneCredentials|TestSkillBootstrapSharedLayout|TestSkillBootstrapLeavesForeignSkillsUnlessForced|TestSkillBootstrapCustomClaudeConfig)$'
 ```
 
 `TestFirstPrivatePublish` checks the negative storage-isolation boundary with

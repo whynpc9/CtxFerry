@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,11 +12,9 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
-const bootstrapMarker = "<!-- ctxferry:begin -->"
-
-func bootstrapRun(t *testing.T, h *testcli.Harness, target, action string, args ...string) testcli.Result {
+func bootstrapRun(t *testing.T, h *testcli.Harness, action string, args ...string) testcli.Result {
 	t.Helper()
-	return h.Run(t, append([]string{"skill", "bootstrap", action, "--target", target, "--format", "json"}, args...)...)
+	return h.Run(t, append([]string{"skill", "bootstrap", action, "--format", "json"}, args...)...)
 }
 
 func bootstrapPlan(t *testing.T, result testcli.Result) app.AgentEntryPlan {
@@ -45,255 +42,104 @@ func assertBootstrapAbsent(t *testing.T, path string) {
 	}
 }
 
-func TestSkillBootstrapPreservesInstructions(t *testing.T) {
-	for _, target := range []struct{ name, instructions, skills, original, newline string }{
-		{"codex", ".codex/AGENTS.md", ".agents/skills", "# Settings\nprivate codex text", "\n"},
-		{"claude-code", ".claude/CLAUDE.md", ".claude/skills", "# Settings\r\nprivate claude text", "\r\n"},
-	} {
-		t.Run(target.name, func(t *testing.T) {
-			h := testcli.New(t, binary)
-			h.Run(t, "init", "--format=json").Success(t)
-			home := skillHome(t, h)
-			instructions := filepath.Join(home, target.instructions)
-			skill := filepath.Join(home, target.skills, "ctxferry", "SKILL.md")
-			writeSkillFixture(t, instructions, target.original, 0640)
-			before := skillPaths(t, h.DataDir)
-
-			result := bootstrapRun(t, h, target.name, "install")
-			plan := bootstrapPlan(t, result)
-			if plan.Status != "ready" || plan.Preview == "" || len(plan.Writes) != 2 ||
-				plan.Writes[0].Path != skill || plan.Writes[1].Path != instructions ||
-				!strings.Contains(plan.Writes[0].Content, "ctxferry context show") ||
-				!strings.HasPrefix(plan.Writes[1].Content, target.newline+bootstrapMarker) ||
-				strings.Contains(result.Stdout, "private ") {
-				t.Fatalf("unexpected preview: %+v", result)
-			}
-			assertBootstrapFile(t, instructions, target.original)
-			assertBootstrapAbsent(t, filepath.Dir(skill))
-			if after := skillPaths(t, h.DataDir); !slices.Equal(before, after) {
-				t.Fatalf("preview wrote local state: %v -> %v", before, after)
-			}
-
-			changed := target.original + " with a user edit"
-			writeSkillFixture(t, instructions, changed, 0640)
-			failure(t, bootstrapRun(t, h, target.name, "install", "--preview", plan.Preview), "skill-entry-preview-stale")
-			assertBootstrapFile(t, instructions, changed)
-			assertBootstrapAbsent(t, filepath.Dir(skill))
-
-			plan = bootstrapPlan(t, bootstrapRun(t, h, target.name, "install"))
-			if applied := bootstrapPlan(t, bootstrapRun(t, h, target.name, "install", "--preview", plan.Preview)); applied.Status != "installed" {
-				t.Fatalf("install: %+v", applied)
-			}
-			assertBootstrapFile(t, skill, plan.Writes[0].Content)
-			installed := changed + plan.Writes[1].Content
-			assertBootstrapFile(t, instructions, installed)
-			if runtime.GOOS != "windows" {
-				if info, err := os.Stat(instructions); err != nil || info.Mode().Perm() != 0640 {
-					t.Fatalf("instruction mode: %v %v", info, err)
-				}
-			}
-			again := bootstrapPlan(t, bootstrapRun(t, h, target.name, "install", "--preview", plan.Preview))
-			if again.Status != "unchanged" || len(again.Writes) != 0 || again.Preview != "" {
-				t.Fatalf("repeat install: %+v", again)
-			}
-			assertBootstrapFile(t, instructions, installed)
-
-			removal := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall"))
-			assertBootstrapFile(t, instructions, installed)
-			assertBootstrapFile(t, skill, plan.Writes[0].Content)
-			if removal.Preview == "" || len(removal.Writes) != 3 {
-				t.Fatalf("uninstall preview: %+v", removal)
-			}
-			if applied := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall", "--preview", removal.Preview)); applied.Status != "uninstalled" {
-				t.Fatalf("uninstall: %+v", applied)
-			}
-			assertBootstrapAbsent(t, filepath.Dir(skill))
-			assertBootstrapFile(t, instructions, changed)
-			if again := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall")); again.Status != "unchanged" || len(again.Writes) != 0 {
-				t.Fatalf("repeat uninstall: %+v", again)
-			}
-		})
-	}
-}
-
-func TestSkillBootstrapCustomHomesAndOwnedFiles(t *testing.T) {
-	for _, tool := range []struct{ name, env, instructions string }{
-		{"codex", "CODEX_HOME", "AGENTS.md"},
-		{"claude-code", "CLAUDE_CONFIG_DIR", "CLAUDE.md"},
-	} {
-		t.Run(tool.name, func(t *testing.T) {
-			h := testcli.New(t, binary)
-			h.Run(t, "init", "--format=json").Success(t)
-			home := skillHome(t, h)
-			config := filepath.Join(home, "custom-agent")
-			h.ExtraEnv = append(h.ExtraEnv, tool.env+"="+config)
-			instructions := filepath.Join(config, tool.instructions)
-			skillRoot := filepath.Join(config, "skills")
-			if tool.name == "codex" {
-				skillRoot = filepath.Join(home, ".agents", "skills")
-			}
-			skill := filepath.Join(skillRoot, "ctxferry", "SKILL.md")
-
-			plan := bootstrapPlan(t, bootstrapRun(t, h, tool.name, "install"))
-			if len(plan.Writes) != 2 || plan.Writes[0].Path != skill ||
-				plan.Writes[1].Path != instructions || plan.Writes[1].Action != "create-file" {
-				t.Fatalf("custom path preview: %+v", plan)
-			}
-			assertBootstrapAbsent(t, config)
-			bootstrapPlan(t, bootstrapRun(t, h, tool.name, "install", "--preview", plan.Preview))
-
-			sibling := filepath.Join(filepath.Dir(skill), "user-notes.md")
-			writeSkillFixture(t, sibling, "user file", 0600)
-			remove := bootstrapPlan(t, bootstrapRun(t, h, tool.name, "uninstall"))
-			bootstrapPlan(t, bootstrapRun(t, h, tool.name, "uninstall", "--preview", remove.Preview))
-			assertBootstrapAbsent(t, instructions)
-			assertBootstrapAbsent(t, skill)
-			assertBootstrapFile(t, sibling, "user file")
-
-			failure(t, bootstrapRun(t, h, tool.name, "install"), "skill-name-collision")
-			bootstrapPlan(t, bootstrapRun(t, h, tool.name, "uninstall"))
-			assertBootstrapFile(t, sibling, "user file")
-		})
-	}
-}
-
-func TestSkillBootstrapNativeDiscoveryTargets(t *testing.T) {
-	for _, target := range []struct{ name, config, override string }{
-		{"cursor", ".cursor", ""},
-		{"pi", ".pi/agent", ""},
-		{"pi", "custom-pi", "PI_CODING_AGENT_DIR"},
-	} {
-		t.Run(target.name+"/"+target.config, func(t *testing.T) {
-			h := testcli.New(t, binary)
-			h.Run(t, "init", "--format=json").Success(t)
-			config := filepath.Join(skillHome(t, h), target.config)
-			if target.override != "" {
-				h.ExtraEnv = append(h.ExtraEnv, target.override+"="+config)
-			}
-			skill := filepath.Join(config, "skills", "ctxferry", "SKILL.md")
-			instructions := filepath.Join(config, "AGENTS.md")
-			writeSkillFixture(t, instructions, "user instructions\n", 0600)
-			before := skillPaths(t, h.DataDir)
-
-			plan := bootstrapPlan(t, bootstrapRun(t, h, target.name, "install"))
-			if plan.Status != "ready" || plan.Preview == "" || len(plan.Writes) != 1 ||
-				plan.Writes[0].Path != skill || plan.Writes[0].Action != "create" ||
-				!strings.Contains(plan.Writes[0].Content, "ctxferry context search") {
-				t.Fatalf("install preview: %+v", plan)
-			}
-			assertBootstrapAbsent(t, filepath.Dir(skill))
-			if after := skillPaths(t, h.DataDir); !slices.Equal(before, after) {
-				t.Fatalf("preview wrote local state: %v -> %v", before, after)
-			}
-
-			writeSkillFixture(t, skill, "unowned Skill", 0600)
-			failure(t, bootstrapRun(t, h, target.name, "install", "--preview", plan.Preview), "skill-name-collision")
-			if got := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall")); got.Status != "unchanged" {
-				t.Fatalf("unowned uninstall: %+v", got)
-			}
-			assertBootstrapFile(t, skill, "unowned Skill")
-			if err := os.RemoveAll(filepath.Dir(skill)); err != nil {
-				t.Fatal(err)
-			}
-
-			if got := bootstrapPlan(t, bootstrapRun(t, h, target.name, "install", "--preview", plan.Preview)); got.Status != "installed" {
-				t.Fatalf("install: %+v", got)
-			}
-			assertBootstrapFile(t, skill, plan.Writes[0].Content)
-			if got := bootstrapPlan(t, bootstrapRun(t, h, target.name, "install")); got.Status != "unchanged" || len(got.Writes) != 0 {
-				t.Fatalf("repeat install: %+v", got)
-			}
-			writeSkillFixture(t, skill, "edited Skill", 0600)
-			failure(t, bootstrapRun(t, h, target.name, "uninstall"), "skill-external-edit")
-			assertBootstrapFile(t, skill, "edited Skill")
-			writeSkillFixture(t, skill, plan.Writes[0].Content, 0600)
-
-			removal := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall"))
-			if removal.Preview == "" || len(removal.Writes) != 2 || removal.Writes[0].Path != skill || removal.Writes[0].Action != "remove" {
-				t.Fatalf("uninstall preview: %+v", removal)
-			}
-			assertBootstrapFile(t, skill, plan.Writes[0].Content)
-			if got := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall", "--preview", removal.Preview)); got.Status != "uninstalled" {
-				t.Fatalf("uninstall: %+v", got)
-			}
-			assertBootstrapAbsent(t, filepath.Dir(skill))
-			assertBootstrapFile(t, instructions, "user instructions\n")
-			if got := bootstrapPlan(t, bootstrapRun(t, h, target.name, "uninstall")); got.Status != "unchanged" {
-				t.Fatalf("repeat uninstall: %+v", got)
-			}
-		})
-	}
-}
-
-func TestSkillBootstrapKeepsLaterUserEdits(t *testing.T) {
-	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
+func bootstrapPaths(t *testing.T, h *testcli.Harness) (agents, claude string) {
 	home := skillHome(t, h)
-	instructions := filepath.Join(home, ".codex", "AGENTS.md")
-	skill := filepath.Join(home, ".agents", "skills", "ctxferry", "SKILL.md")
-	const original = "original user line"
-	const addition = "later user line\n"
-	writeSkillFixture(t, instructions, original, 0600)
-	plan := bootstrapPlan(t, bootstrapRun(t, h, "codex", "install"))
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "install", "--preview", plan.Preview))
-	block := plan.Writes[1].Content
-	editedBlock := strings.Replace(block, "For project context", "Changed project context", 1)
-	writeSkillFixture(t, instructions, original+editedBlock, 0600)
-	failure(t, bootstrapRun(t, h, "codex", "uninstall"), "skill-entry-conflict")
-	assertBootstrapFile(t, instructions, original+editedBlock)
-	assertBootstrapFile(t, skill, plan.Writes[0].Content)
-
-	writeSkillFixture(t, instructions, original+block+addition, 0600)
-	writeSkillFixture(t, skill, "user edited Skill", 0600)
-	failure(t, bootstrapRun(t, h, "codex", "uninstall"), "skill-external-edit")
-	assertBootstrapFile(t, instructions, original+block+addition)
-	assertBootstrapFile(t, skill, "user edited Skill")
-
-	writeSkillFixture(t, skill, plan.Writes[0].Content, 0600)
-	remove := bootstrapPlan(t, bootstrapRun(t, h, "codex", "uninstall"))
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "uninstall", "--preview", remove.Preview))
-	assertBootstrapFile(t, instructions, original+"\n"+addition)
-	assertBootstrapAbsent(t, skill)
+	return filepath.Join(home, ".agents", "skills", "ctxferry"), filepath.Join(home, ".claude", "skills", "ctxferry")
 }
 
-func TestSkillBootstrapNeverAdoptsAnUnownedBlock(t *testing.T) {
+func TestSkillBootstrapSharedLayout(t *testing.T) {
+	// Bootstrap needs no CtxFerry workspace, like `npx skills add -g`.
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
-	home := skillHome(t, h)
-	instructions := filepath.Join(home, ".codex", "AGENTS.md")
-	plan := bootstrapPlan(t, bootstrapRun(t, h, "codex", "install"))
-	block := plan.Writes[1].Content
-	writeSkillFixture(t, instructions, block, 0600)
-	failure(t, bootstrapRun(t, h, "codex", "install"), "skill-entry-conflict")
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "uninstall"))
-	assertBootstrapFile(t, instructions, block)
-	assertBootstrapAbsent(t, filepath.Join(home, ".agents"))
-}
+	agents, claude := bootstrapPaths(t, h)
+	instructions := filepath.Join(skillHome(t, h), ".codex", "AGENTS.md")
+	writeSkillFixture(t, instructions, "user instructions\n", 0600)
 
-func TestSkillBootstrapTargetsActiveCodexInstructions(t *testing.T) {
-	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
-	config := filepath.Join(skillHome(t, h), ".codex")
-	base := filepath.Join(config, "AGENTS.md")
-	override := filepath.Join(config, "AGENTS.override.md")
-	writeSkillFixture(t, base, "base instructions\n", 0600)
-	writeSkillFixture(t, override, "override instructions\n", 0600)
-
-	plan := bootstrapPlan(t, bootstrapRun(t, h, "codex", "install"))
-	if len(plan.Writes) != 2 || plan.Writes[1].Path != override {
-		t.Fatalf("expected active instructions in preview: %+v", plan)
+	dry := bootstrapPlan(t, bootstrapRun(t, h, "install", "--dry-run"))
+	if dry.Status != "planned" || !dry.DryRun || dry.Skill != agents || len(dry.Writes) != 2 ||
+		dry.Writes[0] != (app.AgentEntryChange{Path: agents, Action: "create"}) ||
+		dry.Writes[1] != (app.AgentEntryChange{Path: claude, Action: "link", Target: agents}) {
+		t.Fatalf("dry run: %+v", dry)
 	}
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "install", "--preview", plan.Preview))
-	assertBootstrapFile(t, base, "base instructions\n")
-	assertBootstrapFile(t, override, "override instructions\n"+plan.Writes[1].Content)
+	assertBootstrapAbsent(t, filepath.Dir(agents))
+	assertBootstrapAbsent(t, filepath.Dir(claude))
 
-	// A changed precedence does not redirect uninstall to an unowned file.
-	moved := filepath.Join(config, "saved.md")
-	if err := os.Rename(override, moved); err != nil {
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "install")); got.Status != "installed" || len(got.Writes) != 2 {
+		t.Fatalf("install: %+v", got)
+	}
+	skill, err := os.ReadFile(filepath.Join(agents, "SKILL.md"))
+	if err != nil || !strings.Contains(string(skill), "ctxferry context show") {
+		t.Fatalf("Skill: %q %v", skill, err)
+	}
+	assertBootstrapFile(t, filepath.Join(claude, "SKILL.md"), string(skill))
+	if runtime.GOOS != "windows" {
+		if target, err := os.Readlink(claude); err != nil || target != filepath.Join("..", "..", ".agents", "skills", "ctxferry") {
+			t.Fatalf("Claude Code link: %q %v", target, err)
+		}
+	}
+	assertBootstrapFile(t, instructions, "user instructions\n")
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "install")); got.Status != "unchanged" || len(got.Writes) != 0 {
+		t.Fatalf("repeat install: %+v", got)
+	}
+
+	// An earlier CtxFerry Skill is updated in place.
+	writeSkillFixture(t, filepath.Join(agents, "SKILL.md"), "---\nname: ctxferry\ndescription: old\nmetadata:\n  installed-by: ctxferry-bootstrap\n---\n", 0644)
+	got := bootstrapPlan(t, bootstrapRun(t, h, "install"))
+	if got.Status != "installed" || len(got.Writes) != 1 || got.Writes[0].Action != "update" {
+		t.Fatalf("update: %+v", got)
+	}
+	assertBootstrapFile(t, filepath.Join(agents, "SKILL.md"), string(skill))
+
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "uninstall", "--dry-run")); got.Status != "planned" || len(got.Writes) != 2 {
+		t.Fatalf("uninstall dry run: %+v", got)
+	}
+	assertBootstrapFile(t, filepath.Join(agents, "SKILL.md"), string(skill))
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "uninstall")); got.Status != "uninstalled" {
+		t.Fatalf("uninstall: %+v", got)
+	}
+	assertBootstrapAbsent(t, agents)
+	assertBootstrapAbsent(t, claude)
+	assertBootstrapFile(t, instructions, "user instructions\n")
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "uninstall")); got.Status != "unchanged" {
+		t.Fatalf("repeat uninstall: %+v", got)
+	}
+}
+
+func TestSkillBootstrapLeavesForeignSkillsUnlessForced(t *testing.T) {
+	h := testcli.New(t, binary)
+	agents, claude := bootstrapPaths(t, h)
+	writeSkillFixture(t, filepath.Join(claude, "SKILL.md"), "---\nname: someone-else\n---\n", 0600)
+	writeSkillFixture(t, filepath.Join(claude, "notes.md"), "user notes", 0600)
+
+	failure(t, bootstrapRun(t, h, "install"), "skill-name-collision")
+	assertBootstrapAbsent(t, agents)
+	failure(t, bootstrapRun(t, h, "uninstall"), "skill-name-collision")
+	assertBootstrapFile(t, filepath.Join(claude, "notes.md"), "user notes")
+
+	got := bootstrapPlan(t, bootstrapRun(t, h, "install", "--force"))
+	if got.Status != "installed" || len(got.Writes) != 2 || got.Writes[1].Action != "replace-and-link" {
+		t.Fatalf("forced install: %+v", got)
+	}
+	assertBootstrapAbsent(t, filepath.Join(claude, "notes.md"))
+	if _, err := os.Stat(filepath.Join(claude, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	removal := bootstrapPlan(t, bootstrapRun(t, h, "codex", "uninstall"))
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "uninstall", "--preview", removal.Preview))
-	assertBootstrapFile(t, base, "base instructions\n")
-	assertBootstrapFile(t, moved, "override instructions\n"+plan.Writes[1].Content)
+}
+
+func TestSkillBootstrapCustomClaudeConfig(t *testing.T) {
+	h := testcli.New(t, binary)
+	config := filepath.Join(skillHome(t, h), "custom-claude")
+	h.ExtraEnv = append(h.ExtraEnv, "CLAUDE_CONFIG_DIR="+config)
+	agents, _ := bootstrapPaths(t, h)
+	claude := filepath.Join(config, "skills", "ctxferry")
+
+	got := bootstrapPlan(t, bootstrapRun(t, h, "install"))
+	if len(got.Writes) != 2 || got.Writes[1].Path != claude || got.Writes[1].Target != agents {
+		t.Fatalf("custom install: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(claude, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	bootstrapPlan(t, bootstrapRun(t, h, "uninstall"))
+	assertBootstrapAbsent(t, claude)
+	assertBootstrapAbsent(t, agents)
 }

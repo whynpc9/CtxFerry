@@ -316,17 +316,15 @@ ctxferry skill rollback example --target codex --confirm <confirmation-from-prev
 
 ### 全局代理入口
 
-执行 `ctxferry init` 后，可以预览并安装内置的 `ctxferry` Skill。
+以用户级方式安装内置的 `ctxferry` Skill，与 `npx skills add -g` 的安装方式相同：
 
 ```sh
-ctxferry skill bootstrap install --target codex
-ctxferry skill bootstrap install --target codex --preview <token-from-preview>
+ctxferry skill bootstrap install --dry-run   # 查看变更
+ctxferry skill bootstrap install
 ```
 
-Cursor 使用 `--target cursor`，从 `~/.cursor/skills/ctxferry/SKILL.md` 加载 Skill。Pi 使用 `--target pi`，从 `~/.pi/agent/skills/ctxferry/SKILL.md` 加载。配置 `PI_CODING_AGENT_DIR` 时，Pi 使用 `$PI_CODING_AGENT_DIR/skills/ctxferry/SKILL.md`。这两个 `skill bootstrap` 目标只安装 Skill。
-
-Claude Code 使用 `--target claude-code`。Codex 和 Claude Code 还会安装一段受管理指令。Codex 的指令块写入 `~/.codex/AGENTS.md`（或 `$CODEX_HOME/AGENTS.md`），存在非空 `AGENTS.override.md` 时使用后者。Claude Code 的指令块写入 `~/.claude/CLAUDE.md`（或 `$CLAUDE_CONFIG_DIR/CLAUDE.md`）。预览仅显示拟议变更和 CtxFerry 的文本。使用 `--format json` 从 `data.preview` 读取令牌。
+Skill 安装在 `~/.agents/skills/ctxferry`，Codex、Cursor、Pi、Gemini CLI、OpenCode 等代理都会读取该目录。`~/.claude/skills/ctxferry`（或 `$CLAUDE_CONFIG_DIR/skills/ctxferry`）是指向它的相对符号链接，供 Claude Code 使用；无法创建符号链接时改为复制。Bootstrap 不会修改 `AGENTS.md`、`CLAUDE.md` 或其他指令文件，也不需要先运行 `ctxferry init`。
 
 如果其他代理支持读取仓库指令，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --format json`。代理只需能通过终端运行 CLI，无需配置 MCP 服务。
 
-重复安装可以验证入口或再次预览变更。完整安装会报告 `unchanged`。若要更新已安装的内置 Skill，请先预览并确认卸载，再预览并确认安装。如果文件在预览和应用之间发生变化，请重新预览。要移除入口，使用 `skill bootstrap uninstall` 按同样方式预览并应用。卸载保留其他指令文本和文件。受管理块被编辑、Skill 被编辑或名称冲突且目标不属于它时，会报告为需要手动解决。所有权和恢复记录保留在 CtxFerry 数据根目录中。
+升级 CtxFerry 后重新运行安装即可刷新 Skill；已是最新时报告 `unchanged`。`skill bootstrap uninstall` 会移除这两个入口。Bootstrap 只替换或移除由它安装的 Skill。若任一路径已存在其他 `ctxferry` Skill，会以 `skill-name-collision` 停止；请移开该 Skill 或使用 `--force`。
