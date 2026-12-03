@@ -530,37 +530,28 @@ directory and local version cache retain displaced data.
 
 ### Global agent entry
 
-After `ctxferry init`, preview and install the built-in `ctxferry` Skill:
+Install the built-in `ctxferry` Skill at user level, the same way
+`npx skills add -g` installs a Skill:
 
 ```sh
-ctxferry skill bootstrap install --target codex
-ctxferry skill bootstrap install --target codex --preview <token-from-preview>
+ctxferry skill bootstrap install --dry-run   # show the changes
+ctxferry skill bootstrap install
 ```
 
-Use `--target cursor` for Cursor or `--target pi` for Pi. They discover the
-Skill from `~/.cursor/skills/ctxferry/SKILL.md` and
-`~/.pi/agent/skills/ctxferry/SKILL.md`, respectively. Pi uses
-`$PI_CODING_AGENT_DIR/skills/ctxferry/SKILL.md` when configured. Both targets
-install the Skill only. The targets apply to `skill bootstrap`.
-
-Use `--target claude-code` for Claude Code. Codex and Claude Code also manage
-an instruction block. The block goes in `~/.codex/AGENTS.md` (or
-`$CODEX_HOME/AGENTS.md`) for Codex, using a nonempty `AGENTS.override.md`
-when present. For Claude Code it goes in `~/.claude/CLAUDE.md` (or
-`$CLAUDE_CONFIG_DIR/CLAUDE.md`). The preview shows the proposed
-changes and CtxFerry's text without exposing your existing instructions.
-Use `--format json` to read the token from `data.preview`.
+The Skill goes in `~/.agents/skills/ctxferry`, which Codex, Cursor, Pi, Gemini
+CLI, OpenCode and other agents read. `~/.claude/skills/ctxferry` (or
+`$CLAUDE_CONFIG_DIR/skills/ctxferry`) is a relative symlink to it for Claude
+Code, or a copy where symlinks are unavailable. Bootstrap does not change
+`AGENTS.md`, `CLAUDE.md` or any other instruction file, and it does not need
+`ctxferry init`.
 
 For other agents that read repository instructions, add a line to your project's
 `AGENTS.md` telling the agent to run `ctxferry context show --format json` from
 the checkout when it needs project context. This works with shell access to the
 CLI. No MCP server configuration is required.
 
-Repeat install to verify the entry or preview changes again. A complete
-installation reports `unchanged`. To refresh an older built-in Skill, preview
-and confirm uninstall, then preview and confirm install. If files change between
-preview and apply, run a fresh preview. To remove the entry, preview and apply in the same
-way with `skill bootstrap uninstall`. Uninstall preserves other instruction
-text and files. An edited managed block, edited Skill or unowned name collision
-is reported for manual resolution. Ownership and recovery records stay local
-to the CtxFerry data root.
+Repeat install to refresh the Skill after upgrading CtxFerry; an up-to-date
+installation reports `unchanged`. `skill bootstrap uninstall` removes both
+entries. Bootstrap replaces or removes only Skills it installed. If another
+`ctxferry` Skill already occupies either path, it stops with
+`skill-name-collision`; move that Skill aside or pass `--force`.

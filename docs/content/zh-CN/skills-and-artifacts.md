@@ -90,23 +90,19 @@ ctxferry skill plan --group capability:review --target codex --format json
 
 ### 添加全局 CtxFerry 代理入口
 
-内置 bootstrap 会为选定的代理预览 `ctxferry` Skill。
+内置 bootstrap 以 `npx skills add -g` 相同的布局安装用户级 `ctxferry` Skill：
 
 ```sh
-ctxferry skill bootstrap install --target codex --format json
-ctxferry skill bootstrap install --target codex --preview <token-from-preview> --format json
+ctxferry skill bootstrap install --dry-run --format json
+ctxferry skill bootstrap install --format json
 ```
 
-| `--target` | 用户级 Skill 位置 |
+| 路径 | 读取方 |
 | --- | --- |
-| `codex` | `~/.agents/skills/ctxferry/SKILL.md` |
-| `claude-code` | `~/.claude/skills/ctxferry/SKILL.md` 或 `$CLAUDE_CONFIG_DIR/skills/ctxferry/SKILL.md` |
-| `cursor` | `~/.cursor/skills/ctxferry/SKILL.md` |
-| `pi` | `~/.pi/agent/skills/ctxferry/SKILL.md` 或 `$PI_CODING_AGENT_DIR/skills/ctxferry/SKILL.md` |
+| `~/.agents/skills/ctxferry/SKILL.md` | Codex、Cursor、Pi、Gemini CLI、OpenCode 及其他读取 `~/.agents/skills` 的代理 |
+| `~/.claude/skills/ctxferry` 或 `$CLAUDE_CONFIG_DIR/skills/ctxferry` | Claude Code；指向上述目录的相对符号链接，无法创建符号链接时为副本 |
 
-Cursor 和 Pi 会自行发现 Skill，安装后请启动新的代理会话。这两个 `skill bootstrap` 目标只安装内置 Skill。
-
-Codex 和 Claude Code 还会添加一段受管理指令。对于 Codex，指令文件为 `~/.codex/AGENTS.md`（或 `$CODEX_HOME/AGENTS.md`），存在非空 `AGENTS.override.md` 时使用后者。对于 Claude Code，文件为 `~/.claude/CLAUDE.md` 或 `$CLAUDE_CONFIG_DIR/CLAUDE.md`。预览仅展示 CtxFerry 拟添加的文本。使用 `skill bootstrap uninstall` 按相同的先预览再应用流程移除受管理入口。要更新旧版内置 Skill，请先卸载再安装，分别使用各自的新预览。
+安装后请启动新的代理会话。Bootstrap 不写入任何指令文件。升级 CtxFerry 后重新运行安装即可刷新 Skill，使用 `skill bootstrap uninstall` 移除两个入口。Bootstrap 只替换或移除由它安装的 Skill；任一路径已有其他 `ctxferry` Skill 时，会以 `skill-name-collision` 停止，除非使用 `--force`。`npx skills list -g` 会列出已安装的 Skill。
 
 如果其他代理支持读取仓库指令和运行 CLI，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --format json`。此方式无需配置 MCP。
 

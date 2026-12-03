@@ -15,7 +15,7 @@ CtxFerry 同步的是**开发上下文和凭据引用**，而不是凭据值、P
 ## 准备工作
 
 - 两台 macOS 或 Linux 设备，各自安装 Go 1.27.4 或更新的兼容版本、Git、Python 3 和 POSIX shell。Shell 示例使用 `python3`。
-- 一个用于安装 CLI 的 CtxFerry 源码检出目录，以及 `skill bootstrap` 支持的一种已安装编码代理：Codex、Claude Code、Cursor 或 Pi。Bootstrap 安装的是 CtxFerry Skill，而不是代理本身。
+- 一个用于安装 CLI 的 CtxFerry 源码检出目录，以及一种读取 `~/.agents/skills` 或 `~/.claude/skills` 的已安装编码代理：Codex、Claude Code、Cursor 或 Pi。Bootstrap 安装的是 CtxFerry Skill，而不是代理本身。
 - 一个名为 `atlas-api` 的一次性 Git 源码 Project，每台设备各有一个检出目录。你将添加下述安全 Python fixture，并通过 Project 的普通源码 Git 工作流分发。该源码仓库与 CtxFerry 同步仓库相互独立。
 - 一个 Infisical US Cloud Project，其中包含 `dev` 环境和路径 `/` 下名为 `DEMO_API_TOKEN` 的条目。为它设置非空、URL 安全的**一次性测试值**，不要使用生产凭据。回环 fixture 接受任意此类值。Universal Auth 身份需要读取权限，每台设备还需要可访问的操作系统凭据存储。
 - 一个名为 `atlas-context` 的空专用**私有 GitHub 仓库**，以及两台设备上均可用的 Git 和 GitHub 元数据身份验证。身份验证详情见[私有同步](sync.md#启用并验证私有目标)。
@@ -36,28 +36,13 @@ ctxferry project bind . --slug atlas-api
 
 如果 `PATH` 中找不到 `ctxferry`，请参阅[安装并绑定你的第一个检出目录](getting-started.md)。将 `project bind` 输出的 `Repository:` UUID 保存为 `<repository-uuid>`，供设备 B 使用。绑定和绝对 Checkout 路径保留在设备 A 上。
 
-接下来，预览内置 CtxFerry Skill 的安装：
+接下来，为代理安装内置 CtxFerry Skill。如需先查看写入内容，可加上 `--dry-run`：
 
 ```sh
-ctxferry skill bootstrap install --target codex
+ctxferry skill bootstrap install
 ```
 
-检查计划写入的用户级文件，然后使用输出中的确切令牌运行打印的 `To apply:` 命令：
-
-```sh
-ctxferry skill bootstrap install --target codex --preview <skill-preview-token>
-```
-
-如果使用其他支持的目标，请替换这两条命令中的 `codex`：
-
-| 目标 | 安装内容 |
-| --- | --- |
-| `codex` | `~/.agents/skills` 中的 Skill，以及 `~/.codex/AGENTS.md` 中的受管理指令块 |
-| `claude-code` | `~/.claude/skills` 中的 Skill，以及 `~/.claude/CLAUDE.md` 中的受管理指令块 |
-| `cursor` | 仅安装 `~/.cursor/skills` 中的 Skill |
-| `pi` | 仅安装 `~/.pi/agent/skills` 中的 Skill |
-
-`CODEX_HOME`、`CLAUDE_CONFIG_DIR` 和 `PI_CODING_AGENT_DIR` 分别选择对应的自定义配置目录。预览只显示 CtxFerry 自己的变更，不会暴露你已有的指令文本。安装后启动新的代理会话，使其能够发现 Skill。
+Skill 会安装在 `~/.agents/skills/ctxferry`（Codex、Cursor 和 Pi 读取该目录），并从 `~/.claude/skills/ctxferry` 链接到它供 Claude Code 使用（`CLAUDE_CONFIG_DIR` 可指定自定义 Claude Code 目录）。这与 `npx skills add -g` 的布局相同，且不会修改你的指令文件。安装后启动新的代理会话，使其能够发现 Skill。
 
 **代理：**在 `atlas-api` 检出目录中提问：
 
@@ -247,14 +232,13 @@ ctxferry project inspect
 
 `join` 成功时也会显示 `state: "synced"`。绑定时使用第 1 步保存的 Repository UUID。`--project atlas-api` 将此检出目录附加到已同步 Project，而不是创建重复 Project；`--repository` 复用已同步 Task 的 membership 所需的 Repository 身份。`project list` 应只显示一个 `atlas-api`，检查结果应显示设备 B 的本地路径以及与设备 A 相同的 Repository 和 membership ID。
 
-为此设备上的代理安装 Skill，检查新的本地写入，并使用设备 B 预览中的令牌：
+为此设备上的代理安装 Skill：
 
 ```sh
-ctxferry skill bootstrap install --target codex
-ctxferry skill bootstrap install --target codex --preview <device-b-skill-preview-token>
+ctxferry skill bootstrap install
 ```
 
-使用第 1 步选择的目标。然后建立此设备自己的 Provider 会话和 Task 信任。已同步的 `default` Profile 无需在本地创建或选择：
+然后建立此设备自己的 Provider 会话和 Task 信任。已同步的 `default` Profile 无需在本地创建或选择：
 
 ```sh
 CTXFERRY_INFISICAL_PROFILE=team \

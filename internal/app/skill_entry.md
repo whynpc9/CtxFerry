@@ -1,6 +1,8 @@
 ---
 name: ctxferry
 description: Use the CtxFerry CLI to find context kept outside Git, look up project resources and registered Tasks, or run a Task that needs credentials without seeing their values. Use when asked about CtxFerry, a project handoff, or a command that needs a registered Task's credentials.
+metadata:
+  installed-by: ctxferry-bootstrap
 ---
 
 # CtxFerry

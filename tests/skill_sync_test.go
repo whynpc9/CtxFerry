@@ -292,12 +292,11 @@ func TestSharedSkillAndAgentBootstrapKeepSeparateOwnership(t *testing.T) {
 	const body = "explicitly shared package"
 	addSharedSkillFixture(t, h, "private", "ctxferry", body)
 
-	preview := bootstrapPlan(t, bootstrapRun(t, h, "codex", "install"))
-	bootstrapPlan(t, bootstrapRun(t, h, "codex", "install", "--preview", preview.Preview))
-	failure(t, h.Run(t, "skill", "apply", "ctxferry", "--target", "codex", "--format=json"), "skill-apply-blocked")
-	assertBootstrapFile(t, preview.Writes[0].Path, preview.Writes[0].Content)
-
+	// The shared package carries the same Skill name but is not a bootstrap Skill.
 	installed := skillPlan(t, h.Run(t, "skill", "apply", "ctxferry", "--target", "claude-code", "--format=json"))
-	failure(t, bootstrapRun(t, h, "claude-code", "install"), "skill-name-collision")
+	failure(t, bootstrapRun(t, h, "install"), "skill-name-collision")
+	failure(t, bootstrapRun(t, h, "uninstall"), "skill-name-collision")
 	assertBootstrapFile(t, filepath.Join(installed.Path, "SKILL.md"), skillFixtureBody("ctxferry", body))
+	agents, _ := bootstrapPaths(t, h)
+	assertBootstrapAbsent(t, agents)
 }

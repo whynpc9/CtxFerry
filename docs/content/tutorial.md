@@ -28,7 +28,8 @@ Context is plaintext in the dedicated private sync repository and its history.
 - Two macOS or Linux devices, each with Go 1.27.4 or a later compatible
   version, Git, Python 3 and a POSIX shell. The shell examples use `python3`.
 - A CtxFerry source checkout to install the CLI, and one installed coding agent
-  supported by `skill bootstrap`: Codex, Claude Code, Cursor or Pi. Bootstrap
+  that reads `~/.agents/skills` or `~/.claude/skills`: Codex, Claude Code,
+  Cursor or Pi. Bootstrap
   installs CtxFerry's Skill, not the agent itself.
 - A disposable Git source project named `atlas-api`, with one checkout on each
   device. You will add the safe Python fixture below and distribute it through
@@ -69,32 +70,19 @@ checkout](getting-started.md). Save the `Repository:` UUID printed by `project
 bind` as `<repository-uuid>` for device B. The binding and absolute checkout
 path stay on device A.
 
-Next, preview installation of the built-in CtxFerry Skill:
+Next, install the built-in CtxFerry Skill for your agents. Add `--dry-run` first
+if you want to see the writes:
 
 ```sh
-ctxferry skill bootstrap install --target codex
+ctxferry skill bootstrap install
 ```
 
-Review the proposed user-level writes, then run the printed `To apply:` command
-with its exact token:
-
-```sh
-ctxferry skill bootstrap install --target codex --preview <skill-preview-token>
-```
-
-Replace `codex` in both commands if you use another supported target:
-
-| Target | Installation |
-| --- | --- |
-| `codex` | Skill in `~/.agents/skills`, plus a managed block in `~/.codex/AGENTS.md` |
-| `claude-code` | Skill in `~/.claude/skills`, plus a managed block in `~/.claude/CLAUDE.md` |
-| `cursor` | Skill only in `~/.cursor/skills` |
-| `pi` | Skill only in `~/.pi/agent/skills` |
-
-`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR` select their
-respective custom configuration directories. The preview shows CtxFerry's own
-changes without revealing your existing instruction text. Start a new agent
-session after installation so it can discover the Skill.
+This puts the Skill in `~/.agents/skills/ctxferry`, which Codex, Cursor and Pi
+read, and links `~/.claude/skills/ctxferry` to it for Claude Code
+(`CLAUDE_CONFIG_DIR` selects a custom Claude Code directory). It is the same
+layout `npx skills add -g` produces, and it leaves your instruction files
+untouched. Start a new agent session after installation so it can discover the
+Skill.
 
 **Agent:** from the `atlas-api` checkout, ask:
 
@@ -337,15 +325,13 @@ checkout to the synchronized Project instead of creating a duplicate Project;
 Task's membership. `project list` should show one `atlas-api`, and inspection
 should show device B's local path with the same Repository and membership IDs.
 
-Install the Skill for the agent on this device, reviewing its new local writes
-and using the token from device B's preview:
+Install the Skill for the agents on this device:
 
 ```sh
-ctxferry skill bootstrap install --target codex
-ctxferry skill bootstrap install --target codex --preview <device-b-skill-preview-token>
+ctxferry skill bootstrap install
 ```
 
-Use your chosen target from step 1. Then establish this device's own provider
+Then establish this device's own provider
 session and Task trust. The synchronized `default` Profile needs no local
 creation or selection:
 
