@@ -81,6 +81,14 @@ func TestSkillBootstrapSharedLayout(t *testing.T) {
 		t.Fatalf("repeat install: %+v", got)
 	}
 
+	// A Windows-style copy of the current Skill is still current and is not rewritten.
+	windowsSkill := strings.ReplaceAll(string(skill), "\n", "\r\n")
+	writeSkillFixture(t, filepath.Join(agents, "SKILL.md"), windowsSkill, 0644)
+	if got := bootstrapPlan(t, bootstrapRun(t, h, "install")); got.Status != "unchanged" || len(got.Writes) != 0 {
+		t.Fatalf("repeat install with CRLF: %+v", got)
+	}
+	assertBootstrapFile(t, filepath.Join(agents, "SKILL.md"), windowsSkill)
+
 	// An earlier CtxFerry Skill is updated in place.
 	writeSkillFixture(t, filepath.Join(agents, "SKILL.md"), "---\nname: ctxferry\ndescription: old\nmetadata:\n  installed-by: ctxferry-bootstrap\n---\n", 0644)
 	got := bootstrapPlan(t, bootstrapRun(t, h, "install"))
