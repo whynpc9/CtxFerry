@@ -12,7 +12,13 @@ import (
 )
 
 //go:embed skill_entry.md
-var entrySkill string
+var embeddedEntrySkill string
+
+var entrySkill = normalizeEntrySkill(embeddedEntrySkill)
+
+func normalizeEntrySkill(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
 
 const (
 	entrySkillName = "ctxferry"
@@ -171,7 +177,7 @@ func inspectEntry(path, canonical string, link bool) (entryState, error) {
 	if err != nil {
 		return 0, err
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text := normalizeEntrySkill(string(data))
 	switch {
 	case text == entrySkill:
 		return entryCurrent, nil

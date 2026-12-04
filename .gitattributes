@@ -1,2 +1,4 @@
 # Keep gofmt's LF output intact on Windows checkouts with core.autocrlf=true.
 *.go text eol=lf
+# The embedded bootstrap Skill is shipped with canonical LF line endings.
+internal/app/skill_entry.md text eol=lf
