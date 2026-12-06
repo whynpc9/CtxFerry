@@ -95,6 +95,8 @@ func TestContextUUIDShapedNames(t *testing.T) {
 	h := contextHarness(t)
 	const shaped = "123e4567-e89b-12d3-a456-426614174000"
 	failure(t, putDoc(t, h, shaped, "body"), "invalid-document")
+	// A title that snapshot validation would refuse is refused on write.
+	failure(t, h.Run(t, "context", "put", "tabbed", "--title", "Setup\tguide", "--body", "x", "--json"), "invalid-document")
 	// A legacy title can still slug to a UUID-shaped name. Lookup by that name
 	// works when no document has the ID, and the document's own ID still works.
 	d := obj(t, putDoc(t, h, "legacy", "legacybody").Success(t), "document")

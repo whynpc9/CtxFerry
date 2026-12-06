@@ -84,11 +84,13 @@ func TestV15MigratedDocumentsStayAddressable(t *testing.T) {
 	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%[1]s','2026-01-01T00:00:00Z');
 INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%[2]s','laptop','linux','amd64','2026-01-01T00:00:00Z');
 INSERT INTO projects(id,slug,created_at) VALUES('%[3]s','api','2026-01-01T00:00:00Z');`, workspace, device, project)
-	ids := map[string]string{"0a1b2c3d-0000-4000-8000-000000000001": "Setup guide", "9f8e7d6c-0000-4000-8000-000000000002": "Setup-guide"}
+	ids := map[string]string{"0a1b2c3d-0000-4000-8000-000000000001": "Setup guide", "9f8e7d6c-0000-4000-8000-000000000002": "Setup-guide\tv2"}
+	// The old writer accepted summaries up to the metadata limit.
+	long := strings.Repeat("s", 5000)
 	for id, title := range ids {
 		raw, _ := json.Marshal(legacyContext{SchemaVersion: 1, ID: id, Kind: "context", WorkspaceID: workspace, Scope: Scope{"project", project},
 			Revision: "8b2a1c3e-0000-4000-8000-0000000000a1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000a2", DeviceID: device,
-			Title: title, UpdatedAt: "2026-01-01T00:00:00Z", Freshness: "current", Policy: Policy{"shared", "full"}})
+			Title: title, UpdatedAt: "2026-01-01T00:00:00Z", Freshness: "current", Policy: Policy{"shared", "full"}, Summary: &long})
 		data += fmt.Sprintf("\nINSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','context','%s');\nINSERT INTO context_bodies VALUES('%s','body of %s');",
 			id, project, raw, id, title)
 	}
@@ -106,5 +108,28 @@ INSERT INTO projects(id,slug,created_at) VALUES('%[3]s','api','2026-01-01T00:00:
 		if err != nil || d.ID != id || body != "body of "+title {
 			t.Fatalf("%s: %+v %q %v", title, d, body, err)
 		}
+		// The converted record passes the rules snapshot validation applies.
+		if !fieldText(d.Title) || d.Summary == nil || !plainText(*d.Summary, 4096) {
+			t.Fatalf("unpublishable migrated document: %q, summary %d bytes", d.Title, len(*d.Summary))
+		}
+	}
+}
+
+func TestLegacyTitleAndSummaryFitCurrentRules(t *testing.T) {
+	for _, title := range []string{"Setup\tguide", "a\nb", "\x01", strings.Repeat("界", 400)} {
+		if got := legacyTitle(title); !fieldText(got) {
+			t.Errorf("legacyTitle(%q) = %q", title, got)
+		}
+	}
+	if legacyTitle("Setup\tguide") != "Setup guide" || legacyTitle("Runbook") != "Runbook" {
+		t.Error("legacyTitle must keep valid titles and join whitespace")
+	}
+	for _, summary := range []string{strings.Repeat("界", 2000), "ok\x00\n", string([]byte{0xff}) + "x"} {
+		if got := legacySummary(&summary); !plainText(*got, 4096) {
+			t.Errorf("legacySummary(%q) not plain text of at most 4096 bytes", summary[:min(len(summary), 20)])
+		}
+	}
+	if keep := "line\n\tindent"; *legacySummary(&keep) != keep {
+		t.Error("legacySummary changed a valid summary")
 	}
 }

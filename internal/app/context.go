@@ -190,8 +190,8 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 	if _, err := uuid.Parse(in.Name); err == nil {
 		return out, Fail("invalid-document", "a document name cannot be a UUID, which selects a document by ID")
 	}
-	if in.Title != nil && (strings.TrimSpace(*in.Title) == "" || !plainText(*in.Title, 1024) || strings.ContainsRune(*in.Title, '\n')) {
-		return out, Fail("invalid-document", "title must be one line of plain text of at most 1024 bytes")
+	if in.Title != nil && !fieldText(*in.Title) {
+		return out, Fail("invalid-document", "title must be one line of plain text of at most 1024 bytes, without tabs or other control characters")
 	}
 	if in.Summary != nil && !plainText(*in.Summary, 4096) {
 		return out, Fail("invalid-document", "summary must be plain text of at most 4096 bytes")

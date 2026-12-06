@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/store"
@@ -73,6 +75,38 @@ func legacyDocName(title, id string) string {
 	return name + "-" + suffix
 }
 
+// legacyTitle fits a title published before ADR 0002 to the current rule: one
+// line of at most 1024 bytes without control characters. Like legacyDocName it
+// depends only on the record, so every device converts it alike.
+func legacyTitle(title string) string {
+	if fieldText(title) {
+		return title
+	}
+	t := strings.Join(strings.FieldsFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	if t == "" {
+		return "Untitled"
+	}
+	return shortText(t, 1000)
+}
+
+// legacySummary fits a summary published before ADR 0002, which allowed up to
+// the metadata limit, to the current 4096-byte plain-text rule.
+func legacySummary(summary *string) *string {
+	if summary == nil || plainText(*summary, 4096) {
+		return summary
+	}
+	s := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(*summary, ""))
+	if len(s) > 4096 {
+		s = shortText(s, 4090)
+	}
+	return &s
+}
+
 // decodeProject reads a Project payload. One published before ADR 0002 has
 // only id, slug and createdAt.
 func decodeProject(raw []byte, p *Project, legacy *bool) error {
@@ -122,7 +156,7 @@ func decodeContextPayload(id string, raw []byte, v *recordPayload) error {
 	if err := strictJSON(raw, &old); err != nil {
 		return err
 	}
-	*v = recordPayload{Name: legacyDocName(old.Title, id), Title: old.Title, Summary: old.Summary, Body: old.Body}
+	*v = recordPayload{Name: legacyDocName(old.Title, id), Title: legacyTitle(old.Title), Summary: legacySummary(old.Summary), Body: old.Body}
 	return nil
 }
 
@@ -403,10 +437,8 @@ func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, er
 			}
 			d := ContextDoc{Deleted: old.Deleted, SchemaVersion: 1, ID: old.ID, Kind: "context", WorkspaceID: old.WorkspaceID, Scope: old.Scope,
 				Revision: legacyID(old.Revision), PreviousRevision: old.Revision, OperationID: legacyID(old.OperationID), DeviceID: old.DeviceID,
-				Name: legacyDocName(old.Title, old.ID), Title: old.Title, UpdatedAt: old.UpdatedAt, Policy: Policy{old.Policy.Storage, "full"}, Summary: old.Summary}
-			if !fieldText(d.Title) {
-				d.Title = shortText(strings.TrimSpace(d.Title), 200)
-			}
+				Name: legacyDocName(old.Title, old.ID), Title: legacyTitle(old.Title), UpdatedAt: old.UpdatedAt, Policy: Policy{old.Policy.Storage, "full"},
+				Summary: legacySummary(old.Summary)}
 			updated, _ = json.Marshal(d)
 		case "resource", secretBindingKind:
 			var env publishedEnvelope
