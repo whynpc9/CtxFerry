@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/provider"
+	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
 type overviewState struct {
@@ -83,7 +84,7 @@ func (d *desktop) overview(c *ui.Context) {
 				{k: "Device", fn: func() { strong(c, d.data.Device.Name); idChip(c, d.data.Device.ID) }},
 				{k: "System", v: d.data.Device.OS + " · " + d.data.Device.Arch},
 				{k: "Data root", v: d.core.DataDir, mono: true},
-				{k: "Catalog", v: "Schema 14 · compatible"},
+				{k: "Catalog", v: "Schema " + strconv.Itoa(store.SchemaVersion) + " · compatible"},
 				{k: "Last local read", v: d.data.ReadAt.Local().Format("2006-01-02 15:04:05")},
 				{k: "Sync service", fn: func() { pill(c, d.serviceTone(), d.serviceLabel()) }},
 				{k: "Last confirmed", fn: func() {

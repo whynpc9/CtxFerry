@@ -1,0 +1,175 @@
+{
+  "implementationRevision": "afbde6279186bad6fac9f5f25ac7733ba6c74160",
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "isolatedDataDir": "/tmp/ctxf-cap-recheck/data-b",
+  "fixture": {
+    "confirmedHead": "73d6e4abfbd44ec5102293fbf5bcd8ef27d9784b",
+    "pending": 1,
+    "conflicts": 1,
+    "resource": {
+      "identity": "postgres-primary",
+      "purpose": "Preview database",
+      "endpoints": [
+        "tcp://db.example.com:5432"
+      ],
+      "tags": [
+        "dev"
+      ],
+      "attributes": {
+        "database": "atlas"
+      },
+      "id": "4df5aa63-5fd1-4277-9c0f-890112f9ed24",
+      "scope": {
+        "kind": "project",
+        "id": "6f9a01ea-2f74-4026-a996-cd6d62a2e49d"
+      },
+      "policy": {
+        "storage": "shared",
+        "agentDisclosure": "full"
+      },
+      "revision": "934deb16-31bc-44df-a2ec-eac3e80c5735",
+      "updatedAt": "2026-12-06T22:42:52.156852896Z"
+    },
+    "probeTarget": "127.0.0.1:47514",
+    "skill": "release-notes",
+    "projects": [
+      "atlas-api"
+    ],
+    "profile": "staging",
+    "artifactCount": 2
+  },
+  "images": {
+    "00-readiness": {
+      "sha256": "997ad9fc768ede2284bd146f10da5f65455d55f84eef49e0efa13654e7e7205a",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh isolated data root with real create and join choices"
+    },
+    "01-home": {
+      "sha256": "994f53b1e1a213cb320bc6ff08cda2cfe3f61adb57b655e9ad8c943e2cb356c7",
+      "width": 1280,
+      "height": 800,
+      "state": "Real Home: one active conflict, local queue evidence and one bound Project"
+    },
+    "02-projects": {
+      "sha256": "de013e0ce3cd82432dd186a4d46ee162356679e5997878228b99e7b9f4e936d9",
+      "width": 1280,
+      "height": 800,
+      "state": "Real subscribed Project list"
+    },
+    "03-project-overview": {
+      "sha256": "c2c1d2a470483827a38416dc566c46aa1006aa325711b50482dc696d28134c31",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api overview with its real Checkout, staging Profile and topology (tags, remote, link to atlas-web not checked out on this device)"
+    },
+    "04-configuration": {
+      "sha256": "8db78f8124e6f1a8641de97bfbe18851cabb260ac91b0b50f874c2ce1f2d1c31",
+      "width": 1280,
+      "height": 800,
+      "state": "Real effective workflow.test: the local scope overriding profile:staging and project"
+    },
+    "05-configuration-preview": {
+      "sha256": "1aa96d9be1c0095702bea9b1588f1ff3a0781dfb9d51c4ea72740ecc08b1b248",
+      "width": 1280,
+      "height": 800,
+      "state": "Unconfirmed removal of the local override with its effect on this device"
+    },
+    "06-context": {
+      "sha256": "3cab38f9eaeb6073d739d66ec5ed3a0232fdc1c55087fbfbfcfe6d2e0aebb461",
+      "width": 1280,
+      "height": 800,
+      "state": "Context documents listed by name and scope for the selected Checkout"
+    },
+    "07-resource": {
+      "sha256": "4e4ff19862cab98cf18134cc10a7c885fc51ac9e021d6831ff4cf081da1fdd0c",
+      "width": 1280,
+      "height": 800,
+      "state": "Resource route, required device tags and the exact local TCP observation"
+    },
+    "08-credentials": {
+      "sha256": "dd0c12d6a34561321d8c1b2c3466b8ddb5bc3c1be6353504d7cd7b77e35e2705",
+      "width": 1280,
+      "height": 800,
+      "state": "Real SecretBinding, the Profile using it, and independently unknown provider authentication"
+    },
+    "09-catalog": {
+      "sha256": "cf4d04b28572124ac6e474517b962da18927349684afd58084a9f6da3269d26e",
+      "width": 1280,
+      "height": 800,
+      "state": "Catalog directory with atlas-api scope"
+    },
+    "10-skill-drift": {
+      "sha256": "70060b8d766db6e4848292bd7003f7b5c0fa85eb25ef6bbdaf8b27d34c530189",
+      "width": 1280,
+      "height": 800,
+      "state": "Blocked Skill update showing installed-to-local drift"
+    },
+    "11-skill-candidate": {
+      "sha256": "98bb391c7660fcbc8a926207f15abc4b0b5fe3f13e9aa8124b9d8d94c1966839",
+      "width": 1280,
+      "height": 800,
+      "state": "The same file showing installed-to-candidate changes"
+    },
+    "12-artifacts": {
+      "sha256": "2e18c0d3e54d6c638d8d21a12d9e29c051677e4e3b29b5eb0d54555b3f2cbe64",
+      "width": 1280,
+      "height": 800,
+      "state": "Two real local run artifacts with provenance and full digests"
+    },
+    "13-repository": {
+      "sha256": "8d61a003c2cb7c06e471a6653cd3d6d604ab7c35f854b2808c4c55f41e2f9dee",
+      "width": 1280,
+      "height": 800,
+      "state": "Confirmed repository history and a real reachability/privacy check"
+    },
+    "14-queue": {
+      "sha256": "02a45d6496907eb80f59ae39b55ba5f34a4b76e083b0c92c587faea215226e13",
+      "width": 1280,
+      "height": 800,
+      "state": "Real conflict and waiting records grouped by stable ID"
+    },
+    "15-conflict": {
+      "sha256": "b0af3b68054537aba83c915b0fa76f7bbfe58bf327ad3720297a58496400d212",
+      "width": 1280,
+      "height": 800,
+      "state": "Unresolved real conflict with Keep local version preview and conflict token"
+    },
+    "16-backup-review": {
+      "sha256": "d6596a1ea2263033dc6094c317bd9b63285fd9dfd7ac175683169024274d39d1",
+      "width": 1280,
+      "height": 800,
+      "state": "Real backup scope, exclusions and plaintext exposure before writing"
+    },
+    "17-backup-receipt": {
+      "sha256": "23efdb44ac9d7dc13b00bfe1ceac8db3e7a63850351b91cab291d40fcf06d271",
+      "width": 1280,
+      "height": 800,
+      "state": "Verified new backup and manifest receipt"
+    },
+    "18-compact-home": {
+      "sha256": "01074baf7d55c2a58340c2800c27d44fa636e4387fd5bf3abe979424bcdbbfe0",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 native compact Home with icon rail"
+    },
+    "19-compact-configuration": {
+      "sha256": "3fb5d25907892c774d3255508217eab5faf6a9c972b6b664bac5abcdc83d9a28",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Configuration review with pinned confirmation"
+    },
+    "20-compact-conflict": {
+      "sha256": "2c8e9defe5a73fd678b72d6bbb5a0384f5c8f85213bd432029c343af3036c8d1",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 conflict resolution with pinned conflict token and action"
+    },
+    "21-compact-backup": {
+      "sha256": "85e0c472a9de30d77a755df4e396b48263fd4850dd7d3e4f795b6ba0a46d7b11",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Backup review with pinned exposure acknowledgement and write"
+    }
+  }
+}

@@ -18,7 +18,10 @@ var ErrNotInitialized = errors.New("workspace is not initialized; run ctxferry i
 var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
-const schemaVersion = 15
+// SchemaVersion is the catalog schema this build reads and writes.
+const SchemaVersion = 15
+
+const schemaVersion = SchemaVersion
 
 // legacySchemas[v] upgrades a catalog from version v to v+1. Each step is a
 // plain SQL script that runs in one write transaction.

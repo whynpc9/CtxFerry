@@ -113,20 +113,36 @@ func projectBindings(ctx context.Context, q projectReader, projectID string) ([]
 // findBinding finds alias on a Resource, inheriting from its parent when the
 // Resource has no binding of that alias. resourceID "" finds a standalone one.
 func findBinding(bindings []SecretBinding, resources []Resource, resourceID, alias string) (SecretBinding, error) {
+	// Two records can share an alias only through converted legacy aliases;
+	// neither is chosen silently.
+	ambiguous := false
 	find := func(id string) (SecretBinding, bool) {
-		i := slices.IndexFunc(bindings, func(b SecretBinding) bool { return b.ResourceID == id && b.Alias == alias })
-		if i < 0 {
+		var found []SecretBinding
+		for _, b := range bindings {
+			if b.ResourceID == id && b.Alias == alias {
+				found = append(found, b)
+			}
+		}
+		ambiguous = len(found) > 1
+		if len(found) != 1 {
 			return SecretBinding{}, false
 		}
-		return bindings[i], true
+		return found[0], true
 	}
+	conflict := &Error{Code: "binding-conflict", Message: "several SecretBindings share the alias " + alias + "; rebind one under another alias with ctxferry secret bind"}
 	if b, ok := find(resourceID); ok {
 		return withResourceName(b, resources), nil
+	}
+	if ambiguous {
+		return SecretBinding{}, conflict
 	}
 	if resourceID != "" {
 		if i := slices.IndexFunc(resources, func(r Resource) bool { return r.ID == resourceID }); i >= 0 && resources[i].ParentID != "" {
 			if b, ok := find(resources[i].ParentID); ok {
 				return withResourceName(b, resources), nil
+			}
+			if ambiguous {
+				return SecretBinding{}, conflict
 			}
 		}
 	}
@@ -380,10 +396,13 @@ func decodeSecretBinding(raw []byte, spec *SecretBindingSpec) error {
 		return err
 	}
 	if fields["trustMode"] == nil {
-		// Only a legacy payload has no trust mode; its alias predates the
-		// current alias grammar and converts like the local migration.
+		// Only a legacy payload has no trust mode. An alias outside the
+		// current grammar converts like the local migration; a valid one is
+		// kept as it is.
 		spec.TrustMode = trustPersistent
-		spec.Alias = legacySlug(spec.Alias)
+		if !resourceName.MatchString(spec.Alias) {
+			spec.Alias = legacySlug(spec.Alias)
+		}
 	}
 	return nil
 }
