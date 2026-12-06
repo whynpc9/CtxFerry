@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/store"
@@ -41,16 +42,13 @@ type ConflictVersion struct {
 	Hidden []string `json:"hidden,omitempty"`
 }
 
+// ResolutionInput replaces a conflicted Context document's content. The
+// document keeps its name, scope and shared storage.
 type ResolutionInput struct {
-	Title      string  `json:"title"`
-	Purpose    string  `json:"purpose"`
-	Source     string  `json:"source"`
-	Summary    *string `json:"summary"`
-	ObservedAt *string `json:"observedAt"`
-	ValidUntil string  `json:"validUntil"`
-	Body       string  `json:"body"`
-	Policy     Policy  `json:"policy"`
-	Deleted    bool    `json:"deleted"`
+	Title   string  `json:"title"`
+	Summary *string `json:"summary,omitempty"`
+	Body    string  `json:"body"`
+	Deleted bool    `json:"deleted,omitempty"`
 }
 
 func selectedOperation(ops []operation, id string) bool {
@@ -524,12 +522,15 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 			if e = strictJSON(input, &in); e != nil {
 				return e
 			}
-			if in.Policy.Storage != "shared" {
-				return Fail("invalid-policy", "resolution must remain shared")
+			if strings.TrimSpace(in.Title) == "" || !fieldText(in.Title) || in.Summary != nil && !plainText(*in.Summary, 4096) ||
+				!utf8.ValidString(in.Body) || len(in.Body) > BodyLimit {
+				return Fail("invalid-document", "replacement needs a one-line title, a plain-text summary and a UTF-8 body within limits")
 			}
-			r.Policy = in.Policy
+			body := objectManifest{"text/markdown", len(in.Body), digest([]byte(in.Body))}
+			r.Policy = Policy{"shared", "full"}
 			r.Deleted = in.Deleted
-			r.Payload = map[string]any{"title": in.Title, "purpose": in.Purpose, "source": in.Source, "summary": in.Summary, "observedAt": in.ObservedAt, "validUntil": in.ValidUntil, "body": objectManifest{"text/markdown", len(in.Body), digest([]byte(in.Body))}}
+			r.Value = recordPayload{Name: r.Value.Name, Title: in.Title, Summary: in.Summary, Body: &body}
+			r.Payload = map[string]any{"name": r.Value.Name, "title": in.Title, "summary": in.Summary, "body": body}
 			f["objects/"+digest([]byte(in.Body))] = []byte(in.Body)
 		}
 		prior, e := decodeRecord(remote)

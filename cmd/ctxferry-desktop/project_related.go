@@ -125,11 +125,8 @@ func (p *projectPage) contextView(c *ui.Context) {
 			switch {
 			case doc.Body != nil:
 				ui.Text(c, *doc.Body).FillWidth().Multiline(true).Selectable().LineHeight(1.5)
-			case doc.Summary != nil:
-				banner(c, toneUnknown, "Content is limited by disclosure", "Only the document summary is available under the current policy.", nil)
-				ui.Text(c, *doc.Summary).FillWidth().Multiline(true).Selectable()
 			default:
-				banner(c, toneUnknown, "Content is unavailable", "The current disclosure rule provides metadata only; this is different from an empty document.", nil)
+				banner(c, toneUnknown, "Body unavailable", "This read returned the document's metadata without its body; this is different from an empty document.", nil)
 			}
 		})
 		return
@@ -144,12 +141,13 @@ func (p *projectPage) contextView(c *ui.Context) {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
 							strong(c, valueOr(doc.Title, doc.Name))
+							ui.Text(c, doc.Name).Font(fontMono).FontSize(fsMeta).TextColor(tk.Muted)
 							tag(c, doc.Scope)
 							if doc.Local {
 								tag(c, "local")
 							}
 						})
-						muted(c, valueOr(deref(doc.Summary), doc.Name))
+						muted(c, valueOr(deref(doc.Summary), "No summary"))
 					})
 					ui.Button(c, "Open document").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(func() { p.openContext(doc.Name, doc.Scope) })
 				})

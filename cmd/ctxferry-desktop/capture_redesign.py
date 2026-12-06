@@ -152,6 +152,12 @@ def cli_fixture(root, server_port, binary, home):
 
     call("a", "init")
     call("a", "project", "bind", ".", "--slug", "atlas-api", "--summary", "Atlas public API")
+    call("a", "project", "tag", "add", "dotnet", "backend")
+    call("a", "project", "remote", "add", "git@gitlab.example.com:platform/atlas-api.git")
+    web = root / "web-a"
+    web.mkdir()
+    call("a", "project", "bind", str(web), "--slug", "atlas-web", "--summary", "Atlas web frontend")
+    call("a", "project", "link", "add", "atlas-web", "--purpose", "Frontend used for end-to-end checks")
     call("a", "profile", "create", "staging")
     call("a", "config", "set", "workflow.test", "go test ./...")
     call("a", "config", "set", "workflow.test", "go test -short ./...", "--scope", "profile:staging")
@@ -259,7 +265,7 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.capture(root, "02-projects", "Real subscribed Project list")
         window.click("Open Project atlas-api")
         window.label("Checkouts on this device")
-        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout and staging Profile")
+        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout, staging Profile and topology (tags, remote, link to atlas-web not checked out on this device)")
         window.click("Configuration")
         window.label("Effective Configuration")
         window.capture(root, "04-configuration", "Real effective workflow.test: the local scope overriding profile:staging and project")

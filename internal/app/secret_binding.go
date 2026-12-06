@@ -379,10 +379,12 @@ func decodeSecretBinding(raw []byte, spec *SecretBindingSpec) error {
 	if err := strictJSON(clean, spec); err != nil {
 		return err
 	}
-	if spec.TrustMode == "" && fields["trustMode"] == nil {
+	if fields["trustMode"] == nil {
+		// Only a legacy payload has no trust mode; its alias predates the
+		// current alias grammar and converts like the local migration.
 		spec.TrustMode = trustPersistent
+		spec.Alias = legacySlug(spec.Alias)
 	}
-	spec.Alias = legacySlug(spec.Alias)
 	return nil
 }
 

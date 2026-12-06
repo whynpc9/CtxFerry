@@ -64,7 +64,7 @@ Configuration 提供：
 
 只有 Local 作用域保留在此设备上，因此另一台设备可以在本地覆盖共享值，而此设备无法看到这些覆盖。共享写入先进入本地队列，直到某次已确认的同步包含它。
 
-Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & environments 中打开。
+Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & routes 中打开。
 
 ![移除 atlas-api 的本地覆盖时的 Configuration 审查](../assets/desktop-configuration-preview.png)
 
@@ -74,7 +74,7 @@ Context 按名称和作用域列出所选 Checkout 的文档，打开时显示�
 
 Catalog 将四种工具连接到显式的已订阅 Project 范围：
 
-- **Resources & environments：**配置的端点、标签和必需的设备标签、本地覆盖、按环境划分的路由和观察，以及已确认的 TCP 探测。未知证据保持未知，尤其是其他设备的证据。
+- **Resources & routes：**配置的端点、标签和必需的设备标签、本地覆盖、按设备划分的路由和观察，以及已确认的 TCP 探测。未知证据保持未知，尤其是其他设备的证据。
 - **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 Profile；新建绑定；以及此设备上独立的身份验证、条目可读性和路由检查。Secret 值绝不会进入草稿、结果或复制的命令。
 - **Skills：**已批准 pin、安装回执、候选项选择、安装/更新/回滚/恢复预览，以及逐文件 diff。发生漂移的文件同时提供 installed-to-local 漂移和 installed-to-candidate 比较。漂移在协调并重新扫描前会阻止确认。
 - **Run artifacts：**运行/来源/内容筛选、来源信息、完整摘要、内容可用性和仅元数据说明。可用字节可以验证并导出为新文件。

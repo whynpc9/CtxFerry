@@ -550,7 +550,7 @@ func renderConfiguration(w io.Writer, r app.ConfigurationExplanation) error {
 	for _, v := range r.Values {
 		row := []string{v.Key, oneLine(string(v.Value)), v.Origin.Scope}
 		for _, o := range v.Overridden {
-			row = append(row, "overrides "+o.Scope)
+			row = append(row, "overrides "+o.Scope+" ("+oneLine(string(o.Value))+")")
 		}
 		rows = append(rows, row)
 	}

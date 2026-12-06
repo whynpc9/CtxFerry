@@ -15,6 +15,8 @@ type DesktopSecrets struct {
 	Resources []Resource
 	Providers []ProviderEntry
 	Profiles  []Profile
+	// Routes is each Resource's route on this device, by name.
+	Routes map[string]ResourceRoute
 }
 
 func (a App) DesktopSecrets(ctx context.Context, project string) (DesktopSecrets, error) {
@@ -31,6 +33,19 @@ func (a App) DesktopSecrets(ctx context.Context, project string) (DesktopSecrets
 	out.Bindings = list.Bindings
 	if out.Resources, err = projectResources(ctx, db, p.ID); err != nil {
 		return out, err
+	}
+	device, err := readDevice(ctx, db)
+	if err != nil {
+		return out, err
+	}
+	out.Routes = map[string]ResourceRoute{}
+	tags := currentDeviceTags(device)
+	for _, r := range out.Resources {
+		v, err := viewResource(ctx, db, device.ID, tags, out.Resources, r)
+		if err != nil {
+			return out, err
+		}
+		out.Routes[r.Identity] = v.route
 	}
 	var workspace string
 	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {

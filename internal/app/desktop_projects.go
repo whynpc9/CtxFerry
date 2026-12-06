@@ -106,6 +106,8 @@ type DesktopConfiguration struct {
 	// CheckoutProblem is checkout-unavailable when the bound directory is
 	// missing; the Configuration is then read without a Checkout.
 	CheckoutProblem string
+	// Links are the Project's links resolved on this device.
+	Links []LinkStatus
 }
 
 // ReadDesktopConfiguration reads with explain on so every value carries the
@@ -130,6 +132,9 @@ func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout s
 		return out, err
 	}
 	if out.Profiles, err = projectProfiles(ctx, db, loc.workspace, loc.project.ID); err != nil {
+		return out, err
+	}
+	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
 		return out, err
 	}
 	out.Explanation, err = explainConfigurationAt(ctx, db, loc, "", true)

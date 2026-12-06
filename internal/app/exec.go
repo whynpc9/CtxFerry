@@ -59,6 +59,7 @@ type ExecPlan struct {
 	trustApplies bool // the Project or Profile can deliver secrets
 	delivers     bool // this execution delivers secrets
 	confirm      []SecretBinding
+	refs         map[string]string // "<resource>:<alias>" in a template → binding ID
 }
 
 type execUse struct {
@@ -129,7 +130,7 @@ func (a App) prepareExec(ctx context.Context, req ExecRequest, _ any) (ExecPlan,
 // prepareExecAt builds the plan from one catalog read.
 func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l execLocation) (ExecPlan, error) {
 	plan := ExecPlan{Checkout: l.checkout, Dir: l.dir, Env: []string{}, Uses: []string{}, Secrets: []string{}, request: req, location: l,
-		env: map[string][]templatePart{}, resources: map[string]resourceView{}, bindings: map[string]SecretBinding{}}
+		env: map[string][]templatePart{}, resources: map[string]resourceView{}, bindings: map[string]SecretBinding{}, refs: map[string]string{}}
 	project, err := selectProject(ctx, q, l.resolution.Project.ID)
 	if err != nil {
 		return plan, err
@@ -227,10 +228,10 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 		if err := requireNoBindingConflict(ctx, q, b.ID); err != nil {
 			return b, err
 		}
-		if resource != "" {
-			b.Resource = resource
-		}
+		// A child's inherited binding keeps its owner's Resource name; the
+		// template reference maps to it by ID.
 		plan.bindings[b.ID] = b
+		plan.refs[resource+":"+alias] = b.ID
 		return b, nil
 	}
 	referenced := map[string]bool{}
@@ -278,6 +279,11 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 				referenced[b.ID] = true
 				plan.Secrets = append(plan.Secrets, b.Ref())
 			case "use":
+				if req.Program == "" {
+					// A trust review covers the template; the attachment is
+					// chosen per execution.
+					continue
+				}
 				i := slices.IndexFunc(plan.uses, func(u execUse) bool { return u.key == ph.use })
 				if i < 0 {
 					return plan, &Error{Code: "binding-missing", Message: "env " + name + " needs --use " + ph.use + "=<resource>[:<binding>]"}
@@ -401,8 +407,12 @@ func (a App) authorize(ctx context.Context, plan ExecPlan, confirm func(ExecConf
 		return err
 	}
 	defer db.Close()
-	if err := requireTrust(ctx, db, plan); err != nil {
-		return err
+	// Without trust applying, every delivered binding is a confirm-each-run
+	// --use attachment, approved per run below.
+	if plan.trustApplies {
+		if err := requireTrust(ctx, db, plan); err != nil {
+			return err
+		}
 	}
 	if len(plan.confirm) == 0 {
 		return nil
@@ -530,7 +540,7 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 				}
 				b = append(b, s...)
 			case "secret":
-				b = append(b, values[p.bindingID(ph.resource, ph.alias)]...)
+				b = append(b, values[p.refs[ph.resource+":"+ph.alias]]...)
 				hasSecret = true
 			case "use":
 				u := p.uses[slices.IndexFunc(p.uses, func(u execUse) bool { return u.key == ph.use })]
@@ -574,23 +584,6 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 		}
 	}
 	return delivered, secret, nil
-}
-
-func (p ExecPlan) bindingID(resource, alias string) string {
-	for id, b := range p.bindings {
-		if b.Alias == alias && (resource == "" && b.Resource == "" || resource != "" && b.Resource == resource) {
-			return id
-		}
-	}
-	// A child Resource inherits its parent's binding; match by the view.
-	if v, ok := p.resources[resource]; ok && v.parent != nil {
-		for id, b := range p.bindings {
-			if b.Alias == alias && b.ResourceID == v.parent.ID {
-				return id
-			}
-		}
-	}
-	return ""
 }
 
 func sameWriter(a, b io.Writer) (same bool) {

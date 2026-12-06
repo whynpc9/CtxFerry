@@ -232,7 +232,7 @@ func (p *projectPage) projectGroup(c *ui.Context, label string, subscribed bool)
 							strong(c, project.Slug)
 							idChip(c, project.ID)
 						})
-						state := fmt.Sprintf("%d local Checkouts · subscribed on this device", len(project.Checkouts))
+						state := plural(len(project.Checkouts), "local Checkout", "local Checkouts") + " · subscribed on this device"
 						if !project.Subscribed {
 							state = "Shared records only · subscribe to receive content"
 						}
@@ -350,6 +350,7 @@ func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
 			p.overviewTool(c, icFile, "Context", "Read Context documents by name and scope.", projectContext)
 		})
 	})
+	p.topologyCard(c, project)
 	card(c).Children(func() {
 		cardHeader(c, icGrid, "Related Catalog records", "Open the same tool with this Project ID; Back restores this Project.", nil)
 		ui.Row(c).Gap(sp3).Wrap().Children(func() {
@@ -357,7 +358,7 @@ func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
 				page  int
 				icon  *ui.SVG
 				title string
-			}{{projectResources, icServer, "Resources & environments"}, {projectSkills, icSkill, "Skills"}, {projectArtifacts, icPackage, "Run artifacts"}} {
+			}{{projectResources, icServer, "Resources & routes"}, {projectSkills, icSkill, "Skills"}, {projectArtifacts, icPackage, "Run artifacts"}} {
 				tool := tool
 				linkButton(c, tool.title, icArrowR).OnClick(func() {
 					if p.host == nil {
@@ -376,6 +377,57 @@ func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
 			if p.host != nil {
 				linkButton(c, "Credential bindings", icArrowR).OnClick(func() {
 					p.host.navigate(desktopRoute{Page: pageSecrets, ProjectID: project.ID})
+				})
+			}
+		})
+	})
+}
+
+// topologyCard shows where the Project lives: its summary, tags, remotes and
+// the linked Projects with their state on this device.
+func (p *projectPage) topologyCard(c *ui.Context, project app.DesktopProject) {
+	card(c).Children(func() {
+		cardHeader(c, icLayers, "Topology", valueOr(project.Summary, "No Project summary recorded"), nil)
+		rows := []kvRow{{k: "Tags", v: valueOr(strings.Join(project.Tags, ", "), "None")}}
+		for i, remote := range project.Remotes {
+			k := ""
+			if i == 0 {
+				k = "Remotes"
+			}
+			rows = append(rows, kvRow{k: k, v: remote, mono: true})
+		}
+		if len(project.Remotes) == 0 {
+			rows = append(rows, kvRow{k: "Remotes", v: "None"})
+		}
+		if project.Subdir != "" {
+			rows = append(rows, kvRow{k: "Repository subdirectory", v: project.Subdir, mono: true})
+		}
+		kvGrid(c, rows)
+		ui.Divider(c)
+		ui.Text(c, "Linked Projects").FontSize(fsMeta).TextColor(tk.Muted)
+		if len(p.config.Links) == 0 {
+			muted(c, "No linked Projects. Add one with ctxferry project link add <project>.")
+			return
+		}
+		ui.Column(c).FillWidth().Dividers(1, tk.Border).Children(func() {
+			for _, link := range p.config.Links {
+				ui.Row(c).FillWidth().Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						strong(c, valueOr(link.TargetSlug, link.TargetProjectID))
+						detail := valueOr(link.Purpose, "No purpose recorded")
+						if len(link.Paths) > 0 {
+							detail += " · " + strings.Join(link.Paths, ", ")
+						}
+						muted(c, detail)
+					})
+					switch link.Status {
+					case "bound":
+						pill(c, toneOk, "Checked out")
+					case "not-checked-out":
+						pill(c, toneUnknown, "Not checked out")
+					default:
+						pill(c, toneAttention, "Not subscribed")
+					}
 				})
 			}
 		})
@@ -418,7 +470,7 @@ func projectBindingStatus(p app.DesktopProject) string {
 	if !p.Subscribed {
 		state = "Not subscribed on this device"
 	}
-	return fmt.Sprintf("%s · %d local Checkouts", state, len(p.Checkouts))
+	return state + " · " + plural(len(p.Checkouts), "local Checkout", "local Checkouts")
 }
 
 func (p *projectPage) projectPicker(c *ui.Context) {

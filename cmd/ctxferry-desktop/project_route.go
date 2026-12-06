@@ -50,7 +50,7 @@ func (d *desktop) projectManagementLink(c *ui.Context, tab int) {
 	var page, label string
 	switch tab {
 	case projectResources:
-		page, label = pageFleet, "Open Resources & environments"
+		page, label = pageFleet, "Open Resources & routes"
 	case projectSkills:
 		page, label = pageSkills, "Open Skills"
 	case projectArtifacts:

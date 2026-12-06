@@ -410,3 +410,46 @@ func (b blockingResolve) Resolve(ctx context.Context, _ provider.Profile, _ []by
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
+
+func TestExecParentAndChildTemplatesShareTheParentBinding(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "resource", "add", "app-db", "--parent", "db", "--attr", "database=app", "--json").Success(t)
+	w.run(t, "profile", "env", "set", "A_PARENT", "{{secret.db:password}}", "--profile", "dev", "--json").Success(t)
+	w.run(t, "profile", "env", "set", "Z_CHILD", "{{secret.app-db:password}}", "--profile", "dev", "--json").Success(t)
+	w.enableTrust(t, "--profile", "dev")
+	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "A_PARENT", "Z_CHILD"))
+	if got.Digests["A_PARENT"] != sha(dbPassword) || got.Digests["Z_CHILD"] != sha(dbPassword) {
+		t.Fatalf("inherited binding rendered: %+v", got)
+	}
+}
+
+func TestTrustReviewsProfilesWithRuntimeAttachments(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "profile", "env", "set", "SOURCE_PASSWORD", "{{use.src.secret}}", "--profile", "dev", "--json").Success(t)
+	w.enableTrust(t, "--profile", "dev")
+	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--use", "src=db:password", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"))
+	if got.Digests["SOURCE_PASSWORD"] != sha(dbPassword) {
+		t.Fatalf("runtime attachment rendered: %+v", got)
+	}
+	execFailure(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"), "binding-missing")
+}
+
+func TestExecConfirmOnlyAttachmentNeedsNoPersistentTrust(t *testing.T) {
+	w := newExecWorld(t)
+	for _, args := range [][]string{
+		{"secret", "bind", "password", "--from", "fake://team/apps#DB_PASSWORD", "--resource", "db", "--confirm-each-run"},
+		{"secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run"},
+	} {
+		w.run(t, append(args, "--json")...).Success(t)
+	}
+	args := []string{"exec", "--use", "pg=db:password", "--json", "--", w.program, "credentials", "CTXFERRY_USE_PG_SECRET"}
+	details := execFailure(t, w.run(t, args...), "approval-required")
+	token, _ := details["token"].(string)
+	if token == "" {
+		t.Fatalf("approval-required names no token: %+v", details)
+	}
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	if got := execReport(t, w.run(t, args...)); got.Digests["CTXFERRY_USE_PG_SECRET"] != sha(dbPassword) {
+		t.Fatalf("granted run: %+v", got)
+	}
+}

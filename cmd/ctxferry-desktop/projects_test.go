@@ -70,7 +70,7 @@ func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
 	access("sample")
 	clickProjectTab(t, window, "Configuration")
 	click("Remove from Local…")
-	access("make test · Local → Project supplies the value")
+	access("make test · Local → go test ./... · Project")
 	click("Cancel")
 	before, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "", false)
 	if err != nil || len(before.Values) != 1 || string(before.Values[0].Value) != `"make test"` {
@@ -88,7 +88,7 @@ func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
 
 func TestProjectManagementLinksUseRegisteredRoutes(t *testing.T) {
 	for _, tc := range []struct{ page, tab, action string }{
-		{pageFleet, "Resources", "Open Resources & environments"},
+		{pageFleet, "Resources", "Open Resources & routes"},
 		{pageSkills, "Skills", "Open Skills"},
 		{pageArtifacts, "Artifacts", "Open Run artifacts"},
 	} {

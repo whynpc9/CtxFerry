@@ -357,6 +357,8 @@ type ConfigOrigin struct {
 	Storage   string `json:"storage"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	Revision  string `json:"revision,omitempty"`
+	// Value is set on an overridden origin: what that scope would supply.
+	Value json.RawMessage `json:"value,omitempty"`
 }
 
 type EffectiveValue struct {
@@ -405,14 +407,14 @@ func configurationLayers(ctx context.Context, q rowQuerier, loc configurationLoc
 			}
 			continue
 		}
-		out = append(out, configLayer{ConfigOrigin{r.scope, r.id, "shared", v.UpdatedAt, v.Revision}, v})
+		out = append(out, configLayer{ConfigOrigin{Scope: r.scope, ID: r.id, Storage: "shared", UpdatedAt: v.UpdatedAt, Revision: v.Revision}, v})
 	}
 	v, found, err := loadLocalConfiguration(ctx, q, loc.device.ID)
 	if err != nil {
 		return nil, err
 	}
 	if found {
-		out = append(out, configLayer{ConfigOrigin{scopeLocal, loc.device.ID, "local-only", v.UpdatedAt, v.Revision}, v})
+		out = append(out, configLayer{ConfigOrigin{Scope: scopeLocal, ID: loc.device.ID, Storage: "local-only", UpdatedAt: v.UpdatedAt, Revision: v.Revision}, v})
 	}
 	return out, nil
 }
@@ -438,7 +440,9 @@ func effectiveValues(layers []configLayer, explain bool) (map[string]EffectiveVa
 			value := EffectiveValue{Key: key, Value: raw, Origin: layer.origin}
 			if previous, ok := out[key]; ok {
 				if explain {
-					value.Overridden = append(slices.Clone(previous.Overridden), previous.Origin)
+					origin := previous.Origin
+					origin.Value = previous.Value
+					value.Overridden = append(slices.Clone(previous.Overridden), origin)
 				}
 				if tag {
 					if other, ok := tagValues[key]; ok && !jsonEqual(other.Value, raw) {
@@ -527,6 +531,22 @@ type ConfigurationChange struct {
 	Scope ConfigScope
 	Key   string
 	Value json.RawMessage
+	// Guarded refuses the change with revision-conflict unless the scope
+	// still holds Expected for the key (nil: the key is unset there), as a
+	// reviewed change was read.
+	Guarded  bool
+	Expected json.RawMessage
+}
+
+func (change ConfigurationChange) check(v configuration) error {
+	if !change.Guarded {
+		return nil
+	}
+	current, ok := v.Values[change.Key]
+	if ok != (change.Expected != nil) || ok && !jsonEqual(current, change.Expected) {
+		return Fail("revision-conflict", "the configuration changed after it was reviewed; read it again")
+	}
+	return nil
 }
 
 type ConfigurationReceipt struct {
@@ -595,8 +615,14 @@ func (a App) ChangeConfiguration(ctx context.Context, selector, cwd string, chan
 			}
 			out.ID = device.ID
 			v, _, err := loadLocalConfiguration(ctx, c, device.ID)
-			if err != nil || !apply(&v) {
+			if err != nil {
 				return err
+			}
+			if err := change.check(v); err != nil {
+				return err
+			}
+			if !apply(&v) {
+				return nil
 			}
 			out.Changed = true
 			if err := checkRecordSize(v); err != nil {
@@ -635,6 +661,9 @@ func (a App) ChangeConfiguration(ctx context.Context, selector, cwd string, chan
 		}
 		if profile != "" && !exists {
 			return false, Fail("profile-not-found", "create the Profile with ctxferry profile create "+profile+" first")
+		}
+		if err := change.check(v); err != nil {
+			return false, err
 		}
 		if !exists && change.Value == nil {
 			return false, nil

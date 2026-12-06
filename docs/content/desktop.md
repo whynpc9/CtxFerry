@@ -64,7 +64,7 @@ Configuration provides:
 
 Only the Local scope stays on this device, so another device can override a shared value locally in ways this device cannot see. A shared write is queued locally until a confirmed sync includes it.
 
-Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & environments.
+Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & routes.
 
 ![Configuration review for removing the local override on atlas-api](assets/desktop-configuration-preview.png)
 
@@ -74,7 +74,7 @@ Context lists documents by name and scope for the selected Checkout and opens on
 
 Catalog links four tools with an explicit subscribed-Project scope:
 
-- **Resources & environments:** configured endpoints, tags and required device tags, local overrides, per-environment routes and observations, and confirmed TCP probes. Unknown evidence remains unknown, especially for another device.
+- **Resources & routes:** configured endpoints, tags and required device tags, local overrides, per-device routes and observations, and confirmed TCP probes. Unknown evidence remains unknown, especially for another device.
 - **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the Profiles that use them; new bindings; and separate authentication, entry-readability and route checks on this device. Secret values never enter drafts, results or copied commands.
 - **Skills:** approved pins, installed receipts, candidate selection, install/update/rollback/recovery previews, and per-file diffs. A drifted file offers both installed-to-local drift and installed-to-candidate comparisons. Drift blocks confirmation until reconciled and rescanned.
 - **Run artifacts:** run/source/content filters, provenance, full digests, content availability and metadata-only explanations. Available bytes can be verified and exported to a new file.

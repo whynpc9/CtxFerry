@@ -332,9 +332,9 @@ func (d *desktop) skillPlanView(c *ui.Context) {
 						localChanges++
 					}
 				}
-				message := fmt.Sprintf("%d blocking issues · %s paused", len(p.Issues), title)
+				message := fmt.Sprintf("%s · %s paused", plural(len(p.Issues), "blocking issue", "blocking issues"), title)
 				if localChanges > 0 {
-					message = fmt.Sprintf("%d files have local drift · %s paused", localChanges, title)
+					message = fmt.Sprintf("%s local drift · %s paused", plural(localChanges, "file has", "files have"), title)
 				}
 				pill(c, toneAttention, message)
 			} else if !s.scanned.IsZero() {
@@ -356,7 +356,7 @@ func (d *desktop) skillPlanView(c *ui.Context) {
 			case "installed":
 				muted(c, "This target already has the planned version.")
 			default:
-				muted(c, fmt.Sprintf("%d file records · waiting for confirmation", len(p.Files)))
+				muted(c, plural(len(p.Files), "file record", "file records")+" · waiting for confirmation")
 			}
 		}
 		if len(p.Files) > 0 {

@@ -16,7 +16,7 @@ import (
 func init() { desktopPages[pageSecrets] = (*desktop).secretsPage }
 
 // secretsView lists one Project's SecretBindings and checks the selected one
-// in this execution environment. Values never reach the page.
+// on this device. Values never reach the page.
 type secretsView struct {
 	project, binding    string
 	catalog             app.DesktopSecrets
@@ -180,11 +180,11 @@ func (d *desktop) secretInspector(c *ui.Context) {
 		} else {
 			inspectorField(c, "Resource", "Standalone credential")
 		}
-		trust := "Persistent trust lease"
+		trust := "Persistent"
 		if b.TrustMode == "confirm-each-run" {
 			trust = "Confirm each run"
 		}
-		inspectorField(c, "Trust", trust)
+		inspectorField(c, "Trust mode", trust)
 		if profiles := usedBy(*b, s.catalog.Profiles); len(profiles) > 0 {
 			inspectorField(c, "Used by Profiles", strings.Join(profiles, ", "))
 		}
@@ -194,11 +194,14 @@ func (d *desktop) secretInspector(c *ui.Context) {
 		{"Entry readable", entryLabel(s.status), timeLabel(s.entrySeen)},
 	}
 	if b.Resource != "" {
-		route := "Unknown"
-		if s.status != nil && s.status.RouteStatus != "" {
-			route = routeStatusLabel(s.status.RouteStatus)
+		route, detail := "Unknown", "Not resolved on this device"
+		if r, ok := s.catalog.Routes[b.Resource]; ok {
+			route, detail = routeStatusLabel(r.Status), valueOr(r.Endpoint, "No endpoint")
+			if r.Source == "device-local" || r.Source == "parent-device-local" {
+				detail += " · local route"
+			}
 		}
-		rows = append(rows, conditionRow{"Resource route", route, "Current configuration"})
+		rows = append(rows, conditionRow{"Resource route", route, detail})
 	}
 	card(c).Children(func() {
 		device := d.data.Device.Name + " · local"
@@ -272,7 +275,7 @@ func (d *desktop) providerActions(c *ui.Context, b app.SecretBinding) {
 		case profile.Provider == bitwarden.Name:
 			help = "Sign in and unlock the Bitwarden CLI, then adopt the session."
 		case profile.Method == "universal-auth":
-			help = "Authentication uses the machine identity configured in this execution environment."
+			help = "Authentication uses the machine identity configured on this device."
 		}
 		if help != "" {
 			muted(c, help)
@@ -309,11 +312,11 @@ func entryLabel(s *app.SecretStatus) string {
 
 func routeStatusLabel(status string) string {
 	switch status {
-	case "available":
-		return "Route available"
-	case "missing":
+	case "resolved":
+		return "Route resolved"
+	case "route-missing":
 		return "No route"
-	case "ambiguous":
+	case "route-ambiguous":
 		return "Route ambiguous"
 	case "device-tag-missing":
 		return "Device tag missing"
@@ -343,7 +346,7 @@ func authenticationLabel(s *app.SecretStatus) string {
 func statusLabel(c *ui.Context, label string) {
 	t := toneUnknown
 	switch label {
-	case "Authenticated", "Readable", "Route available", "TCP reachable", "Proxy TCP reachable":
+	case "Authenticated", "Readable", "Route resolved", "TCP reachable", "Proxy TCP reachable":
 		t = toneOk
 	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "No route", "Route ambiguous", "Device tag missing",
 		"TCP unreachable", "Proxy TCP unreachable", "Previous observation":

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -142,10 +141,7 @@ func versionFields(v *app.ConflictVersion) map[string]any {
 	if v == nil {
 		return nil
 	}
-	fields := map[string]any{
-		"policy.storage": v.Policy.Storage, "policy.agentDisclosure": v.Policy.AgentDisclosure,
-		"record.deleted": "Active",
-	}
+	fields := map[string]any{"record.deleted": "Active"}
 	if v.Deleted {
 		fields["record.deleted"] = "Deleted"
 	}
@@ -163,11 +159,9 @@ func comparisonFields(versions [3]map[string]any) []comparisonField {
 		}
 	}
 	labels := map[string]string{
-		"body": "Body", "summary": "Document summary", "title": "Title", "purpose": "Purpose",
-		"source": "Source", "observedAt": "Observed at", "validUntil": "Valid until",
-		"policy.agentDisclosure": "Agent disclosure", "policy.storage": "Storage scope", "record.deleted": "Record state",
+		"body": "Body", "summary": "Document summary", "title": "Title", "name": "Name", "record.deleted": "Record state",
 	}
-	order := []string{"body", "summary", "title", "purpose", "source", "policy.agentDisclosure", "policy.storage"}
+	order := []string{"body", "summary", "title", "name"}
 	var remaining []string
 	for key := range keys {
 		if !slices.Contains(order, key) {
@@ -211,7 +205,7 @@ func (d *desktop) conflictComparison(c *ui.Context, p *conflictPage) {
 	}
 	ui.Row(c).FillWidth().Gap(sp2).Wrap().Children(func() {
 		section(c, "Three-way comparison")
-		muted(c, fmt.Sprintf("%d visible fields differ", changed))
+		muted(c, plural(changed, "visible field differs", "visible fields differ"))
 		ui.Spacer(c)
 		ui.Checkbox(c, &p.all, "Show all fields")
 	})
@@ -275,7 +269,7 @@ func (d *desktop) conflictCard(c *ui.Context, name string, v *app.ConflictVersio
 		conflictValue(c, v, field, value, present)
 	}
 	if slices.Contains(v.Hidden, "body") {
-		muted(c, "Body hidden by the disclosure policy")
+		muted(c, "Body not included in this version")
 	}
 }
 
@@ -304,7 +298,7 @@ func conflictTime(raw string) string {
 func conflictValue(c *ui.Context, v *app.ConflictVersion, field comparisonField, value any, present bool) {
 	switch {
 	case !present && slices.Contains(v.Hidden, field.key):
-		muted(c, "Hidden by disclosure policy")
+		muted(c, "Not included in this version")
 	case !present || value == nil:
 		muted(c, "Not set")
 	case value == "":
@@ -415,32 +409,11 @@ func (p *conflictPage) editView(c *ui.Context) {
 	input := &draft.input
 	well(c).Disabled(p.writing || p.loading || p.review).Children(func() {
 		strong(c, "Replacement body")
-		if draft.bodyHidden {
-			muted(c, "The original body is hidden by disclosure. This input replaces the complete body.")
-		}
-		if draft.summaryHidden {
-			muted(c, "The original summary is hidden. Enter a new summary under other fields if it should be retained.")
-		}
+		muted(c, "This input replaces the complete body. The document keeps its name and scope.")
 		ui.TextArea(c, &input.Body).Label("Edit replacement body").FillWidth().Height(112)
-		ui.Row(c).FillWidth().Gap(sp2).Wrap().Children(func() {
-			ui.Text(c, "Agent disclosure").TextColor(tk.Text)
-			ui.Select(c, &input.Policy.AgentDisclosure, []string{"full", "summary", "reference", "local-tool"}).
-				Label("Select Agent disclosure").MinWidth(110)
-			if input.Policy.AgentDisclosure == "" {
-				muted(c, "Choose a disclosure range")
-			}
-		})
-		ui.Collapsible(c, "Edit other fields", &p.metadata, func() {
-			for _, field := range []struct {
-				label string
-				value *string
-			}{
-				{"Title", &input.Title}, {"Purpose", &input.Purpose}, {"Source", &input.Source},
-				{"Observed at (RFC 3339)", &draft.observedAt}, {"Valid until (RFC 3339)", &input.ValidUntil},
-			} {
-				muted(c, field.label)
-				ui.TextInput(c, field.value).Label(field.label).FillWidth()
-			}
+		ui.Collapsible(c, "Edit title and summary", &p.metadata, func() {
+			muted(c, "Title")
+			ui.TextInput(c, &input.Title).Label("Title").FillWidth()
 			muted(c, "Document summary")
 			ui.TextArea(c, &draft.summary).Label("Document summary").FillWidth().Height(70)
 		})

@@ -1,6 +1,9 @@
 package app
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestParseTemplate(t *testing.T) {
 	for _, tc := range []struct {
@@ -53,6 +56,25 @@ func TestProfileEnvSecretScanIgnoresPlaceholders(t *testing.T) {
 	} {
 		if err := validateProfileShape(configuration{Env: env}); err == nil {
 			t.Fatalf("%v accepted", env)
+		}
+	}
+}
+
+func TestGuardedConfigurationChange(t *testing.T) {
+	v := configuration{Values: map[string]json.RawMessage{"workflow.test": json.RawMessage(`"make test"`)}}
+	for name, tc := range map[string]struct {
+		change ConfigurationChange
+		ok     bool
+	}{
+		"unguarded":       {ConfigurationChange{Key: "workflow.test"}, true},
+		"same value":      {ConfigurationChange{Key: "workflow.test", Guarded: true, Expected: json.RawMessage(`"make test"`)}, true},
+		"changed value":   {ConfigurationChange{Key: "workflow.test", Guarded: true, Expected: json.RawMessage(`"go test"`)}, false},
+		"expected unset":  {ConfigurationChange{Key: "workflow.test", Guarded: true}, false},
+		"unset as review": {ConfigurationChange{Key: "workflow.lint", Guarded: true}, true},
+	} {
+		err := tc.change.check(v)
+		if (err == nil) != tc.ok || err != nil && Classify(err).Code != "revision-conflict" {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

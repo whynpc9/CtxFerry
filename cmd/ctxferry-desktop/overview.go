@@ -223,7 +223,7 @@ func (d *desktop) syncSummary(c *ui.Context) {
 		if d.conflictCount() > 0 {
 			ico(c, icMerge, 14, tk.Conflict)
 			strong(c, fmt.Sprint(d.conflictCount())).TextColor(tk.Conflict)
-			muted(c, "conflicts")
+			muted(c, map[bool]string{true: "conflict", false: "conflicts"}[d.conflictCount() == 1])
 		}
 		if d.blockedCount() > 0 {
 			ico(c, icBan, 14, tk.Blocked)

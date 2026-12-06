@@ -28,8 +28,9 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 				Resources: []app.Resource{resource},
 				Providers: []app.ProviderEntry{{Name: "team", NamedProvider: app.NamedProvider{Provider: "infisical", Method: "personal"}}},
 				Profiles:  []app.Profile{{Name: "dev", Secrets: []string{"test-database:reader"}}},
+				Routes:    map[string]app.ResourceRoute{"test-database": {Status: "resolved", Source: "device-local", Endpoint: "tcp://127.0.0.1:5432"}},
 			},
-			status: &app.SecretStatus{Ref: binding.Ref(), Binding: &binding, Authenticated: new(false), RouteStatus: "available"},
+			status: &app.SecretStatus{Ref: binding.Ref(), Binding: &binding, Authenticated: new(false)},
 		},
 		fleet: fleetView{ready: true, project: p.ID, resource: resource.ID, data: app.DesktopFleet{
 			Resources: []app.Resource{resource}, Selected: resource,
@@ -49,7 +50,7 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, label := range []string{"test-database:reader", "infisical://team/backend/dev/db#DB_READER", "Used by Profile dev",
-		"Sign-in required", "Entry readable", "Route available", "Check authentication and entry", "Open Infisical console ↗"} {
+		"Sign-in required", "Entry readable", "Route resolved", "tcp://127.0.0.1:5432 · local route", "Persistent", "Check authentication and entry", "Open Infisical console ↗"} {
 		if _, ok := window.Access(label); !ok {
 			t.Errorf("credential page missing %q", label)
 		}
@@ -90,7 +91,7 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 	if err := window.Click("Catalog"); err != nil {
 		t.Fatal(err)
 	}
-	if err := window.Click("Open Resources & environments"); err != nil {
+	if err := window.Click("Open Resources & routes"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := window.Access("Session state is unknown on this device"); !ok {

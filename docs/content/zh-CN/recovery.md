@@ -59,21 +59,17 @@ ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
   --file resolution.json --json
 ```
 
-文件包含内容和策略，不包含身份或修订。例如：
+文件包含文档的标题、可选摘要和正文，不包含名称、作用域或修订；文档会保留这些信息。例如：
 
 ```json
 {
   "title": "Notes",
-  "purpose": "notes",
-  "source": "manual resolution",
-  "body": "New Markdown content",
   "summary": "Approved summary",
-  "policy": {"storage": "shared", "agentDisclosure": "full"},
-  "deleted": false
+  "body": "New Markdown content"
 }
 ```
 
-解决方案必须保持 shared。安全相关引用、用途、Profile 环境模板、敏感级别和 Skill pin 始终需要显式选择；时钟和 Git 文本合并不会决定胜者。
+`"deleted": true` 会改为解决为删除。解决结果保持共享。安全相关引用、用途、Profile 环境模板、敏感级别和 Skill pin 始终需要显式选择；时钟和 Git 文本合并不会决定胜者。
 
 不相关记录会继续同步。通过 Project、Resource、凭据、配置或 Skill 依赖关联的待处理记录构成发布单元，因此发生冲突的成员可能阻止其依赖记录。同步状态中的 `data.blocked` 会指出记录和原因。Project slug 或 Project 摘要唯一性冲突同样会保留不兼容的待处理投影，同时不违反本地 catalog 约束。
 

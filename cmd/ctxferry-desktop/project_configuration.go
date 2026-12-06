@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -81,6 +80,24 @@ func (p *projectPage) writeScope() (app.ConfigScope, string) {
 	return app.ConfigScope{Kind: p.scope}, p.scope
 }
 
+// valueAt is what scope itself holds for key in the latest read, nil when
+// the scope does not set it. A reviewed change is confirmed against it.
+func (p *projectPage) valueAt(key, scope string) json.RawMessage {
+	field := p.findField(key)
+	if field == nil {
+		return nil
+	}
+	if field.Origin.Scope == scope {
+		return field.Value
+	}
+	for _, o := range field.Overridden {
+		if o.Scope == scope {
+			return o.Value
+		}
+	}
+	return nil
+}
+
 func (p *projectPage) configurationView(c *ui.Context) {
 	if p.editor.open && !p.editor.create {
 		project := p.currentProject()
@@ -142,7 +159,7 @@ func (p *projectPage) fieldTable(c *ui.Context) {
 				ui.Text(c, configScopeLabel(field.Origin.Scope))
 			}
 		}).Height(float32(min(8, len(fields))+1)*31 + 10).FillWidth().Label("Configuration keys")
-		listFooter(c, fmt.Sprintf("Showing %d keys from the latest read", len(fields)), nil)
+		listFooter(c, "Showing "+plural(len(fields), "key", "keys")+" from the latest read", nil)
 	})
 }
 
@@ -173,9 +190,9 @@ func (p *projectPage) scopeTable(c *ui.Context, field app.EffectiveValue) {
 		for _, origin := range field.Overridden {
 			listRow(c, false, func() {
 				ui.Text(c, configScopeLabel(origin.Scope)).Width(128).Shrink(0).TextColor(tk.Muted)
-				ui.Text(c, "Overridden").Grow(1).MinWidth(0)
-				tag(c, origin.Storage)
-			})
+				ui.Text(c, formatValue(origin.Value)).Grow(1).MinWidth(0).Multiline(true).TextColor(tk.Muted)
+				tag(c, "Overridden")
+			}).Label(configScopeLabel(origin.Scope) + " · overridden")
 		}
 		listRow(c, true, func() {
 			ui.Text(c, configScopeLabel(field.Origin.Scope)).Width(128).Shrink(0).TextColor(tk.Muted)
@@ -314,7 +331,8 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 	if field != nil && field.Origin.Scope == scopeName {
 		after = "Not set"
 		if n := len(field.Overridden); n > 0 {
-			after = configScopeLabel(field.Overridden[n-1].Scope) + " supplies the value"
+			fallback := field.Overridden[n-1]
+			after = formatValue(fallback.Value) + " · " + configScopeLabel(fallback.Scope)
 		}
 	}
 	action := "Remove from " + configScopeLabel(scopeName)
@@ -323,13 +341,18 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 		action = "Save to " + configScopeLabel(scopeName)
 	}
 	heading := "Review: " + strings.ToLower(action[:1]) + action[1:]
-	effects := []effect{{toneAccent, e.key, before + " → " + after}}
+	held := "Not set"
+	if v := p.valueAt(e.key, scopeName); v != nil {
+		held = formatValue(v)
+	}
+	effects := []effect{{toneAccent, e.key, before + " → " + after},
+		{toneNeutral, "Confirms against", configScopeLabel(scopeName) + " still holding " + held + "; a change since this read stops the write."}}
 	if scope.Kind == "local" {
 		effects = append(effects, effect{toneNeutral, "Local only", "Saved on this device and never published."})
 	} else {
 		effects = append(effects, effect{tonePending, "Other devices", "Receive the shared value after the next confirmed sync, unless their own local scope overrides it."})
 	}
-	previewPanel(c, heading, "Project "+project.Slug+" · "+scopeText(p.scope), effects, nil, func() {
+	stackedPreviewPanel(c, heading, "Project "+project.Slug+" · "+scopeText(p.scope), effects, func() {
 		// The compact layout puts these actions in its bottom bar.
 		if p.host == nil || !p.host.compact {
 			p.editorActions(c, action, false, p.applyChange)
@@ -361,7 +384,9 @@ func (p *projectPage) applyChange() {
 		return
 	}
 	scope, _ := p.writeScope()
-	change := app.ConfigurationChange{Scope: scope, Key: strings.TrimSpace(p.editor.key)}
+	_, scopeName := p.writeScope()
+	change := app.ConfigurationChange{Scope: scope, Key: strings.TrimSpace(p.editor.key), Guarded: true}
+	change.Expected = p.valueAt(change.Key, scopeName)
 	if !p.editor.reset {
 		change.Value = inputValue(p.editor.input)
 	}

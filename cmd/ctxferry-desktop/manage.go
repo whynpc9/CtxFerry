@@ -197,9 +197,9 @@ func managementError(code string) string {
 	case "incompatible":
 		return "The requirement, Resource or shared reference is incompatible."
 	case "authentication-required":
-		return "Sign in or unlock the provider in this execution environment, then adopt its session."
+		return "Sign in or unlock the provider on this device, then adopt its session."
 	case "credential-storage-unavailable":
-		return "Secure credential storage is unavailable in this execution environment."
+		return "Secure credential storage is unavailable on this device."
 	case "secret-unavailable":
 		return "The referenced entry could not be confirmed readable."
 	case "provider-link-unavailable":

@@ -75,7 +75,7 @@ func TestConflictChoicesAndIndependentProgress(t *testing.T) {
 			want := choice + " body"
 			if choice == "file" {
 				p := filepath.Join(t.TempDir(), "resolution.json")
-				os.WriteFile(p, []byte(`{"title":"new","purpose":"notes","source":"explicit","body":"supplied body","policy":{"storage":"shared","agentDisclosure":"full"}}`), 0600)
+				os.WriteFile(p, []byte(`{"title":"new","body":"supplied body"}`), 0600)
 				args = append(args, "--file", p)
 				want = "supplied body"
 			} else {
@@ -83,7 +83,7 @@ func TestConflictChoicesAndIndependentProgress(t *testing.T) {
 			}
 			b.Run(t, args...).Success(t)
 			resolved := getShared(t, b, id)
-			if resolved["body"] != want || resolved["revision"] == before["revision"] || resolved["previousRevision"] != before["revision"] {
+			if resolved["body"] != want || resolved["name"] != before["name"] || resolved["revision"] == before["revision"] || resolved["previousRevision"] != before["revision"] {
 				t.Fatal(resolved, before)
 			}
 			b.Run(t, "sync", "--json").Success(t)

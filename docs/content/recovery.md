@@ -71,21 +71,19 @@ ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
   --file resolution.json --json
 ```
 
-The file contains content and policy, never identity or revision. For example:
+The file contains the document's title, optional summary and body, never its
+name, scope or revision; the document keeps those. For example:
 
 ```json
 {
   "title": "Notes",
-  "purpose": "notes",
-  "source": "manual resolution",
-  "body": "New Markdown content",
   "summary": "Approved summary",
-  "policy": {"storage": "shared", "agentDisclosure": "full"},
-  "deleted": false
+  "body": "New Markdown content"
 }
 ```
 
-The resolution must remain shared. Security-relevant references, purposes,
+`"deleted": true` resolves to a deletion instead. The resolution stays shared.
+Security-relevant references, purposes,
 Profile env templates, sensitivity, and Skill pins always require an explicit
 choice; clocks and Git text merges do not choose a winner.
 
