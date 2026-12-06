@@ -55,7 +55,7 @@ ctxferry secret import-env .env --from infisical://team/api --field DATABASE_URL
   --field OPENAI_API_KEY --set-env
 ```
 
-`--scan-only` 列出字段名。导入会为每个选定字段（默认为所有字段）在 `--from` 位置下以字段名为键创建一个 Provider 条目，并以字段名为别名绑定它。`--resource` 把绑定附加到某个 Resource，`--set-env` 还会在生效 Profile 的环境中映射每个字段。仅在条目不存在时创建。如果一批导入中途失败，错误会在 `error.details.created` 中列出已创建的字段；使用 `--recover <field>` 再次导入，以根据文件校验已有条目并绑定它。
+`--scan-only` 列出字段名。导入会为每个选定字段（默认为所有字段）在 `--from` 位置下以字段名为键创建一个 Provider 条目，并以小写字段名为别名绑定它（`DATABASE_URL` 变为 `database_url`）。别名会冲突的字段会在创建任何内容之前被拒绝。`--resource` 把绑定附加到某个 Resource，`--set-env` 还会在生效 Profile 的环境中映射每个字段。仅在条目不存在时创建。如果一批导入中途失败，错误会在 `error.details.created` 中列出已创建的字段；使用 `--recover <field>` 再次导入，以根据文件校验已有条目并绑定它。
 
 解析器接受 UTF-8 单行 `NAME=value` 赋值、可选的 `export`、注释和成对引号，拒绝重复名称、多行值和 shell 展开。导入需要能创建条目的 Provider，例如使用 Universal Auth 的 Infisical。
 

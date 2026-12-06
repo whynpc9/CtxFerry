@@ -453,3 +453,102 @@ func TestExecConfirmOnlyAttachmentNeedsNoPersistentTrust(t *testing.T) {
 		t.Fatalf("granted run: %+v", got)
 	}
 }
+
+func TestImportEnvKeepsDistinctFieldsDistinct(t *testing.T) {
+	w := newExecWorld(t)
+	w.fake.Methods[0].CreateImport = true
+	env := filepath.Join(t.TempDir(), "service.env")
+	if err := os.WriteFile(env, []byte("A_B=first-value\nA__B=second-value\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.fake.Entries)
+	imported := w.run(t, "secret", "import-env", env, "--from", "fake://team/imports", "--set-env", "--json").Success(t)
+	var receipt struct {
+		Imports []struct {
+			Field   string
+			Binding struct{ Alias string }
+		}
+	}
+	if err := json.Unmarshal(imported.Data["imports"], &receipt.Imports); err != nil || len(receipt.Imports) != 2 ||
+		receipt.Imports[0].Binding.Alias == receipt.Imports[1].Binding.Alias || len(w.fake.Entries) != before+2 {
+		t.Fatalf("import: %s", imported.Data["imports"])
+	}
+	w.enableTrust(t)
+	got := execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "A_B", "A__B"))
+	if got.Digests["A_B"] != sha("first-value") || got.Digests["A__B"] != sha("second-value") {
+		t.Fatalf("imported fields rendered: %+v", got)
+	}
+	// Fields whose aliases would still collide are refused before any
+	// provider entry is created.
+	clash := filepath.Join(t.TempDir(), "clash.env")
+	if err := os.WriteFile(clash, []byte("_TOKEN=one\nTOKEN=two\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before = len(w.fake.Entries)
+	refused := w.run(t, "secret", "import-env", clash, "--from", "fake://team/clash", "--json")
+	failure(t, refused, "usage")
+	if !strings.Contains(refused.Stderr, "share the alias") {
+		t.Fatalf("refusal is not the alias collision: %s", refused.Stderr)
+	}
+	if len(w.fake.Entries) != before {
+		t.Fatal("a refused import created provider entries")
+	}
+}
+
+func TestMonorepoProjectsKeepSeparateTrust(t *testing.T) {
+	w := newExecWorld(t)
+	dirs := map[string]string{}
+	for _, slug := range []string{"svc-a", "svc-b"} {
+		dir := filepath.Join(w.h.Dir, slug)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		dirs[slug] = dir
+		w.run(t, "project", "bind", dir, "--slug", slug, "--json").Success(t)
+		for _, args := range [][]string{
+			{"resource", "add", "db", "--endpoint", "tcp://" + slug + ".internal:5432"},
+			{"secret", "bind", "password", "--from", "fake://team/apps#DB_PASSWORD", "--resource", "db"},
+		} {
+			w.runIn(t, dir, append(args, "--json")...).Success(t)
+		}
+	}
+	enable := func(dir string) {
+		preview := w.runIn(t, dir, "trust", "preview", "--json").Success(t)
+		var token string
+		if err := json.Unmarshal(preview.Data["preview"], &token); err != nil || token == "" {
+			t.Fatalf("preview token: %s", preview.Data["preview"])
+		}
+		w.runIn(t, dir, "trust", "enable", "--preview", token, "--json").Success(t)
+	}
+	enable(dirs["svc-a"])
+	enable(dirs["svc-b"])
+	for _, slug := range []string{"svc-a", "svc-b"} {
+		got := execReport(t, w.runIn(t, dirs[slug], "exec", "--use", "pg=db:password", "--json", "--",
+			filepath.Join(w.h.Dir, w.program), "credentials", "CTXFERRY_USE_PG_HOST", "CTXFERRY_USE_PG_SECRET"))
+		if got.Digests["CTXFERRY_USE_PG_HOST"] != sha(slug+".internal") || got.Digests["CTXFERRY_USE_PG_SECRET"] != sha(dbPassword) {
+			t.Fatalf("%s run: %+v", slug, got)
+		}
+	}
+}
+
+func TestExecAmbiguityOnlyCountsDeliveredValues(t *testing.T) {
+	w := newExecWorld(t)
+	for _, args := range [][]string{
+		{"project", "tag", "add", "red", "blue"},
+		{"config", "set", "env.REGION", "eu", "--scope", "tag:red"},
+		{"config", "set", "env.REGION", "us", "--scope", "tag:blue"},
+		{"config", "set", "workflow.review", "one", "--scope", "tag:red"},
+		{"config", "set", "workflow.review", "two", "--scope", "tag:blue"},
+	} {
+		w.run(t, append(args, "--json")...).Success(t)
+	}
+	// The default (empty) Profile delivers the ambiguous env value.
+	execFailure(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"), "ambiguous-config")
+	// A Profile env entry decides it, and workflow.* never blocks exec.
+	w.run(t, "profile", "env", "set", "REGION", "ap", "--profile", "dev", "--json").Success(t)
+	w.enableTrust(t, "--profile", "dev")
+	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "REGION"))
+	if got.Digests["REGION"] != sha("ap") {
+		t.Fatalf("Profile override: %+v", got)
+	}
+}

@@ -92,11 +92,21 @@ type trustRecord struct {
 	definition        ReviewedDefinition
 }
 
-func loadTrust(ctx context.Context, q rowQuerier, device string, r ReviewedDefinition) (*trustRecord, error) {
+// trustKey identifies an approval within a device and repository: the
+// Profile, or the Project when no Profile is in effect, so Projects sharing
+// one clone (a monorepo) keep separate approvals.
+func (p ExecPlan) trustKey() string {
+	if p.reviewed.ProfileID != "" {
+		return p.reviewed.ProfileID
+	}
+	return "project:" + p.Project.ID
+}
+
+func loadTrust(ctx context.Context, q rowQuerier, device, key string, r ReviewedDefinition) (*trustRecord, error) {
 	var out trustRecord
 	var raw string
 	err := q.QueryRowContext(ctx, `SELECT digest,definition,enabled_at FROM execution_trust WHERE device_id=? AND profile_id=? AND repo_scope=?`,
-		device, r.ProfileID, r.RepoScope).Scan(&out.digest, &raw, &out.enabledAt)
+		device, key, r.RepoScope).Scan(&out.digest, &raw, &out.enabledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -189,7 +199,7 @@ func (a App) review(ctx context.Context, plan ExecPlan) (ExecutionReview, error)
 		return review, err
 	}
 	defer db.Close()
-	record, err := loadTrust(ctx, db, plan.device, current)
+	record, err := loadTrust(ctx, db, plan.device, plan.trustKey(), current)
 	if err != nil {
 		return review, err
 	}
@@ -251,7 +261,7 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview st
 		stamp := trustStamp(time.Now())
 		if _, err := c.ExecContext(ctx, `INSERT INTO execution_trust VALUES(?,?,?,?,?,?)
 			ON CONFLICT(device_id,profile_id,repo_scope) DO UPDATE SET digest=excluded.digest,definition=excluded.definition,enabled_at=excluded.enabled_at`,
-			plan.device, current.ProfileID, current.RepoScope, digest, string(raw), stamp); err != nil {
+			plan.device, plan.trustKey(), current.RepoScope, digest, string(raw), stamp); err != nil {
 			return err
 		}
 		out = ExecutionReview{Profile: current.Profile, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
@@ -263,7 +273,7 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview st
 
 // requireTrust checks the persistent approval of a plan that delivers secrets.
 func requireTrust(ctx context.Context, q rowQuerier, plan ExecPlan) error {
-	record, err := loadTrust(ctx, q, plan.device, plan.reviewed)
+	record, err := loadTrust(ctx, q, plan.device, plan.trustKey(), plan.reviewed)
 	if err != nil {
 		return err
 	}
@@ -331,7 +341,7 @@ func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
 	raw, _ := json.Marshal(request)
 	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,profile_id,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0`,
-		token, plan.device, plan.reviewed.ProfileID, plan.reviewed.RepoScope, string(raw), now()); err != nil {
+		token, plan.device, plan.trustKey(), plan.reviewed.RepoScope, string(raw), now()); err != nil {
 		return err
 	}
 	refs := []string{}

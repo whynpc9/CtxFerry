@@ -77,18 +77,27 @@ func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvIm
 	}
 	type item struct {
 		field   string
+		alias   string
 		locator provider.Locator
 		recover bool
 	}
 	var items []item
 	var profile provider.Profile
+	aliases := map[string]string{}
 	for _, field := range fields {
 		p, locator, err := parseSecretSource(in.From+"#"+field, providers)
 		if err != nil {
 			return out, err
 		}
 		profile = p
-		items = append(items, item{field, locator, slices.Contains(in.Recover, field)})
+		alias := envAlias(field)
+		if other, ok := aliases[alias]; ok {
+			// Checked before any provider entry is created.
+			return out, &Error{Code: "usage", Message: "fields " + other + " and " + field + " would share the alias " + alias + "; import them separately with --field and bind one under another alias",
+				Details: map[string]any{"alias": alias, "fields": []string{other, field}}}
+		}
+		aliases[alias] = field
+		items = append(items, item{field, alias, locator, slices.Contains(in.Recover, field)})
 	}
 	adapter, methods, err := a.providerAdapter(profile)
 	if err != nil {
@@ -109,7 +118,7 @@ func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvIm
 	}
 	env := map[string]string{}
 	for _, it := range items {
-		result, err := a.BindSecret(ctx, selector, cwd, SecretBindInput{Alias: legacySlug(it.field), From: in.From + "#" + it.field,
+		result, err := a.BindSecret(ctx, selector, cwd, SecretBindInput{Alias: it.alias, From: in.From + "#" + it.field,
 			Resource: in.Resource, ConfirmEachRun: in.ConfirmEachRun, Purpose: "Imported from " + it.field})
 		if err != nil {
 			return out, partialEnvImport(err, it.field, created)
@@ -125,6 +134,15 @@ func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvIm
 		out.Profile = receipt.Profile.Name
 	}
 	return out, nil
+}
+
+// envAlias is the binding alias for an env field: the lowercased name when
+// that is a valid alias, so A_B and A__B stay distinct.
+func envAlias(field string) string {
+	if alias := strings.ToLower(field); resourceName.MatchString(alias) {
+		return alias
+	}
+	return legacySlug(field)
 }
 
 // partialEnvImport names the field that failed and the fields whose provider

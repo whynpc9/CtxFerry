@@ -70,8 +70,9 @@ ctxferry secret import-env .env --from infisical://team/api --field DATABASE_URL
 
 `--scan-only` lists the field names. An import creates one provider entry per
 selected field (all fields by default), keyed by the field name under the
-`--from` location, and binds it with the field name as alias. `--resource`
-attaches the bindings to a Resource and `--set-env` also maps each field in the
+`--from` location, and binds it with the lowercased field name as alias
+(`DATABASE_URL` becomes `database_url`). Fields whose aliases would collide
+are refused before anything is created. `--resource` attaches the bindings to a Resource and `--set-env` also maps each field in the
 active Profile's env. Entries are created only when absent. If a batch fails
 part-way, the error lists the fields already created in `error.details.created`;
 run the import again with `--recover <field>` to verify an existing entry

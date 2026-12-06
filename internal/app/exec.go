@@ -152,7 +152,7 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	if err != nil {
 		return plan, err
 	}
-	values, err := effectiveValues(layers, false)
+	values, err := effectiveValues(execLayers(layers, plan.Profile), false)
 	if err != nil {
 		return plan, err
 	}
@@ -322,6 +322,34 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	}
 	slices.SortFunc(plan.confirm, func(a, b SecretBinding) int { return strings.Compare(a.ID, b.ID) })
 	return plan, nil
+}
+
+// execLayers keeps only the env.* values exec delivers and drops those the
+// Profile's own env replaces, so an ambiguity elsewhere, or one the Profile
+// resolves, does not stop the execution.
+func execLayers(layers []configLayer, profile *SelectedProfile) []configLayer {
+	overridden := map[string]bool{}
+	if profile != nil {
+		for _, l := range layers {
+			if l.origin.ID == profile.ID {
+				for name := range l.value.Env {
+					overridden["env."+name] = true
+				}
+			}
+		}
+	}
+	out := make([]configLayer, 0, len(layers))
+	for _, l := range layers {
+		v := l.value
+		v.Values = map[string]json.RawMessage{}
+		for key, raw := range l.value.Values {
+			if strings.HasPrefix(key, "env.") && !overridden[key] {
+				v.Values[key] = raw
+			}
+		}
+		out = append(out, configLayer{l.origin, v})
+	}
+	return out
 }
 
 func (p ExecPlan) leaseRequest() LeaseRequest {
