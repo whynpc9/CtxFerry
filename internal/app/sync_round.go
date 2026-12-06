@@ -228,16 +228,34 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 // leave the published snapshot at the next publication.
 func dropRetiredRecords(files map[string][]byte) {
 	for path, b := range files {
-		if !strings.HasPrefix(path, "records/") {
-			continue
-		}
-		var head struct {
-			Kind string `json:"kind"`
-		}
-		if json.Unmarshal(b, &head) == nil && slices.Contains(retiredKinds, head.Kind) {
+		if retiredRecord(path, b) {
 			delete(files, path)
 		}
 	}
+}
+
+// retiredRecords reports a snapshot that still holds records of retired kinds.
+// Only a device's local migration can fold them (repository remotes, membership
+// subdirectories, Task credential mappings) into Projects and Profiles: a
+// device that already has the catalog migrates it and publishes the result,
+// so a new device must not join from the unconverted snapshot.
+func retiredRecords(files map[string][]byte) bool {
+	for path, b := range files {
+		if retiredRecord(path, b) {
+			return true
+		}
+	}
+	return false
+}
+
+func retiredRecord(path string, b []byte) bool {
+	if !strings.HasPrefix(path, "records/") {
+		return false
+	}
+	var head struct {
+		Kind string `json:"kind"`
+	}
+	return json.Unmarshal(b, &head) == nil && slices.Contains(retiredKinds, head.Kind)
 }
 
 type snapshotBlob struct {
@@ -563,6 +581,9 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 	if err != nil {
 		return r, err
 	}
+	if retiredRecords(files) {
+		return r, Fail("migration-required", "the Workspace was last published by a CtxFerry version before Profile environments; upgrade a device that already has it and sync once, then join")
+	}
 	w, records, err := validateSnapshot(files, "", "")
 	if err != nil {
 		return r, err
@@ -691,6 +712,9 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
+	// A snapshot from a client before ADR 0002 is republished without its
+	// retired records even when nothing else changed, so new devices can join.
+	retired := retiredRecords(remote)
 	workspace, records, err := validateSnapshot(remote, conf.WorkspaceID, "")
 	if err != nil {
 		return result, err
@@ -927,7 +951,7 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && !retired {
 		// Held operations stay queued, as a later status read reports.
 		result.Head = head
 		result.Pending = len(ops)

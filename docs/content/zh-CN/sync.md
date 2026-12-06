@@ -77,6 +77,8 @@ ctxferry project list --all --json
 
 `join` 验证仓库身份和隐私，要求同步分支已存在，暂存并验证共享 catalog，然后在一个事务中采用其 Workspace 身份并创建新的本地 Device ID。分支缺失、权限失败、404 或不完整响应都不会被视为空 Workspace。
 
+如果 Workspace 最后由引入 Profile 环境之前的 CtxFerry 版本发布，`join` 会以 `migration-required` 失败。请升级一台已拥有该 Workspace 的设备，并在其上运行一次 `ctxferry sync`。这次同步会发布转换后的 catalog，之后 `join` 即可成功。
+
 订阅控制本地索引、显示、Skill 投影和 Artifact 访问，不控制仓库访问。完整且经过验证的基线仍可用于同步。发现和更改本地订阅：
 
 ```sh

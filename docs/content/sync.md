@@ -130,6 +130,11 @@ identity in one transaction with a new local Device ID. A missing branch,
 permission failure, 404, or incomplete response is not treated as an empty
 workspace.
 
+If the Workspace was last published by a CtxFerry version before Profile
+environments, `join` fails with `migration-required`. Upgrade a device that
+already has the Workspace and run `ctxferry sync` there once. That sync
+publishes the converted catalog, and then `join` succeeds.
+
 Subscriptions control local indexing, display, Skill projection, and artifact
 access, not repository access. The full validated baseline remains available
 for synchronization. Discover and change local subscriptions with:
