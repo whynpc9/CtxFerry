@@ -542,6 +542,11 @@ func TestExecAmbiguityOnlyCountsDeliveredValues(t *testing.T) {
 	} {
 		w.run(t, append(args, "--json")...).Success(t)
 	}
+	// The agent landing page shows no env.* values, so their ambiguity
+	// cannot hide it; an ambiguous preference it shows still does.
+	failure(t, w.run(t, "context", "show", "--json"), "ambiguous-config")
+	w.run(t, "config", "unset", "workflow.review", "--scope", "tag:blue", "--json").Success(t)
+	w.run(t, "context", "show", "--json").Success(t)
 	// The default (empty) Profile delivers the ambiguous env value.
 	execFailure(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"), "ambiguous-config")
 	// A Profile env entry decides it, and workflow.* never blocks exec.

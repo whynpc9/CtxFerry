@@ -833,6 +833,18 @@ func contextPreferences(ctx context.Context, db *sql.DB, loc configurationLocati
 	if err != nil {
 		return nil, err
 	}
+	// Only preference keys are merged, so an ambiguity in a value this page
+	// never shows (such as env.*) cannot hide it.
+	for i, l := range layers {
+		v := l.value
+		v.Values = map[string]json.RawMessage{}
+		for key, raw := range l.value.Values {
+			if strings.HasPrefix(key, "workflow.") || strings.HasPrefix(key, "agent.") {
+				v.Values[key] = raw
+			}
+		}
+		layers[i] = configLayer{l.origin, v}
+	}
 	values, err := effectiveValues(layers, explain)
 	if err != nil {
 		return nil, err
@@ -842,10 +854,7 @@ func contextPreferences(ctx context.Context, db *sql.DB, loc configurationLocati
 		return nil, err
 	}
 	out := []Preference{}
-	for key, v := range values {
-		if !strings.HasPrefix(key, "workflow.") && !strings.HasPrefix(key, "agent.") {
-			continue
-		}
+	for _, v := range values {
 		p := Preference{EffectiveValue: v}
 		var gate struct {
 			RequiresDeviceTag string `json:"requiresDeviceTag"`
