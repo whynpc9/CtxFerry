@@ -19,7 +19,7 @@ ctxferry context put dotnet --scope tag:dotnet --file dotnet-conventions.md
 ctxferry context put scratch --local --body "Only on this laptop."
 ```
 
-文档通过名称寻址。名称是小写 slug，在其作用域内唯一：
+文档通过名称寻址。名称是小写 slug，在其作用域内唯一。文档 ID 也可以寻址文档，因此名称不能是 UUID：
 
 | 作用域 | 适用于 |
 | --- | --- |

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/whynpc9/CtxFerry/internal/store"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
@@ -86,6 +88,28 @@ func TestContextDocumentsAndSearch(t *testing.T) {
 	text := h.Run(t, "context", "get", "runbook")
 	if text.ExitCode != 0 || !strings.Contains(text.Stdout, "replacementword") || !strings.Contains(text.Stdout, "runbook [project]") {
 		t.Fatal(text)
+	}
+}
+
+func TestContextUUIDShapedNames(t *testing.T) {
+	h := contextHarness(t)
+	const shaped = "123e4567-e89b-12d3-a456-426614174000"
+	failure(t, putDoc(t, h, shaped, "body"), "invalid-document")
+	// A legacy title can still slug to a UUID-shaped name. Lookup by that name
+	// works when no document has the ID, and the document's own ID still works.
+	d := obj(t, putDoc(t, h, "legacy", "legacybody").Success(t), "document")
+	db, err := sql.Open("sqlite", store.Path(h.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE records SET metadata=json_set(metadata,'$.name',?) WHERE id=?`, shaped, d["id"]); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, ref := range []string{shaped, d["id"].(string)} {
+		if got := obj(t, h.Run(t, "context", "get", ref, "--json").Success(t), "document"); got["body"] != "legacybody" {
+			t.Fatalf("lookup by %s: %+v", ref, got)
+		}
 	}
 }
 

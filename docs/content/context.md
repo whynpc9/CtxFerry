@@ -23,7 +23,8 @@ ctxferry context put dotnet --scope tag:dotnet --file dotnet-conventions.md
 ctxferry context put scratch --local --body "Only on this laptop."
 ```
 
-A document is addressed by its name, a lowercase slug unique within its scope:
+A document is addressed by its name, a lowercase slug unique within its scope.
+Its ID also addresses it, so a name cannot be a UUID:
 
 | Scope | Applies to |
 | --- | --- |

@@ -187,6 +187,9 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 	if !validDocName(in.Name) {
 		return out, Fail("invalid-document", "document name must be a lowercase slug of at most 63 characters")
 	}
+	if _, err := uuid.Parse(in.Name); err == nil {
+		return out, Fail("invalid-document", "a document name cannot be a UUID, which selects a document by ID")
+	}
 	if in.Title != nil && (strings.TrimSpace(*in.Title) == "" || !plainText(*in.Title, 1024) || strings.ContainsRune(*in.Title, '\n')) {
 		return out, Fail("invalid-document", "title must be one line of plain text of at most 1024 bytes")
 	}
@@ -285,15 +288,18 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 }
 
 // findContext returns the live document with this name in exactly this scope.
-// A document UUID is accepted in place of the name.
+// A document UUID is accepted in place of the name; a UUID-shaped name (from
+// a legacy title) still matches when no document has that ID.
 func findContext(ctx context.Context, q projectReader, scope Scope, name string) (*ContextDoc, string, error) {
-	column := "json_extract(r.metadata,'$.name')"
+	match := "json_extract(r.metadata,'$.name')=?1"
 	if _, err := uuid.Parse(name); err == nil {
-		column = "r.id"
+		match = `(r.id=?1 OR json_extract(r.metadata,'$.name')=?1 AND NOT EXISTS(SELECT 1 FROM records x WHERE x.id=?1 AND x.kind='context'
+			AND json_extract(x.metadata,'$.scope.kind')=?2 AND json_extract(x.metadata,'$.scope.id')=?3
+			AND coalesce(json_extract(x.metadata,'$.deleted'),0)=0 AND ` + live("x.id") + `))`
 	}
 	rows, err := q.QueryContext(ctx, `SELECT r.metadata,coalesce(b.body,'') FROM records r LEFT JOIN context_bodies b ON b.record_id=r.id
-		WHERE r.kind='context' AND json_extract(r.metadata,'$.scope.kind')=? AND json_extract(r.metadata,'$.scope.id')=?
-		AND `+column+`=? AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0 AND `+live("r.id"), scope.Kind, scope.ID, name)
+		WHERE r.kind='context' AND json_extract(r.metadata,'$.scope.kind')=?2 AND json_extract(r.metadata,'$.scope.id')=?3
+		AND `+match+` AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0 AND `+live("r.id"), name, scope.Kind, scope.ID)
 	if err != nil {
 		return nil, "", err
 	}
