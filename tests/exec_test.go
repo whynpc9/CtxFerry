@@ -572,3 +572,12 @@ func TestExecUseRefusesCollidingExportedNames(t *testing.T) {
 		t.Fatalf("distinct exported names: %+v", got)
 	}
 }
+
+// SecretBindings always sync, so the Resource they belong to stays synced.
+func TestResourceWithBindingsStaysShared(t *testing.T) {
+	w := newExecWorld(t)
+	failure(t, w.run(t, "resource", "add", "db", "--endpoint", "tcp://db.internal:5432", "--attr", "database=app",
+		"--purpose", "Integration database", "--local", "--json"), "invalid-resource")
+	w.run(t, "resource", "add", "solo", "--endpoint", "tcp://solo.internal:1", "--purpose", "Unbound", "--json").Success(t)
+	w.run(t, "resource", "add", "solo", "--endpoint", "tcp://solo.internal:1", "--purpose", "Unbound", "--local", "--json").Success(t)
+}

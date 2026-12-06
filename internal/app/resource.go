@@ -420,6 +420,16 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 					return false, Fail("invalid-resource", "a Resource with synced children must stay synced")
 				}
 			}
+			if in.Local && existing.Policy.Storage == "shared" {
+				// SecretBindings always sync, so their Resource must too.
+				bindings, err := projectBindings(ctx, c, project.ID)
+				if err != nil {
+					return false, err
+				}
+				if slices.ContainsFunc(bindings, func(b SecretBinding) bool { return b.ResourceID == existing.ID }) {
+					return false, Fail("invalid-resource", "a Resource with SecretBindings must stay synced; unbind them first")
+				}
+			}
 			if reflectEqualSpec(existing.ResourceSpec, spec) && existing.Policy.Storage == storage {
 				out.Resource = existing
 				return false, nil

@@ -29,7 +29,7 @@ Resource 通过名称寻址。`resource add` 创建 Resource，或更新同名�
 | `unix:///path` | 本地套接字。 |
 | `file://relative/path` | 检出目录中的文件，例如 SQLite 测试数据。 |
 
-端点和属性不得包含用户名、密码或令牌；请把它们绑定为 [SecretBinding](credentials.md)。Resource 会同步到 Project 的其他设备，除非用 `--local` 添加。
+端点和属性不得包含用户名、密码或令牌；请把它们绑定为 [SecretBinding](credentials.md)。Resource 会同步到 Project 的其他设备，除非用 `--local` 添加。带有同步子 Resource 或 SecretBinding 的 Resource 必须保持同步。
 
 子 Resource（`--parent`，仅一层）如果没有自己的端点或必需标签，会继承父 Resource 的，以及此设备为父 Resource 设置的路由。属性会合并，子 Resource 优先。因此数据库服务器上的一条路由可以服务其上的所有数据库。
 

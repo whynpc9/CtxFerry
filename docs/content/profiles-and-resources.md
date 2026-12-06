@@ -38,7 +38,8 @@ updates the one with that name. Endpoints are typed URIs:
 
 Endpoints and attributes must not contain usernames, passwords or tokens; bind
 those as [SecretBindings](credentials.md). Resources sync to the Project's
-other devices unless you add them with `--local`.
+other devices unless you add them with `--local`. A Resource with synced
+children or SecretBindings stays synced.
 
 A child Resource (`--parent`, one level deep) without its own endpoints or
 required tags inherits its parent's, together with this device's route for the
