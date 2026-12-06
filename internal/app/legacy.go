@@ -56,11 +56,21 @@ func legacySlug(s string) string {
 	return out
 }
 
+// legacyDocName names a document published before ADR 0002, which had only a
+// title. Titles need not be unique ("Setup guide", "Setup-guide"), so the name
+// ends with the start of the document ID. It depends only on the record, so
+// every device and every snapshot decode derives the same name.
 func legacyDocName(title, id string) string {
-	if name := legacySlug(title); name != "x" {
-		return name
+	suffix := strings.ReplaceAll(id, "-", "")
+	suffix = suffix[:min(8, len(suffix))]
+	name := legacySlug(title)
+	if name == "x" {
+		return "doc-" + suffix
 	}
-	return "doc-" + strings.ReplaceAll(id, "-", "")[:8]
+	if len(name) > 54 {
+		name = strings.TrimRight(name[:54], "-")
+	}
+	return name + "-" + suffix
 }
 
 // decodeProject reads a Project payload. One published before ADR 0002 has

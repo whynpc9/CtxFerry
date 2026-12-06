@@ -381,3 +381,43 @@ func TestContextExplicitWorkspaceScopesNeedNoProject(t *testing.T) {
 	}
 	failure(t, h.Run(t, "context", "get", "style", "--json"), "project-unbound")
 }
+
+// Resource pages follow their cursor keys: a page that ends at "db" must not
+// skip "db-admin", and one that ends at "db-admin" must not repeat "db".
+func TestContextShowPagesEveryResource(t *testing.T) {
+	h := contextHarness(t)
+	want := map[string]bool{}
+	for i := range 30 {
+		for _, name := range []string{fmt.Sprintf("db%02d", i), fmt.Sprintf("db%02d-admin", i)} {
+			h.Run(t, "resource", "add", name, "--endpoint", "tcp://db.internal:5432", "--purpose", strings.Repeat("p", 160), "--json").Success(t)
+			want[name] = true
+		}
+	}
+	seen := map[string]bool{}
+	cursor, pages := "", 0
+	for ; pages < 20; pages++ {
+		r := h.Run(t, "context", "show", "--cursor", cursor, "--json").Success(t)
+		var resources []struct{ Identity string }
+		if err := json.Unmarshal(r.Data["resources"], &resources); err != nil {
+			t.Fatal(err)
+		}
+		for _, res := range resources {
+			if seen[res.Identity] {
+				t.Fatalf("%s listed on two pages", res.Identity)
+			}
+			seen[res.Identity] = true
+		}
+		if err := json.Unmarshal(r.Data["nextCursor"], &cursor); err != nil || cursor == "" {
+			break
+		}
+	}
+	if pages == 0 || len(seen) != len(want) {
+		var missing []string
+		for name := range want {
+			if !seen[name] {
+				missing = append(missing, name)
+			}
+		}
+		t.Fatalf("after %d pages, missing %v", pages+1, missing)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/whynpc9/CtxFerry/internal/store"
@@ -60,5 +61,50 @@ func TestV15RefusesConflictingLocalOverrides(t *testing.T) {
 			db.Close()
 		}
 		t.Fatalf("conflicting overrides: %v", err)
+	}
+}
+
+func TestLegacyDocNamesDoNotCollide(t *testing.T) {
+	a := legacyDocName("Setup guide", "0a1b2c3d-0000-4000-8000-000000000001")
+	b := legacyDocName("Setup-guide", "9f8e7d6c-0000-4000-8000-000000000002")
+	if a != "setup-guide-0a1b2c3d" || b != "setup-guide-9f8e7d6c" {
+		t.Fatalf("names: %s %s", a, b)
+	}
+	long := legacyDocName(strings.Repeat("word ", 30), "0a1b2c3d-0000-4000-8000-000000000001")
+	for _, name := range []string{a, b, long, legacyDocName("???", "0a1b2c3d-0000-4000-8000-000000000001")} {
+		if !validDocName(name) {
+			t.Errorf("invalid name %q", name)
+		}
+	}
+}
+
+// Two documents whose titles slug alike stay addressable after the upgrade.
+func TestV15MigratedDocumentsStayAddressable(t *testing.T) {
+	const workspace, device, project = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%[1]s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%[2]s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%[3]s','api','2026-01-01T00:00:00Z');`, workspace, device, project)
+	ids := map[string]string{"0a1b2c3d-0000-4000-8000-000000000001": "Setup guide", "9f8e7d6c-0000-4000-8000-000000000002": "Setup-guide"}
+	for id, title := range ids {
+		raw, _ := json.Marshal(legacyContext{SchemaVersion: 1, ID: id, Kind: "context", WorkspaceID: workspace, Scope: Scope{"project", project},
+			Revision: "8b2a1c3e-0000-4000-8000-0000000000a1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000a2", DeviceID: device,
+			Title: title, UpdatedAt: "2026-01-01T00:00:00Z", Freshness: "current", Policy: Policy{"shared", "full"}})
+		data += fmt.Sprintf("\nINSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','context','%s');\nINSERT INTO context_bodies VALUES('%s','body of %s');",
+			id, project, raw, id, title)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for id, title := range ids {
+		d, body, err := findContext(t.Context(), db, Scope{"project", project}, legacyDocName(title, id))
+		if err != nil || d.ID != id || body != "body of "+title {
+			t.Fatalf("%s: %+v %q %v", title, d, body, err)
+		}
 	}
 }

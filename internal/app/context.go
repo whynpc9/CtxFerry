@@ -817,8 +817,13 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor str
 		}
 		out.Documents = append(out.Documents, e)
 	}
-	for _, r := range resources {
-		key := "r/" + r.Identity + "/" + r.ID
+	// Resources page in the order of their cursor keys, which can differ
+	// from name order ("db-admin/" sorts before "db/").
+	resourceKey := func(r Resource) string { return "r/" + r.Identity + "/" + r.ID }
+	paged := slices.Clone(resources)
+	slices.SortFunc(paged, func(a, b Resource) int { return strings.Compare(resourceKey(a), resourceKey(b)) })
+	for _, r := range paged {
+		key := resourceKey(r)
 		if key <= cursor || out.Truncated {
 			continue
 		}
