@@ -1,0 +1,64 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/whynpc9/CtxFerry/internal/store"
+)
+
+// v14Local builds a v14 catalog whose device kept per-checkout local overrides.
+func v14Local(t *testing.T, payloads ...string) string {
+	t.Helper()
+	const device, project = "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'8b2a1c3e-0000-4000-8000-000000000003','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%[1]s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%[2]s','api','2026-01-01T00:00:00Z');`, device, project)
+	for i, values := range payloads {
+		data += fmt.Sprintf(`
+INSERT INTO local_configurations VALUES('%s','%s','/checkout/%d','{"values":%s,"updatedAt":"2026-01-0%dT00:00:00Z","revision":"8b2a1c3e-0000-4000-8000-00000000001%d"}');`,
+			device, project, i, values, i+1, i)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestV15KeepsLocalOverrides(t *testing.T) {
+	root := v14Local(t, `{"workflow.test":"go test","env.LOG_LEVEL":"debug"}`, `{"workflow.test":"go test","agent.model":"fast"}`)
+	db, err := store.Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	v, found, err := loadLocalConfiguration(t.Context(), db, "8b2a1c3e-0000-4000-8000-000000000001")
+	if err != nil || !found {
+		t.Fatalf("local configuration: %v %v", found, err)
+	}
+	want := map[string]string{"workflow.test": `"go test"`, "env.LOG_LEVEL": `"debug"`, "agent.model": `"fast"`}
+	if len(v.Values) != len(want) {
+		t.Fatalf("values: %s", v.Values)
+	}
+	for key, raw := range want {
+		if !sameJSON(v.Values[key], json.RawMessage(raw)) {
+			t.Fatalf("%s: %s", key, v.Values[key])
+		}
+	}
+	if v.UpdatedAt != "2026-01-02T00:00:00Z" {
+		t.Fatalf("updatedAt: %s", v.UpdatedAt)
+	}
+}
+
+func TestV15RefusesConflictingLocalOverrides(t *testing.T) {
+	root := v14Local(t, `{"workflow.test":"go test"}`, `{"workflow.test":"make test"}`)
+	if db, err := store.Open(t.Context(), root, false); !errors.Is(err, store.ErrMigrationRequired) {
+		if db != nil {
+			db.Close()
+		}
+		t.Fatalf("conflicting overrides: %v", err)
+	}
+}

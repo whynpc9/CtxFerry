@@ -32,6 +32,31 @@ var legacySchemas = []string{schema, identificationSchema, contextSchema, syncSc
 // legacyVersion is the last version reached by legacySchemas alone.
 const legacyVersion = 14
 
+// CreateLegacy writes a catalog at an earlier schema version, exactly as that
+// version created it, and then runs data. Migration tests outside this package
+// use it to build the catalogs an upgrade starts from.
+func CreateLegacy(ctx context.Context, root string, version int, data string) error {
+	if version < 1 || version > legacyVersion {
+		return ErrUnsupportedSchema
+	}
+	path := Path(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	db, _, err := openCatalog(ctx, path, "rwc")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	for v := 0; v < version; v++ {
+		if _, err = db.ExecContext(ctx, legacySchemas[v]); err != nil {
+			return err
+		}
+	}
+	_, err = db.ExecContext(ctx, data)
+	return err
+}
+
 // Migrations convert catalog data during a schema upgrade. The application core
 // registers them so domain rules stay out of the storage package. Each runs in
 // the upgrade's transaction, after the version's additive schema and before
@@ -409,7 +434,7 @@ CREATE INDEX records_project ON records(project_id,id);
 DROP TABLE context_fts;
 CREATE VIRTUAL TABLE context_fts USING fts5(id UNINDEXED, scope UNINDEXED, content);
 ALTER TABLE resource_routes DROP COLUMN network;
-DROP TABLE local_configurations;
+ALTER TABLE local_configurations RENAME TO local_configurations_v14;
 CREATE TABLE local_configurations (device_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 DROP TABLE execution_trust;
 CREATE TABLE execution_trust (
@@ -436,6 +461,7 @@ CREATE TABLE trust_leases (
 // profileCleanupSchema retires Repository, Membership and onboarding state
 // once their data has been folded into Projects.
 const profileCleanupSchema = `
+DROP TABLE local_configurations_v14;
 CREATE TABLE checkout_bindings_v15 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), device_id TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, checkout_root TEXT, git_dir TEXT, git_common_dir TEXT, UNIQUE(device_id,path));
 INSERT INTO checkout_bindings_v15 SELECT id,project_id,device_id,path,created_at,checkout_root,git_dir,git_common_dir FROM checkout_bindings;
 DROP TABLE checkout_bindings;

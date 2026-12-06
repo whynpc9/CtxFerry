@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -43,21 +41,7 @@ func TestConnectionAndAtomicity(t *testing.T) {
 func legacyCatalog(t *testing.T, version int, data string) string {
 	t.Helper()
 	root := t.TempDir()
-	path := Path(root)
-	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
-		t.Fatal(e)
-	}
-	db, _, e := openCatalog(context.Background(), path, "rwc")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer db.Close()
-	for v := 0; v < version; v++ {
-		if _, e = db.Exec(legacySchemas[v]); e != nil {
-			t.Fatal(v, e)
-		}
-	}
-	if _, e = db.Exec(data); e != nil {
+	if e := CreateLegacy(context.Background(), root, version, data); e != nil {
 		t.Fatal(e)
 	}
 	return root

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -244,6 +245,9 @@ func migrateV15(ctx context.Context, c *sql.Conn) error {
 		return err
 	}
 	if err := migrateConfigurations(ctx, c, tasks); err != nil {
+		return err
+	}
+	if err := migrateLocalConfigurations(ctx, c); err != nil {
 		return err
 	}
 	retired, err := queryStrings(ctx, c, `SELECT id FROM repositories UNION SELECT id FROM memberships`)
@@ -541,4 +545,74 @@ func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]le
 		}
 	}
 	return nil
+}
+
+// migrateLocalConfigurations folds the per-checkout local overrides kept before
+// ADR 0002 into each device's single local scope. A key that checkouts set to
+// different values cannot be represented there, so the upgrade stops with
+// migration-required instead of choosing one.
+func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
+	rows, err := c.QueryContext(ctx, "SELECT device_id,payload FROM local_configurations_v14 ORDER BY device_id,project_id,checkout")
+	if err != nil {
+		return err
+	}
+	merged := map[string]configuration{}
+	var devices []string
+	for rows.Next() {
+		var device, raw string
+		if err := rows.Scan(&device, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		old, err := decodeConfiguration([]byte(raw), true)
+		if err != nil {
+			rows.Close()
+			return store.ErrMigrationRequired
+		}
+		v, seen := merged[device]
+		if !seen {
+			v = configuration{Values: map[string]json.RawMessage{}}
+			devices = append(devices, device)
+		}
+		for key, value := range old.Values {
+			if prior, ok := v.Values[key]; ok && !sameJSON(prior, value) {
+				rows.Close()
+				return store.ErrMigrationRequired
+			}
+			v.Values[key] = value
+		}
+		if old.UpdatedAt > v.UpdatedAt {
+			v.UpdatedAt = old.UpdatedAt
+		}
+		merged[device] = v
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, device := range devices {
+		v := merged[device]
+		if len(v.Values) == 0 {
+			continue
+		}
+		v.Revision = uuid.NewString()
+		if checkRecordSize(v) != nil {
+			return store.ErrMigrationRequired
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		if _, err := c.ExecContext(ctx, "INSERT INTO local_configurations VALUES(?,?)", device, string(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sameJSON reports whether two JSON values are equal once decoded.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
