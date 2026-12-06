@@ -8,7 +8,7 @@ Context 文档保存不属于代码仓库的笔记、约定和运行手册。配
 
 ## 编写文档
 
-首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <slug-or-uuid>`。
+首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <slug-or-uuid>`。带 `--scope global` 或 `--scope tag:<name>` 的 `put`、`get` 和 `delete` 不需要 Project。
 
 ```sh
 ctxferry context put workflow --title "Development workflow" \

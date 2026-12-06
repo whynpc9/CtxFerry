@@ -12,7 +12,8 @@ without a credential provider.
 ## Write a document
 
 First [initialize and bind a checkout](getting-started.md). Run these commands
-from that checkout, or add `--project <slug-or-uuid>`.
+from that checkout, or add `--project <slug-or-uuid>`. `put`, `get` and
+`delete` with `--scope global` or `--scope tag:<name>` need no Project.
 
 ```sh
 ctxferry context put workflow --title "Development workflow" \

@@ -368,3 +368,16 @@ func TestContextImportScansNotes(t *testing.T) {
 	h.Run(t, "context", "import", field, "--accept-field", "API_TOKEN", "--name", "harness", "--json").Success(t)
 	failure(t, h.Run(t, "context", "import", write("notes.env", "A=b"), "--json"), "invalid-note")
 }
+
+func TestContextExplicitWorkspaceScopesNeedNoProject(t *testing.T) {
+	h := testcli.New(t, binary)
+	h.Run(t, "init", "--json").Success(t)
+	for _, scope := range []string{"global", "tag:go"} {
+		putDoc(t, h, "style", "scoped "+scope, "--scope", scope).Success(t)
+		got := obj(t, h.Run(t, "context", "get", "style", "--scope", scope, "--json").Success(t), "document")
+		if got["body"] != "scoped "+scope {
+			t.Fatalf("%s read: %+v", scope, got)
+		}
+	}
+	failure(t, h.Run(t, "context", "get", "style", "--json"), "project-unbound")
+}

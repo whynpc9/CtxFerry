@@ -383,24 +383,36 @@ func (a App) openContext(ctx context.Context, selector, cwd string) (*sql.DB, co
 // specific visible scope that has it.
 func (a App) GetContext(ctx context.Context, selector, cwd, name, scope string) (ContextResult, error) {
 	out := ContextResult{Documents: nil}
-	db, loc, err := a.openContext(ctx, selector, cwd)
+	parsed, err := ParseContextScope(scope)
 	if err != nil {
 		return out, err
 	}
-	defer db.Close()
-	out.Project = loc.project
-	scopes := visibleScopes(loc.workspace, loc.project)
-	if scope != "" {
-		parsed, err := ParseContextScope(scope)
+	var db *sql.DB
+	var scopes []Scope
+	if scope != "" && parsed.Kind != scopeProject {
+		// An explicit global or tag scope is read from the Workspace and
+		// needs no Project; one is reported when it resolves.
+		if db, err = store.Open(ctx, a.DataDir, false); err != nil {
+			return out, err
+		}
+		defer db.Close()
+		sc, _, _, err := contextScope(ctx, db, a, selector, cwd, parsed)
 		if err != nil {
 			return out, err
 		}
-		switch parsed.Kind {
-		case scopeGlobal:
-			scopes = []Scope{{"workspace", loc.workspace}}
-		case scopeTag:
-			scopes = []Scope{{"tag", parsed.Name}}
-		default:
+		scopes = []Scope{sc}
+		if r, err := resolveProject(ctx, db, selector, cwd); err == nil && requireSubscription(ctx, db, r.Project.ID) == nil {
+			out.Project = *r.Project
+		}
+	} else {
+		var loc contextLocation
+		if db, loc, err = a.openContext(ctx, selector, cwd); err != nil {
+			return out, err
+		}
+		defer db.Close()
+		out.Project = loc.project
+		scopes = visibleScopes(loc.workspace, loc.project)
+		if scope != "" {
 			scopes = scopes[:1]
 		}
 	}
@@ -562,48 +574,64 @@ func (a App) DeleteContext(ctx context.Context, selector, cwd, name, scope, ifRe
 	if err != nil {
 		return out, err
 	}
+	defer db.Close()
 	s, _, _, err := contextScope(ctx, db, a, selector, cwd, parsed)
 	if err != nil {
-		db.Close()
 		return out, err
 	}
 	d, _, err := findContext(ctx, db, s, name)
 	if err != nil {
-		db.Close()
 		return out, err
 	}
 	if ifRevision != "" && ifRevision != d.Revision {
-		db.Close()
 		return out, Fail("revision-conflict", "document changed; read its current revision before deleting")
 	}
-	var published bool
-	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sync_baselines WHERE path=?)", recordPath(d.ID)).Scan(&published)
+	published := func(q rowQuerier, id string) (bool, error) {
+		var p bool
+		err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sync_baselines WHERE path=?)", recordPath(id)).Scan(&p)
+		return p, err
+	}
+	shared, err := published(db, d.ID)
 	if err != nil {
-		db.Close()
 		return out, err
+	}
+	if !shared {
+		// Sync cannot publish the document while this holds the sync lock, and
+		// the write transaction re-reads it, so a newer revision or a
+		// publication since the first read is never removed locally.
+		release, err := a.syncOwner(ctx)
+		if err != nil {
+			return out, err
+		}
+		err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+			cur, _, err := findContext(ctx, c, s, name)
+			if err != nil {
+				return false, err
+			}
+			if cur.ID != d.ID || cur.Revision != d.Revision {
+				return false, Fail("revision-conflict", "document changed; read its current revision before deleting")
+			}
+			if shared, err = published(c, d.ID); err != nil || shared {
+				return false, err
+			}
+			for _, stmt := range []string{"DELETE FROM context_fts WHERE id=?", "DELETE FROM context_bodies WHERE record_id=?",
+				"DELETE FROM sync_outbox WHERE id=?", "DELETE FROM records WHERE id=?"} {
+				if _, err := c.ExecContext(ctx, stmt, d.ID); err != nil {
+					return false, err
+				}
+			}
+			return false, nil
+		})
+		release()
+		if err != nil {
+			return out, err
+		}
 	}
 	out.Document, out.Changed = *d, true
 	out.Document.Deleted = true
-	if published {
-		db.Close()
+	if shared {
 		_, err = a.ChangeDeletion(ctx, d.ID, d.Revision, "")
-		return out, err
 	}
-	defer db.Close()
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
-	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
-		for _, stmt := range []string{"DELETE FROM context_fts WHERE id=?", "DELETE FROM context_bodies WHERE record_id=?",
-			"DELETE FROM sync_outbox WHERE id=?", "DELETE FROM records WHERE id=?"} {
-			if _, err := c.ExecContext(ctx, stmt, d.ID); err != nil {
-				return false, err
-			}
-		}
-		return false, nil
-	})
 	return out, err
 }
 
