@@ -258,6 +258,21 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 		plan.uses = append(plan.uses, u)
 		plan.Uses = append(plan.Uses, raw)
 	}
+	exported := map[string]string{}
+	for _, u := range plan.uses {
+		names := []string{"ENDPOINT", "HOST", "PORT", "URL", "SECRET"}
+		for k := range u.view.attributes {
+			names = append(names, useAttrName(k))
+		}
+		for _, name := range names {
+			name = useEnvPrefix(u.key) + name
+			if prior, ok := exported[name]; ok {
+				return plan, &Error{Code: "usage", Message: "--use exports " + name + " twice; rename a --use key or a Resource attribute",
+					Details: map[string]any{"variable": name, "uses": []string{prior, u.key}}}
+			}
+			exported[name] = u.key
+		}
+	}
 	names := slices.Sorted(maps.Keys(plan.env))
 	for _, name := range names {
 		plan.Env = append(plan.Env, name)
@@ -593,7 +608,7 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 		delivered = append(delivered, name+"="+string(b))
 	}
 	for _, u := range p.uses {
-		prefix := "CTXFERRY_USE_" + strings.ToUpper(u.key) + "_"
+		prefix := useEnvPrefix(u.key)
 		e, err := u.view.endpoint(p.Checkout.Root)
 		if err != nil {
 			return nil, secret, err
@@ -604,14 +619,22 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 			}
 		}
 		for _, k := range slices.Sorted(maps.Keys(u.view.attributes)) {
-			key := strings.ToUpper(strings.ReplaceAll(k, "-", "_"))
-			delivered = append(delivered, prefix+"ATTR_"+key+"="+u.view.attributes[k])
+			delivered = append(delivered, prefix+useAttrName(k)+"="+u.view.attributes[k])
 		}
 		if u.binding != nil {
 			delivered = append(delivered, prefix+"SECRET="+string(values[u.binding.ID]))
 		}
 	}
 	return delivered, secret, nil
+}
+
+// useEnvPrefix starts every variable exported for one --use key.
+func useEnvPrefix(key string) string { return "CTXFERRY_USE_" + strings.ToUpper(key) + "_" }
+
+// useAttrName is the exported name of one Resource attribute, which folds case
+// and '-' into '_'.
+func useAttrName(attr string) string {
+	return "ATTR_" + strings.ToUpper(strings.ReplaceAll(attr, "-", "_"))
 }
 
 func sameWriter(a, b io.Writer) (same bool) {

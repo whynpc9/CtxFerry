@@ -552,3 +552,18 @@ func TestExecAmbiguityOnlyCountsDeliveredValues(t *testing.T) {
 		t.Fatalf("Profile override: %+v", got)
 	}
 }
+
+func TestExecUseRefusesCollidingExportedNames(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "resource", "add", "cache", "--endpoint", "tcp://cache.internal:6379", "--attr", "max-conns=10", "--attr", "max_conns=20",
+		"--purpose", "Cache", "--json").Success(t)
+	w.run(t, "resource", "add", "web", "--endpoint", "tcp://web.internal:80", "--attr", "x_url=a", "--purpose", "Web", "--json").Success(t)
+	// Two attributes of one Resource fold to one variable.
+	execFailure(t, w.run(t, "exec", "--use", "c=cache", "--json", "--", w.program, "credentials", "CTXFERRY_USE_C_ATTR_MAX_CONNS"), "usage")
+	// An attribute of one --use key and a field of another meet at one name.
+	execFailure(t, w.run(t, "exec", "--use", "a=web", "--use", "a_attr_x=db", "--json", "--", w.program, "credentials", "CTXFERRY_USE_A_ATTR_X_URL"), "usage")
+	got := execReport(t, w.run(t, "exec", "--use", "a=web", "--json", "--", w.program, "credentials", "CTXFERRY_USE_A_ATTR_X_URL"))
+	if got.Digests["CTXFERRY_USE_A_ATTR_X_URL"] != sha("a") {
+		t.Fatalf("distinct exported names: %+v", got)
+	}
+}

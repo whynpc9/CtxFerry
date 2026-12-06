@@ -232,10 +232,16 @@ func normalizeRemote(raw string) (string, error) {
 	return host + "/" + p, nil
 }
 
-// validRemote reports a remote already in normalized form.
+// validRemote reports a remote already in normalized form. A normalized
+// remote no longer records its transport, and each transport omits only its
+// own default port, so it is valid when any transport reproduces it.
 func validRemote(remote string) bool {
-	n, err := normalizeRemote("https://" + remote)
-	return err == nil && n == remote && !strings.Contains(remote, ":443/")
+	for _, prefix := range []string{"https://", "http://", "ssh://git@"} {
+		if n, err := normalizeRemote(prefix + remote); err == nil && n == remote {
+			return true
+		}
+	}
+	return false
 }
 
 type queryer interface {

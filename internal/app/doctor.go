@@ -390,12 +390,16 @@ func doctorResources(ctx context.Context, db *sql.DB, project *Project, cwd stri
 		out.DoctorCheck = DoctorCheck{"unknown", "Could not read Project resources"}
 		return out
 	}
+	root := ""
+	if loc, err := resolveCheckout(ctx, db, *project, cwd, false); err == nil {
+		root = loc.Root
+	}
 	for _, resource := range resources {
 		fact := DoctorResource{ID: resource.ID, Route: "unknown", TCPReachability: "unknown", ServiceIdentity: "unknown"}
 		detail, err := resourceDetail(ctx, db, project.ID, cwd, resource.ID)
 		if err == nil {
 			fact.Route = detail.Route.Status
-			if obs, err := latestObservation(ctx, db, detail); err == nil && obs != nil {
+			if obs, err := latestObservation(ctx, db, detail, root); err == nil && obs != nil {
 				if stamp, err := time.Parse(time.RFC3339Nano, obs.ObservedAt); err == nil {
 					fact.TCPReachability, fact.TCPObservedAt = obs.Status, &stamp
 				}

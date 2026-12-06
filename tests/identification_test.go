@@ -161,6 +161,12 @@ func TestRemoteCandidatesAndAliases(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	// An SSH remote on port 443 keeps its port and still identifies the Project.
+	h.Run(t, "project", "remote", "add", "ssh://git@ssh.example.com:443/team/tool.git", "--project=api", "--json").Success(t)
+	git(t, h, "config", "remote.origin.url", "ssh://git@ssh.example.com:443/team/tool.git")
+	if len(unbound(t, h)["candidates"].([]any)) != 1 {
+		t.Fatal("port-443 SSH remote lost its identity")
+	}
 	git(t, h, "config", "remote.origin.url", "https://github.com/fork/repo.git")
 	if len(unbound(t, h)["candidates"].([]any)) != 0 {
 		t.Fatal("fork inherited identity")

@@ -828,10 +828,16 @@ func resourceProbeScope(detail ResourceDetail, root string) (ObservationScope, s
 	return scope, network, target, nil
 }
 
-// latestObservation is this device's latest check of the Resource's current
-// revision and route, nil when none matches.
-func latestObservation(ctx context.Context, q resourceReader, detail ResourceDetail) (*Observation, error) {
+// latestObservation is this device's latest check of exactly what a check
+// would probe now: the Resource revision, the resolved endpoint or proxy (from
+// a device-local, shared or inherited route) and the platform. It is nil when
+// none matches.
+func latestObservation(ctx context.Context, q resourceReader, detail ResourceDetail, root string) (*Observation, error) {
 	if detail.Route.Status != "resolved" {
+		return nil, nil
+	}
+	scope, _, _, err := resourceProbeScope(detail, root)
+	if err != nil {
 		return nil, nil
 	}
 	rows, err := q.QueryContext(ctx, "SELECT data FROM resource_observations WHERE resource_id=? AND device_id=? ORDER BY seq DESC LIMIT 20",
@@ -846,7 +852,7 @@ func latestObservation(ctx context.Context, q resourceReader, detail ResourceDet
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		if json.Unmarshal(raw, &o) == nil && o.Scope.ResourceRevision == detail.Resource.Revision &&
+		if json.Unmarshal(raw, &o) == nil && o.Scope == scope &&
 			(o.Status == "reachable" || o.Status == "unreachable") {
 			return &o, nil
 		}

@@ -111,7 +111,7 @@ ctxferry exec --json -- go test ./...
 ctxferry exec --use src=mysql-fixture:app --use dst=app-db:password -- ./migrate
 ```
 
-每个 `--use k=<resource>[:<binding>]` 会导出 `CTXFERRY_USE_<K>_ENDPOINT`、`_HOST`、`_PORT`、`_URL`、`_ATTR_<KEY>`，带绑定时还导出 `_SECRET`，并填充 `{{use.<k>.…}}` 占位符。
+每个 `--use k=<resource>[:<binding>]` 会导出 `CTXFERRY_USE_<K>_ENDPOINT`、`_HOST`、`_PORT`、`_URL`、`_ATTR_<KEY>`，带绑定时还导出 `_SECRET`，并填充 `{{use.<k>.…}}` 占位符。`<KEY>` 是大写的属性名，其中 `-` 变为 `_`。如果两个导出会得到同一个名称（例如属性 `max-conns` 和 `max_conns`），`exec` 会在启动程序之前以 `usage` 失败。
 
 使用 `--json` 时，`exec` 输出 JSONL：一个 `start` 事件、`stdout` 和 `stderr` 事件（块不是 UTF-8 时使用 base64），以及包含退出码的最终 `result`。每个事件最多 8 KiB，整个流最多 64 KiB，超出后输出标记为 `truncated`。程序启动前的失败是带有 `origin: "control-plane"` 和错误码的 `result`。
 

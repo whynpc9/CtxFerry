@@ -147,7 +147,10 @@ ctxferry exec --use src=mysql-fixture:app --use dst=app-db:password -- ./migrate
 
 Each `--use k=<resource>[:<binding>]` exports `CTXFERRY_USE_<K>_ENDPOINT`,
 `_HOST`, `_PORT`, `_URL`, `_ATTR_<KEY>` and, with a binding, `_SECRET`, and
-fills `{{use.<k>.…}}` placeholders.
+fills `{{use.<k>.…}}` placeholders. `<KEY>` is the attribute name in upper
+case with `-` as `_`. If two exports would share a name, for example the
+attributes `max-conns` and `max_conns`, `exec` fails with `usage` before it
+starts the program.
 
 With `--json`, `exec` writes JSONL: a `start` event, `stdout` and `stderr`
 events (base64 when a chunk is not UTF-8), and a final `result` with the exit

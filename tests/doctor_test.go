@@ -166,6 +166,16 @@ func TestDoctorResourceIdentityAndReadOnlyCatalog(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("doctor modified the catalog")
 	}
+	// A device-local route to another target leaves the Resource revision
+	// unchanged but makes the earlier observation describe a different target.
+	h.Run(t, "resource", "route", id, "tcp://127.0.0.1:1", "--json").Success(t)
+	if facts = doctor(t, h).Resources.Items; len(facts) != 1 || facts[0].TCPReachability != "unknown" || facts[0].TCPObservedAt != nil {
+		t.Fatalf("an observation of the previous route was reported for the current one: %+v", facts)
+	}
+	h.Run(t, "resource", "route", id, listener.Addr().String(), "--json").Success(t)
+	if facts = doctor(t, h).Resources.Items; len(facts) != 1 || facts[0].TCPReachability != "reachable" {
+		t.Fatalf("an observation of the restored route was lost: %+v", facts)
+	}
 
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
