@@ -22,7 +22,7 @@ func clickProjectTab(t *testing.T, window *ui.Tester, name string) {
 	t.Fatalf("missing Project tab %q", name)
 }
 
-func TestProjectResetThroughNativeView(t *testing.T) {
+func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
 	ctx := t.Context()
 	core := app.App{DataDir: t.TempDir()}
 	checkout, err := filepath.EvalSymlinks(t.TempDir())
@@ -36,9 +36,9 @@ func TestProjectResetThroughNativeView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for layer, value := range map[string]string{"project": "60", "device": "90"} {
+	for scope, value := range map[string]string{"project": `"go test ./..."`, "local": `"make test"`} {
 		_, err := core.ChangeConfiguration(ctx, project.Project.ID, checkout, app.ConfigurationChange{
-			Layer: layer, Field: "timeoutSeconds", Value: json.RawMessage(value),
+			Scope: app.ConfigScope{Kind: scope}, Key: "workflow.test", Value: json.RawMessage(value),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -69,20 +69,20 @@ func TestProjectResetThroughNativeView(t *testing.T) {
 	click("Open Project sample")
 	access("sample")
 	clickProjectTab(t, window, "Configuration")
-	click("Preview removal from Device…")
-	access("90 seconds → 60 seconds")
+	click("Remove from Local…")
+	access("make test · Local → Project supplies the value")
 	click("Cancel")
-	before, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "")
-	if err != nil || len(before.Values) != 1 || before.Values[0].Value != 90 {
+	before, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "", false)
+	if err != nil || len(before.Values) != 1 || string(before.Values[0].Value) != `"make test"` {
 		t.Fatalf("cancel changed the configuration: %#v, %v", before, err)
 	}
-	click("Preview removal from Device…")
-	click("Remove from Device")
-	access("Removed override · timeoutSeconds · Device layer · local only")
+	click("Remove from Local…")
+	click("Remove from Local")
+	access("Removed · workflow.test · Local scope · local only")
 
-	after, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "")
-	if err != nil || len(after.Values) != 1 || after.Values[0].Value != 60 || after.Values[0].Origin.Layer != "project" {
-		t.Fatalf("context explain did not read the restored Project value: %#v, %v", after, err)
+	after, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "", false)
+	if err != nil || len(after.Values) != 1 || string(after.Values[0].Value) != `"go test ./..."` || after.Values[0].Origin.Scope != "project" {
+		t.Fatalf("config show did not read the restored Project value: %#v, %v", after, err)
 	}
 }
 

@@ -12,25 +12,25 @@ import (
 func TestNavigateCredentialsAndFleet(t *testing.T) {
 	p := app.Project{ID: "project", Slug: "integration"}
 	local := app.Device{ID: "local", Name: "desktop-test", OS: "darwin", Arch: "arm64"}
-	resource := app.Resource{ID: "db", ResourceSpec: app.ResourceSpec{Identity: "test-database", Stage: "test", Purpose: "Integration checks"}}
-	binding := app.SecretBinding{ID: "binding", SecretBindingSpec: app.SecretBindingSpec{
-		Alias: "db-reader", ProviderProfile: provider.Profile{Provider: "infisical", Name: "test", Method: "personal"},
-		Locator: provider.Locator{ProjectID: "backend", Environment: "dev", Path: "/db", Key: "DB_READER"},
+	resource := app.Resource{ID: "db", ResourceSpec: app.ResourceSpec{Identity: "test-database", Purpose: "Integration checks", Tags: []string{"test"}}}
+	binding := app.SecretBinding{ID: "binding", Resource: "test-database", SecretBindingSpec: app.SecretBindingSpec{
+		Alias: "reader", ResourceID: resource.ID, TrustMode: "persistent",
+		ProviderProfile: provider.Profile{Provider: "infisical", Name: "team", Method: "personal"},
+		Locator:         provider.Locator{ProjectID: "backend", Environment: "dev", Path: "/db", Key: "DB_READER"},
 	}}
-	req := app.DesktopCredentialRequirement{Name: "login", Purpose: "runtime", Type: "connection-string"}
 	d := desktop{route: desktopRoute{Page: pageOverview}, data: app.DesktopSnapshot{Device: local, ReadAt: time.Now()},
 		projects:       desktopProjects{ready: true, items: []app.Project{p}},
 		workProjects:   workProjects{loaded: true, items: []app.Project{p}},
 		catalogProject: p.ID,
-		secrets: secretsView{ready: true, project: p.ID, profile: "dev", task: "task", requirement: req.Name,
-			catalog: app.DesktopCredentialCatalog{Profiles: []string{"dev"}, Tasks: []app.DesktopCredentialTask{
-				{ID: "task", Name: "check-db", Slots: []app.DesktopCredentialRequirement{req}},
-			}},
-			slot: app.DesktopCredentialSlot{
-				Status: app.SecretStatus{Project: p, TaskID: "task", Profile: "dev", Requirement: req.Name,
-					Binding: &binding, Bound: true, Authenticated: new(false), ResourceReachable: new(true)},
-				Resource: resource, Reusable: []app.SecretBinding{binding},
-			}},
+		secrets: secretsView{ready: true, project: p.ID, binding: binding.ID,
+			catalog: app.DesktopSecrets{
+				Bindings:  []app.SecretBinding{binding},
+				Resources: []app.Resource{resource},
+				Providers: []app.ProviderEntry{{Name: "team", NamedProvider: app.NamedProvider{Provider: "infisical", Method: "personal"}}},
+				Profiles:  []app.Profile{{Name: "dev", Secrets: []string{"test-database:reader"}}},
+			},
+			status: &app.SecretStatus{Ref: binding.Ref(), Binding: &binding, Authenticated: new(false), RouteStatus: "available"},
+		},
 		fleet: fleetView{ready: true, project: p.ID, resource: resource.ID, data: app.DesktopFleet{
 			Resources: []app.Resource{resource}, Selected: resource,
 			Devices: []app.DesktopEnvironment{
@@ -48,14 +48,22 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 	if err := window.Click("Open Credential bindings"); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"Shared credential binding", "Mapped", "Sign-in required", "Entry readable", "TCP reachable",
-		"No run evidence", "/db · DB_READER", "Change shared binding…", "Open Infisical console ↗"} {
+	for _, label := range []string{"test-database:reader", "infisical://team/backend/dev/db#DB_READER", "Used by Profile dev",
+		"Sign-in required", "Entry readable", "Route available", "Check authentication and entry", "Open Infisical console ↗"} {
 		if _, ok := window.Access(label); !ok {
 			t.Errorf("credential page missing %q", label)
 		}
 	}
-	if _, ok := window.Access("Check entry readability"); ok {
-		t.Error("entry check appeared before confirming authentication")
+	if err := window.Click("New binding…"); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Bind a credential", "Alias", "Source", "Review shared change…"} {
+		if _, ok := window.Access(label); !ok {
+			t.Errorf("binding editor missing %q", label)
+		}
+	}
+	if err := window.Click("Cancel"); err != nil {
+		t.Fatal(err)
 	}
 	if err := window.Click("Open Resource test-database"); err != nil {
 		t.Fatal(err)

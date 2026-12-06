@@ -1,0 +1,544 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/whynpc9/CtxFerry/internal/store"
+)
+
+// ADR 0002 replaced the pre-v1 model. Records published before it are read in
+// their old shape and converted with the same deterministic functions the
+// one-time local migration uses, so devices that migrate independently arrive
+// at identical records.
+
+func init() { store.Migrations[15] = migrateV15 }
+
+// legacyNamespace derives migrated revisions and operation IDs from the old
+// ones: every device converting the same record publishes the same identity.
+var legacyNamespace = uuid.MustParse("6f3c2d55-0a8e-4b8e-9d0e-7a0c1e2f0b15")
+
+func legacyID(old string) string {
+	if old == "" {
+		return uuid.NewString()
+	}
+	return uuid.NewSHA1(legacyNamespace, []byte("ctxferry-v15/"+old)).String()
+}
+
+// legacySlug maps free text to a lowercase hyphenated slug of at most 63
+// characters, valid as a name, alias or tag.
+func legacySlug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+			if b.Len() >= 63 {
+				break
+			}
+			continue
+		}
+		dash = true
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "x"
+	}
+	return out
+}
+
+func legacyDocName(title, id string) string {
+	if name := legacySlug(title); name != "x" {
+		return name
+	}
+	return "doc-" + strings.ReplaceAll(id, "-", "")[:8]
+}
+
+// decodeProject reads a Project payload. One published before ADR 0002 has
+// only id, slug and createdAt.
+func decodeProject(raw []byte, p *Project, legacy *bool) error {
+	fields, err := configurationFields(raw)
+	if err != nil {
+		return Fail("incomplete", "invalid Project payload")
+	}
+	if _, ok := fields["remotes"]; ok {
+		if err := strictJSON(raw, p); err != nil {
+			return err
+		}
+	} else {
+		var old struct {
+			ID        string `json:"id"`
+			Slug      string `json:"slug"`
+			CreatedAt string `json:"createdAt"`
+		}
+		if err := strictJSON(raw, &old); err != nil {
+			return err
+		}
+		*p = Project{ID: old.ID, Slug: old.Slug, CreatedAt: old.CreatedAt}
+		*legacy = true
+	}
+	p.normalize()
+	return nil
+}
+
+// decodeContextPayload reads a ContextDoc payload. One published before ADR
+// 0002 has purpose, source and freshness fields and no name.
+func decodeContextPayload(id string, raw []byte, v *recordPayload) error {
+	fields, err := configurationFields(raw)
+	if err != nil {
+		return Fail("incomplete", "invalid context payload")
+	}
+	if _, ok := fields["name"]; ok {
+		return strictJSON(raw, v)
+	}
+	var old struct {
+		Title      string          `json:"title"`
+		Purpose    string          `json:"purpose"`
+		Source     string          `json:"source"`
+		Summary    *string         `json:"summary"`
+		ObservedAt *string         `json:"observedAt"`
+		ValidUntil string          `json:"validUntil"`
+		Body       *objectManifest `json:"body"`
+	}
+	if err := strictJSON(raw, &old); err != nil {
+		return err
+	}
+	*v = recordPayload{Name: legacyDocName(old.Title, id), Title: old.Title, Summary: old.Summary, Body: old.Body}
+	return nil
+}
+
+func validDocName(name string) bool { return resourceName.MatchString(name) }
+
+// legacyResource is a Resource payload published before ADR 0002.
+type legacyResource struct {
+	Identity  string   `json:"identity"`
+	Kind      string   `json:"kind"`
+	Stage     string   `json:"stage"`
+	Purpose   string   `json:"purpose"`
+	Endpoints []string `json:"endpoints"`
+	Network   string   `json:"network,omitempty"`
+	Platforms []string `json:"platforms"`
+}
+
+// convert folds kind and stage into tags, the network and a single platform
+// into required device tags, and host:port into tcp:// (local-tcp:// for a
+// loopback endpoint).
+func (old legacyResource) convert(shared bool) ResourceSpec {
+	spec := ResourceSpec{Identity: legacySlug(old.Identity), Purpose: old.Purpose, Endpoints: []string{},
+		Tags: sortedSet([]string{legacySlug(old.Kind), legacySlug(old.Stage)}), Attributes: map[string]string{}}
+	if !plainText(spec.Purpose, 1024) {
+		spec.Purpose = shortText(spec.Purpose, 1000)
+	}
+	for _, endpoint := range old.Endpoints {
+		uri, err := normalizeEndpoint("tcp://"+endpoint, shared)
+		if err != nil {
+			uri, err = normalizeEndpoint("local-tcp://"+endpoint, shared)
+		}
+		if err == nil && !slices.Contains(spec.Endpoints, uri) {
+			spec.Endpoints = append(spec.Endpoints, uri)
+		}
+	}
+	var requires []string
+	if old.Network != "" {
+		requires = append(requires, legacySlug(old.Network))
+	}
+	if len(old.Platforms) == 1 && capabilityTag.MatchString(old.Platforms[0]) {
+		requires = append(requires, old.Platforms[0])
+	}
+	if len(requires) > 0 {
+		spec.RequiresTags = sortedSet(requires)
+	}
+	return spec
+}
+
+func decodeResourceSpec(raw []byte, spec *ResourceSpec) error {
+	fields, err := configurationFields(raw)
+	if err != nil {
+		return Fail("incomplete", "invalid Resource payload")
+	}
+	_, kind := fields["kind"]
+	_, stage := fields["stage"]
+	if !kind && !stage {
+		if err := strictJSON(raw, spec); err != nil {
+			return err
+		}
+		if spec.Attributes == nil {
+			spec.Attributes = map[string]string{}
+		}
+		return nil
+	}
+	var old legacyResource
+	if err := strictJSON(raw, &old); err != nil {
+		return err
+	}
+	// Synced Resources were validated as shared; conversion keeps them valid.
+	*spec = old.convert(true)
+	return nil
+}
+
+// legacyContext is a ContextDoc metadata row written before ADR 0002.
+type legacyContext struct {
+	Deleted          bool    `json:"deleted,omitempty"`
+	SchemaVersion    int     `json:"schemaVersion"`
+	ID               string  `json:"id"`
+	Kind             string  `json:"kind"`
+	WorkspaceID      string  `json:"workspaceId"`
+	Scope            Scope   `json:"scope"`
+	Revision         string  `json:"revision"`
+	PreviousRevision string  `json:"previousRevision"`
+	OperationID      string  `json:"operationId"`
+	DeviceID         string  `json:"deviceId"`
+	Title            string  `json:"title"`
+	Purpose          string  `json:"purpose"`
+	Source           string  `json:"source"`
+	UpdatedAt        string  `json:"updatedAt"`
+	ObservedAt       *string `json:"observedAt"`
+	ValidUntil       string  `json:"validUntil,omitempty"`
+	Freshness        string  `json:"freshness"`
+	Policy           Policy  `json:"policy"`
+	Summary          *string `json:"summary,omitempty"`
+	Body             *string `json:"body,omitempty"`
+}
+
+// legacyTask is the part of a retired Task the migration needs.
+type legacyTask struct {
+	CredentialRequirements []struct {
+		Name         string `json:"name"`
+		ResourceSlot string `json:"resourceSlot"`
+		Env          string `json:"env"`
+	} `json:"credentialRequirements"`
+}
+
+type legacySecretMapping struct {
+	TaskID      string `json:"taskId"`
+	Requirement string `json:"requirement"`
+	BindingID   string `json:"bindingId"`
+}
+
+// migrateV15 converts local data to the ADR 0002 model inside the schema
+// migration transaction. Synced records that change get the deterministic
+// identity legacyID derives from their old revision and operation.
+func migrateV15(ctx context.Context, c *sql.Conn) error {
+	var initialized bool
+	if err := c.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM device)").Scan(&initialized); err != nil {
+		return err
+	}
+	if initialized {
+		if _, err := c.ExecContext(ctx, "INSERT OR IGNORE INTO devices SELECT id,name,os,arch,'[]',created_at FROM device"); err != nil {
+			return err
+		}
+	}
+	if err := migrateProjects(ctx, c); err != nil {
+		return err
+	}
+	tasks, err := migrateRecords(ctx, c)
+	if err != nil {
+		return err
+	}
+	if err := migrateConfigurations(ctx, c, tasks); err != nil {
+		return err
+	}
+	retired, err := queryStrings(ctx, c, `SELECT id FROM repositories UNION SELECT id FROM memberships`)
+	if err != nil {
+		return err
+	}
+	for id := range tasks {
+		retired = append(retired, id)
+	}
+	for _, id := range retired {
+		for _, table := range []string{"sync_outbox", "sync_conflicts", "sync_tombstones", "sync_blocked", "export_identities"} {
+			if _, err := c.ExecContext(ctx, "DELETE FROM "+table+" WHERE id=?", id); err != nil {
+				return err
+			}
+		}
+		if _, err := c.ExecContext(ctx, "DELETE FROM sync_baselines WHERE path=?", recordPath(id)); err != nil {
+			return err
+		}
+	}
+	return reindex(ctx, c)
+}
+
+// migrateProjects folds each Project's repository remotes and, when it has
+// exactly one membership, its subdirectory into the Project.
+func migrateProjects(ctx context.Context, c *sql.Conn) error {
+	rows, err := c.QueryContext(ctx, `SELECT p.id, coalesce((SELECT json_group_array(DISTINCT a.remote) FROM memberships m
+		JOIN repository_aliases a ON a.repository_id=m.repository_id WHERE m.project_id=p.id),'[]'),
+		(SELECT CASE WHEN count(*)=1 THEN min(subdirectory) ELSE '.' END FROM memberships WHERE project_id=p.id)
+		FROM projects p`)
+	if err != nil {
+		return err
+	}
+	type update struct{ id, remotes, subdir string }
+	var updates []update
+	for rows.Next() {
+		var u update
+		var subdir sql.NullString
+		if err := rows.Scan(&u.id, &u.remotes, &subdir); err != nil {
+			rows.Close()
+			return err
+		}
+		var remotes []string
+		_ = json.Unmarshal([]byte(u.remotes), &remotes)
+		valid := []string{}
+		for _, r := range remotes {
+			if validRemote(r) {
+				valid = append(valid, r)
+			}
+		}
+		slices.Sort(valid)
+		valid = slices.Compact(valid)
+		if len(valid) > 32 {
+			valid = valid[:32]
+		}
+		raw, _ := json.Marshal(valid)
+		u.remotes, u.subdir = string(raw), "."
+		if subdir.Valid && portableSubdir(subdir.String) {
+			u.subdir = subdir.String
+		}
+		updates = append(updates, u)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, u := range updates {
+		if _, err := c.ExecContext(ctx, "UPDATE projects SET remotes=?,subdir=? WHERE id=?", u.remotes, u.subdir, u.id); err != nil {
+			return err
+		}
+		if err := migrateIdentity(ctx, c, u.id, func() (any, error) {
+			var p Project
+			p, err := scanProject(c.QueryRowContext(ctx, "SELECT "+projectColumns+" FROM projects WHERE id=?", u.id))
+			return p, err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateIdentity moves a table-backed record's export identity to its
+// deterministic successor when its payload changed.
+func migrateIdentity(ctx context.Context, c *sql.Conn, id string, payload func() (any, error)) error {
+	var revision, operation, fingerprint string
+	err := c.QueryRowContext(ctx, "SELECT revision,operation_id,fingerprint FROM export_identities WHERE id=?", id).Scan(&revision, &operation, &fingerprint)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	v, err := payload()
+	if err != nil {
+		return err
+	}
+	hash, err := payloadFingerprint(v)
+	if err != nil || hash == fingerprint {
+		return err
+	}
+	_, err = c.ExecContext(ctx, "UPDATE export_identities SET revision=?,operation_id=?,fingerprint=?,previous_revision=? WHERE id=?",
+		legacyID(revision), legacyID(operation), hash, revision, id)
+	return err
+}
+
+// migrateRecords converts envelope and context records and removes Tasks,
+// returning the removed Tasks by ID.
+func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, error) {
+	type row struct{ id, kind, raw string }
+	rows, err := c.QueryContext(ctx, "SELECT id,kind,metadata FROM records ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.kind, &r.raw); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	tasks := map[string]legacyTask{}
+	for _, r := range all {
+		var updated []byte
+		switch r.kind {
+		case "task":
+			var env struct {
+				Payload legacyTask `json:"payload"`
+			}
+			_ = json.Unmarshal([]byte(r.raw), &env)
+			tasks[r.id] = env.Payload
+			continue
+		case "context":
+			var old legacyContext
+			if json.Unmarshal([]byte(r.raw), &old) != nil {
+				return nil, store.ErrMigrationRequired
+			}
+			d := ContextDoc{Deleted: old.Deleted, SchemaVersion: 1, ID: old.ID, Kind: "context", WorkspaceID: old.WorkspaceID, Scope: old.Scope,
+				Revision: legacyID(old.Revision), PreviousRevision: old.Revision, OperationID: legacyID(old.OperationID), DeviceID: old.DeviceID,
+				Name: legacyDocName(old.Title, old.ID), Title: old.Title, UpdatedAt: old.UpdatedAt, Policy: Policy{old.Policy.Storage, "full"}, Summary: old.Summary}
+			if !fieldText(d.Title) {
+				d.Title = shortText(strings.TrimSpace(d.Title), 200)
+			}
+			updated, _ = json.Marshal(d)
+		case "resource", secretBindingKind:
+			var env publishedEnvelope
+			wire := struct {
+				*publishedEnvelope
+				Payload json.RawMessage `json:"payload"`
+			}{publishedEnvelope: &env}
+			if json.Unmarshal([]byte(r.raw), &wire) != nil {
+				return nil, store.ErrMigrationRequired
+			}
+			var payload any
+			if r.kind == "resource" {
+				var old legacyResource
+				if json.Unmarshal(wire.Payload, &old) != nil || old.Kind == "" && old.Stage == "" {
+					continue
+				}
+				payload = old.convert(env.Policy.Storage == "shared")
+			} else {
+				var spec SecretBindingSpec
+				if decodeSecretBinding(wire.Payload, &spec) != nil {
+					return nil, store.ErrMigrationRequired
+				}
+				payload = spec
+			}
+			env.Payload = payload
+			env.PreviousRevision, env.Revision, env.OperationID = env.Revision, legacyID(env.Revision), legacyID(env.OperationID)
+			updated, _ = json.Marshal(env)
+		default:
+			continue
+		}
+		if _, err := c.ExecContext(ctx, "UPDATE records SET metadata=? WHERE id=?", string(updated), r.id); err != nil {
+			return nil, err
+		}
+	}
+	for id := range tasks {
+		if _, err := c.ExecContext(ctx, "DELETE FROM records WHERE id=?", id); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
+}
+
+// migrateConfigurations drops retired fields and turns each Profile's
+// credential mappings into env templates where one binding serves a variable.
+func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]legacyTask) error {
+	bindings := map[string]SecretBinding{}
+	resources := map[string]string{}
+	rows, err := c.QueryContext(ctx, "SELECT kind,metadata FROM records WHERE kind IN ('resource','secret-binding')")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var kind, raw string
+		if err := rows.Scan(&kind, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		r, err := decodeRecord([]byte(raw))
+		if err != nil {
+			continue
+		}
+		if kind == "resource" {
+			resources[r.ID] = r.Resource.Identity
+		} else {
+			bindings[r.ID] = secretBindingFromRecord(r)
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id, raw string
+		project sql.NullString
+	}
+	var configs []row
+	rows, err = c.QueryContext(ctx, "SELECT id,project_id,payload FROM configurations ORDER BY id")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.project, &r.raw); err != nil {
+			rows.Close()
+			return err
+		}
+		configs = append(configs, r)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, r := range configs {
+		var old struct {
+			SecretMappings []legacySecretMapping `json:"secretMappings"`
+		}
+		_ = json.Unmarshal([]byte(r.raw), &old)
+		v, err := decodeConfiguration([]byte(r.raw), false)
+		if err != nil {
+			return store.ErrMigrationRequired
+		}
+		env := map[string]string{}
+		conflicting := map[string]bool{}
+		for _, m := range old.SecretMappings {
+			task, ok := tasks[m.TaskID]
+			binding, bound := bindings[m.BindingID]
+			if !ok || !bound {
+				continue
+			}
+			for _, req := range task.CredentialRequirements {
+				if req.Name != m.Requirement || !envName.MatchString(req.Env) || reservedEnv(req.Env) {
+					continue
+				}
+				template := "{{secret." + binding.Alias + "}}"
+				if name, ok := resources[binding.ResourceID]; ok && binding.ResourceID != "" {
+					template = "{{secret." + name + ":" + binding.Alias + "}}"
+				} else if binding.ResourceID != "" {
+					continue
+				}
+				if current, ok := env[req.Env]; ok && current != template {
+					conflicting[req.Env] = true
+				}
+				env[req.Env] = template
+			}
+		}
+		for name := range conflicting {
+			delete(env, name)
+		}
+		if v.Profile != "" && len(env) > 0 {
+			v.Env = env
+		}
+		if validateProfileShape(v) != nil {
+			v.Env = nil
+		}
+		raw, _ := json.Marshal(v)
+		if string(raw) == r.raw {
+			continue
+		}
+		if _, err := c.ExecContext(ctx, "UPDATE configurations SET payload=? WHERE id=?", string(raw), r.id); err != nil {
+			return err
+		}
+		if err := migrateIdentity(ctx, c, r.id, func() (any, error) { return v, nil }); err != nil {
+			return err
+		}
+	}
+	return nil
+}

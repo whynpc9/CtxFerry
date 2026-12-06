@@ -87,7 +87,7 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 			}
 		}
 		for _, table := range []string{
-			"workspace", "projects", "repositories", "repository_aliases", "memberships",
+			"workspace", "projects", "devices",
 			"sync_config", "export_identities", "sync_baselines", "sync_outbox",
 			"sync_conflicts", "sync_objects", "sync_tombstones", "sync_blocked", "configurations", "skill_records",
 		} {
@@ -97,7 +97,7 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 		}
 		statements := []string{
 			"INSERT INTO backup.sync_state(singleton,epoch,confirmed_head,history_bytes) SELECT singleton,epoch,confirmed_head,history_bytes FROM main.sync_state",
-			"INSERT INTO backup.device SELECT singleton,id,'',os,arch,created_at FROM main.device",
+			"INSERT INTO backup.device(singleton,id,name,os,arch,created_at,tags) SELECT singleton,id,'',os,arch,created_at,tags FROM main.device",
 			"INSERT INTO backup.records SELECT * FROM main.records WHERE json_extract(metadata,'$.policy.storage')='shared'",
 			"INSERT INTO backup.context_bodies SELECT b.* FROM main.context_bodies b JOIN backup.records r ON r.id=b.record_id",
 		}

@@ -122,7 +122,7 @@ def smoke(root, server):
     data_dir = {side: root / ("data-" + side) for side in checkout}
 
     def cli_call(side, *args, error=None, extra=None):
-        proc = subprocess.run([cli, "--data-dir", data_dir[side], "--format=json", *args],
+        proc = subprocess.run([cli, "--data-dir", data_dir[side], "--json", *args],
                               cwd=checkout[side], env={**env, **(extra or {})}, capture_output=True)
         wire = json.loads(proc.stdout or proc.stderr)
         if error:
@@ -131,17 +131,15 @@ def smoke(root, server):
             assert wire["ok"] and proc.returncode == 0, wire
         return wire.get("data")
 
-    def doc(side, title, body, prior=None):
+    def doc(side, name, title, body, prior=None):
         path = root / "body.md"
         path.write_text(body)
-        update = [prior["id"], "--if-revision", prior["revision"]] if prior else []
-        return cli_call(side, "context", "put", *update, "--title", title, "--purpose", "notes",
-                        "--source", "desktop-smoke", "--storage", "shared", "--disclosure", "full",
-                        "--body-file", str(path))["document"]
+        update = ["--if-revision", prior["revision"]] if prior else []
+        return cli_call(side, "context", "put", name, *update, "--title", title, "--file", str(path))["document"]
 
     cli_call("a", "init")
     cli_call("a", "project", "bind", ".", "--slug", "demo")
-    d = doc("a", "测试环境说明", "共同基线")
+    d = doc("a", "test-env", "测试环境说明", "共同基线")
     cli_call("a", "sync", "enable", "--remote", REMOTE)
     preview = cli_call("a", "sync", "preview")["previewId"]
     cli_call("a", "sync", "init", "--preview", preview)
@@ -150,12 +148,12 @@ def smoke(root, server):
     desktop_checkout = checkout["b"] / "tools"
     desktop_checkout.mkdir()
     cli_call("b", "project", "bind", str(desktop_checkout), "--slug", "tools")
-    doc("a", "测试环境说明", "远端修订", d)
+    doc("a", "test-env", "测试环境说明", "远端修订", d)
     cli_call("a", "sync")
-    doc("b", "测试环境说明", "本机修订", d)
+    doc("b", "test-env", "测试环境说明", "本机修订", d)
     cli_call("b", "sync")
-    pending = doc("b", "运行手册", "待发布修订")
-    doc("b", "部署说明", "第二条待发布修订")
+    pending = doc("b", "runbook", "运行手册", "待发布修订")
+    doc("b", "deploy-notes", "部署说明", "第二条待发布修订")
     fixture = cli_call("b", "sync", "status")
     assert len(fixture["conflicts"]) == 1 and fixture["pending"] in (2, 3), fixture
     assert fixture["head"] and fixture["history"]["rawBytes"] > 0
@@ -174,7 +172,7 @@ def smoke(root, server):
                   "provenance": {"deviceId": device, "updatedAt": d["updatedAt"]},
                   "policy": {"storage": "shared", "agentDisclosure": "reference"},
                   "payload": {"alias": "smoke-reader", "resourceId": "74c8ca9e-f369-4b9a-872e-5c48bcd35e97",
-                              "purpose": "test", "type": "token",
+                              "purpose": "test", "trustMode": "persistent",
                               "providerProfile": {"provider": "infisical", "name": "smoke", "method": "universal-auth"},
                               "locator": {"projectId": "synthetic", "environment": "dev", "path": "/", "key": "SMOKE"}}}
         db.execute("INSERT INTO records VALUES(?,?,?,?)",
@@ -279,7 +277,7 @@ def smoke(root, server):
         wait_for(lambda: cli_call("b", "sync", "status")["head"] != fixture["head"])
         assert job_pid() == service_pid
         cli_call("a", "sync")
-        assert cli_call("a", "context", "get", pending["id"])["document"]["body"] == "待发布修订"
+        assert cli_call("a", "context", "get", "runbook")["document"]["body"] == "待发布修订"
     finally:
         if service_pid or plist.exists():
             subprocess.run(["/bin/launchctl", "bootout", job], capture_output=True)

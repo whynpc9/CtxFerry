@@ -70,8 +70,9 @@ func (a App) ReadDesktopSnapshot(ctx context.Context) (DesktopSnapshot, error) {
 		}
 		return out, err
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT id,name,os,arch,created_at FROM device WHERE singleton=1").Scan(&d.ID, &d.Name, &d.OS, &d.Arch, &d.CreatedAt); err != nil {
-		return out, err
+	var err2 error
+	if *d, err2 = readDevice(ctx, tx); err2 != nil {
+		return out, err2
 	}
 
 	out.Bindings, out.BindingsErr = desktopBindings(ctx, tx, d.ID)
@@ -189,8 +190,8 @@ WITH events AS (
 SELECT q.id,q.pending,q.conflict,q.blocked,coalesce(p.id,''),coalesce(p.slug,''),
        coalesce(r.kind,CASE WHEN q.id=p.id THEN 'project'
                             WHEN cfg.id IS NOT NULL THEN 'configuration'
-                            WHEN m.id IS NOT NULL THEN 'membership' END,''),
-	       coalesce(nullif(CASE WHEN json_valid(r.metadata) THEN json_extract(r.metadata,'$.title') END,''),
+                            WHEN dv.id IS NOT NULL THEN 'device' END,''),
+	       coalesce(nullif(CASE WHEN json_valid(r.metadata) THEN coalesce(json_extract(r.metadata,'$.title'),json_extract(r.metadata,'$.payload.identity'),json_extract(r.metadata,'$.payload.alias')) END,''),
 	                CASE WHEN json_valid(CAST(o.proposed AS TEXT)) THEN
 	                  coalesce(json_extract(CAST(o.proposed AS TEXT),'$.payload.title'),
 	                           json_extract(CAST(o.proposed AS TEXT),'$.payload.name')) END,''),
@@ -198,8 +199,8 @@ SELECT q.id,q.pending,q.conflict,q.blocked,coalesce(p.id,''),coalesce(p.slug,'')
 FROM queue q LEFT JOIN records r ON r.id=q.id
 LEFT JOIN sync_outbox o ON o.id=q.id
 LEFT JOIN configurations cfg ON cfg.id=q.id
-LEFT JOIN memberships m ON m.id=q.id
-LEFT JOIN projects p ON p.id=coalesce(r.project_id,cfg.project_id,m.project_id,q.id)
+LEFT JOIN devices dv ON dv.id=q.id
+LEFT JOIN projects p ON p.id=coalesce(r.project_id,cfg.project_id,q.id)
 ORDER BY q.conflict DESC,q.blocked DESC,p.slug,q.id`)
 	if err != nil {
 		return err

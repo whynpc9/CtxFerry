@@ -3,54 +3,82 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-var projectLayers = []struct{ key, label string }{
-	{"global", "Workspace default"}, {"project", "Project"}, {"profile", "Profile"}, {"device", "Device"}, {"checkout", "Checkout"},
+// Configuration resolves global → tag → project → profile → local; a later
+// scope overrides an earlier one. The desktop writes the four scopes a
+// Checkout can name; tag scopes are shown where they contribute.
+var writableScopes = []string{"global", "project", "profile", "local"}
+
+func scopeKind(scope string) string {
+	kind, _, _ := strings.Cut(scope, ":")
+	return kind
 }
 
-func layerLabel(key string) string {
-	for _, layer := range projectLayers {
-		if layer.key == key {
-			return layer.label
+func configScopeLabel(scope string) string {
+	kind, name, _ := strings.Cut(scope, ":")
+	switch kind {
+	case "global":
+		return "Global"
+	case "tag":
+		return "Tag " + name
+	case "project":
+		return "Project"
+	case "profile":
+		if name == "" {
+			return "Profile"
 		}
+		return "Profile " + name
+	case "local":
+		return "Local"
 	}
 	return "—"
 }
 
-func scopeText(layer string) string {
-	switch layer {
+func scopeText(scope string) string {
+	switch scopeKind(scope) {
 	case "global":
-		return "Shared · Projects inheriting the Workspace default"
+		return "Shared · every Project in this Workspace unless a later scope overrides it"
+	case "tag":
+		return "Shared · Projects carrying this tag"
 	case "project":
-		return "Shared · devices and Checkouts inheriting this Project layer"
+		return "Shared · every device and Checkout of this Project"
 	case "profile":
-		return "Shared · Checkouts using this Profile unless Device or Checkout layers override it"
-	case "device":
-		return "Local only · Checkouts on this device inheriting the Device layer"
+		return "Shared · Checkouts using this Profile"
 	default:
-		return "Local only · the selected Checkout"
+		return "Local only · this device, never published"
 	}
 }
 
 type projectEditor struct {
-	open, reset, create bool
-	input               string
-	preview             *app.ProjectConfigurationPreview
-	err                 error
+	open, create, newKey, reset, review bool
+	key, input                          string
+	err                                 error
 }
 
 type configurationReceiptState struct {
 	receipt app.ConfigurationReceipt
-	target  app.ProjectConfigurationTarget
+	target  projectTarget
 	reset   bool
 	written time.Time
 	read    time.Time
+}
+
+// writeScope names the selected write scope for ChangeConfiguration.
+func (p *projectPage) writeScope() (app.ConfigScope, string) {
+	if p.scope == "profile" {
+		profile := p.profile()
+		if profile == nil {
+			return app.ConfigScope{}, ""
+		}
+		return app.ConfigScope{Kind: "profile", Name: profile.Name}, "profile:" + profile.Name
+	}
+	return app.ConfigScope{Kind: p.scope}, p.scope
 }
 
 func (p *projectPage) configurationView(c *ui.Context) {
@@ -69,16 +97,25 @@ func (p *projectPage) configurationView(c *ui.Context) {
 	ui.Row(c).FillWidth().Gap(sp2).Children(func() {
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
 			section(c, "Effective Configuration")
-			muted(c, "Layers are in precedence order: a later layer overrides an earlier one. The first three are shared; Device and Checkout layers stay on each device.")
+			muted(c, "Scopes resolve global → tag → project → profile → local; a later scope overrides an earlier one. Only the local scope stays on this device.")
+		})
+		ui.Button(c, "New key…").Disabled(p.busy).OnClick(func() {
+			p.editor = projectEditor{open: true, newKey: true}
 		})
 		ui.Button(c, "New Profile…").Disabled(p.busy).OnClick(func() {
 			p.editor = projectEditor{open: true, create: true}
 		})
 	})
+	if len(p.config.Explanation.Values) == 0 {
+		card(c).Children(func() {
+			muted(c, "No Configuration keys are set for this Project. Add a key to write workflow.*, agent.* or env.* values.")
+		})
+		return
+	}
 	managementColumns(c, func() {
 		p.fieldTable(c)
 		if field := p.selectedField(); field != nil {
-			p.layerTable(c, *field)
+			p.scopeTable(c, *field)
 		}
 	}, func() {
 		if field := p.selectedField(); field != nil {
@@ -89,227 +126,145 @@ func (p *projectPage) configurationView(c *ui.Context) {
 
 func (p *projectPage) fieldTable(c *ui.Context) {
 	p.fieldRows.Selected = &p.field
-	fields := p.config.Fields
-	p.fieldRows.Key = func(row int) any { return fields[row].Name }
-	p.fieldRows.Label = func(row int) string { return fields[row].Name }
+	fields := p.config.Explanation.Values
+	p.fieldRows.Key = func(row int) any { return fields[row].Key }
+	p.fieldRows.Label = func(row int) string { return fields[row].Key }
 	card(c).Padding(0).Clip().Children(func() {
-		columns := []ui.TableColumn{{Title: "Field", Width: 170}, {Title: "Effective value"}, {Title: "Origin", Width: 120}}
-		table := ui.Table(c, &p.fieldRows, columns, len(fields), func(row, col int) {
+		columns := []ui.TableColumn{{Title: "Key", Width: 170}, {Title: "Effective value"}, {Title: "Scope", Width: 120}}
+		ui.Table(c, &p.fieldRows, columns, len(fields), func(row, col int) {
 			field := fields[row]
 			switch col {
 			case 0:
-				ui.Text(c, field.Name).Font(fontMono)
+				ui.Text(c, field.Key).Font(fontMono)
 			case 1:
-				ui.Text(c, configurationValue(field.Result)).TruncateMiddle().Tooltip(configurationValue(field.Result))
+				ui.Text(c, formatValue(field.Value)).TruncateMiddle().Tooltip(formatValue(field.Value))
 			case 2:
-				label := "—"
-				if field.Result.Effective != nil {
-					label = layerLabel(field.Result.Effective.Origin.Layer)
-					if field.Result.Effective.Origin.Source != "" {
-						label += " · " + field.Result.Effective.Origin.Source
-					}
-				}
-				ui.Text(c, label)
+				ui.Text(c, configScopeLabel(field.Origin.Scope))
 			}
-		}).Height(float32(min(8, len(fields))+1)*31 + 10).FillWidth().Label("Configuration fields")
-		if table.Changed() {
-			if field := p.selectedField(); field != nil && field.Result.Effective != nil {
-				p.layer = field.Result.Effective.Origin.Layer
-				p.layerChoice = layerLabel(p.layer)
-			}
-		}
-		listFooter(c, fmt.Sprintf("Showing %d fields from the latest read", len(fields)), nil)
+		}).Height(float32(min(8, len(fields))+1)*31 + 10).FillWidth().Label("Configuration keys")
+		listFooter(c, fmt.Sprintf("Showing %d keys from the latest read", len(fields)), nil)
 	})
 }
 
-func (p *projectPage) selectedField() *app.ProjectConfigurationField {
-	if p.field < 0 || p.field >= len(p.config.Fields) {
+func (p *projectPage) selectedField() *app.EffectiveValue {
+	values := p.config.Explanation.Values
+	if p.field < 0 || p.field >= len(values) {
 		return nil
 	}
-	return &p.config.Fields[p.field]
+	return &values[p.field]
 }
 
-func (p *projectPage) layerTable(c *ui.Context, field app.ProjectConfigurationField) {
-	card(c).Padding(sp3, sp4).Children(func() {
-		cardHeader(c, icLayers, field.Name+" · layer contributions", "The winning layer supplies the effective value; local layers on other devices are not visible here.", nil)
-		inherited := "Not set"
-		for _, layer := range projectLayers {
-			direct := storedAt(field, layer.key)
-			value, status := "Inherits "+inherited, ""
-			if inherited == "Not set" {
-				value = inherited
-			}
-			if reason := p.layerUnavailable(layer.key); reason != "" && direct == nil {
-				value = reason
-			}
-			if direct != nil {
-				value, status, inherited = formatField(field.Name, direct.Value), "Set here", layer.label
-				if field.Result.Effective != nil && field.Result.Effective.Origin.Layer == layer.key {
-					status = "Wins"
-				}
-			}
-			row := listRow(c, status == "Wins", func() {
-				ui.Text(c, layer.label).Width(128).Shrink(0).TextColor(tk.Muted)
-				ui.Text(c, value).Grow(1).MinWidth(0).Multiline(true)
-				if status != "" {
-					tag(c, status)
-				}
-			})
-			if status == "Wins" {
-				row.Label("Winning configuration layer")
-			}
+// setAt reports whether scope sets the key directly.
+func setAt(field app.EffectiveValue, scope string) bool {
+	if field.Origin.Scope == scope {
+		return true
+	}
+	for _, o := range field.Overridden {
+		if o.Scope == scope {
+			return true
 		}
+	}
+	return false
+}
+
+func (p *projectPage) scopeTable(c *ui.Context, field app.EffectiveValue) {
+	card(c).Padding(sp3, sp4).Children(func() {
+		cardHeader(c, icLayers, field.Key+" · scope contributions", "The last scope that sets a key supplies its value; local values on other devices are not visible here.", nil)
+		for _, origin := range field.Overridden {
+			listRow(c, false, func() {
+				ui.Text(c, configScopeLabel(origin.Scope)).Width(128).Shrink(0).TextColor(tk.Muted)
+				ui.Text(c, "Overridden").Grow(1).MinWidth(0)
+				tag(c, origin.Storage)
+			})
+		}
+		listRow(c, true, func() {
+			ui.Text(c, configScopeLabel(field.Origin.Scope)).Width(128).Shrink(0).TextColor(tk.Muted)
+			ui.Text(c, formatValue(field.Value)).Grow(1).MinWidth(0).Multiline(true)
+			tag(c, "Wins")
+		}).Label("Winning configuration scope")
 	})
 }
 
-func (p *projectPage) configurationInspector(c *ui.Context, field app.ProjectConfigurationField) {
+func (p *projectPage) configurationInspector(c *ui.Context, field app.EffectiveValue) {
 	card(c).Children(func() {
-		cardHeader(c, icSliders, field.Name, "Effective value and writable layer", nil)
-		if field.Result.Effective != nil {
-			origin := field.Result.Effective.Origin
-			strong(c, configurationValue(field.Result))
-			muted(c, "Origin · "+layerLabel(origin.Layer)+" · "+origin.Source)
-			if updated, err := time.Parse(time.RFC3339Nano, origin.UpdatedAt); err == nil {
-				muted(c, "Updated "+updated.Local().Format("2006-01-02 15:04"))
-			}
-		} else {
-			muted(c, "Not set")
-		}
-		if field.Result.Problem != "" {
-			banner(c, toneAttention, "Effective value problem", configurationProblem(field.Result.Problem), nil)
+		cardHeader(c, icSliders, field.Key, "Effective value and writable scope", nil)
+		strong(c, formatValue(field.Value))
+		muted(c, "Origin · "+configScopeLabel(field.Origin.Scope)+" · "+field.Origin.Storage)
+		if updated, err := time.Parse(time.RFC3339Nano, field.Origin.UpdatedAt); err == nil {
+			muted(c, "Updated "+updated.Local().Format("2006-01-02 15:04"))
 		}
 		ui.Divider(c)
-		ui.Text(c, "Editing layer").FontSize(fsMeta).TextColor(tk.Muted)
-		p.layerPicker(c)
-		muted(c, scopeText(p.layer))
-		if reason := p.layerUnavailable(p.layer); reason != "" {
+		ui.Text(c, "Writing scope").FontSize(fsMeta).TextColor(tk.Muted)
+		p.scopePicker(c)
+		_, scope := p.writeScope()
+		muted(c, scopeText(p.scope))
+		if reason := p.scopeUnavailable(p.scope); reason != "" {
 			muted(c, reason)
 			return
 		}
-		direct := storedAt(field, p.layer)
-		if direct == nil {
-			muted(c, "No direct value at this layer")
-		} else {
-			detail(c, "Set at this layer", formatField(field.Name, direct.Value))
-		}
-		ui.PrimaryButton(c, "Preview edit to "+layerLabel(p.layer)+"…").FillWidth().Disabled(p.busy).OnClick(func() {
-			p.editor = projectEditor{open: true}
-			if direct != nil {
-				p.editor.input = fmt.Sprint(direct.Value)
+		ui.PrimaryButton(c, "Edit at "+configScopeLabel(scope)+"…").FillWidth().Disabled(p.busy).OnClick(func() {
+			p.editor = projectEditor{open: true, key: field.Key}
+			if field.Origin.Scope == scope {
+				p.editor.input = editableValue(field.Value)
 			}
 		})
-		if direct != nil {
-			fallback := field.WithoutLayer[p.layer]
-			detail(c, "After removal", configurationValue(fallback))
-			ui.Button(c, "Preview removal from "+layerLabel(p.layer)+"…").FillWidth().Disabled(p.busy).OnClick(func() {
-				p.editor = projectEditor{open: true, reset: true}
-				p.previewChange(field.Name)
+		if setAt(field, scope) {
+			ui.Button(c, "Remove from "+configScopeLabel(scope)+"…").FillWidth().Disabled(p.busy).OnClick(func() {
+				p.editor = projectEditor{open: true, key: field.Key, reset: true, review: true}
 			})
 		}
 	})
 }
 
-func (p *projectPage) layerPicker(c *ui.Context) {
-	labels := make([]string, 0, len(projectLayers))
-	for _, layer := range projectLayers {
-		labels = append(labels, layer.label)
+func (p *projectPage) scopePicker(c *ui.Context) {
+	labels := make([]string, 0, len(writableScopes))
+	for _, scope := range writableScopes {
+		labels = append(labels, configScopeLabel(scope))
 	}
-	if p.layerChoice == "" {
-		p.layerChoice = layerLabel(p.layer)
+	if p.scopeChoice == "" {
+		p.scopeChoice = configScopeLabel(p.scope)
 	}
-	if ui.Select(c, &p.layerChoice, labels).MinWidth(0).FillWidth().Label("Select configuration write layer").Disabled(p.busy).Changed() {
-		for _, layer := range projectLayers {
-			if layer.label == p.layerChoice {
-				p.layer = layer.key
+	if ui.Select(c, &p.scopeChoice, labels).MinWidth(0).FillWidth().Label("Select configuration write scope").Disabled(p.busy).Changed() {
+		for _, scope := range writableScopes {
+			if configScopeLabel(scope) == p.scopeChoice {
+				p.scope = scope
 				break
 			}
 		}
 	}
 }
 
-func (p *projectPage) layerUnavailable(layer string) string {
-	if layer == "profile" && p.config.Profile == nil {
+func (p *projectPage) scopeUnavailable(scope string) string {
+	if scope == "profile" && p.profile() == nil {
 		if p.target.CheckoutID == "" {
 			return "Choose a local Checkout first"
 		}
-		return "This Checkout has no saved Profile"
-	}
-	if layer == "checkout" {
-		switch p.config.CheckoutProblem {
-		case "checkout-unavailable":
-			return "The bound directory is missing or now points elsewhere"
-		case "checkout-required":
-			return "Choose a local Checkout first"
-		}
+		return "This Checkout resolves no Profile"
 	}
 	return ""
 }
 
-func storedAt(field app.ProjectConfigurationField, layer string) *app.EffectiveValue {
-	i := slices.IndexFunc(field.Layers, func(v app.EffectiveValue) bool { return v.Origin.Layer == layer })
-	if i < 0 {
-		return nil
+func formatValue(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
 	}
-	return &field.Layers[i]
+	return string(raw)
 }
 
-func formatField(name string, value any) string {
-	if name == "timeoutSeconds" {
-		return fmt.Sprint(value) + " seconds"
-	}
-	return fmt.Sprint(value)
-}
+// editableValue shows a string without quotes and any other JSON as is.
+func editableValue(raw json.RawMessage) string { return formatValue(raw) }
 
-func configurationValue(v app.ProjectConfigurationValue) string {
-	if v.Problem != "" {
-		return "Not applicable"
+// inputValue mirrors ctxferry config set: valid JSON other than a bare word
+// is stored as JSON, anything else as a string.
+func inputValue(input string) json.RawMessage {
+	trimmed := strings.TrimSpace(input)
+	var v any
+	if json.Unmarshal([]byte(trimmed), &v) == nil {
+		return json.RawMessage(trimmed)
 	}
-	if v.Effective == nil {
-		return "Not set"
-	}
-	return formatField(v.Effective.Field, v.Effective.Value)
-}
-
-func configurationProblem(problem string) string {
-	switch problem {
-	case "the bound checkout directory is missing or now points to another directory":
-		return "The bound directory is missing or now points elsewhere."
-	case "run from a local checkout of this Project":
-		return "A relative working directory requires a selected local Checkout."
-	case "workingDirectory is not valid on this device":
-		return "The working-directory path is invalid on this device."
-	case "effective workingDirectory must exist and be a directory on this device":
-		return "The working directory does not exist or is not a directory on this device."
-	case "shared workingDirectory must resolve within the checkout":
-		return "The shared working directory must resolve inside the selected Checkout."
-	default:
-		return problem
-	}
-}
-
-func (p *projectPage) previewChange(field string) {
-	change := app.ConfigurationChange{Layer: p.layer, Field: field}
-	if p.layer == "profile" {
-		change.Profile = p.config.Profile.Name
-	}
-	if !p.editor.reset {
-		if field == "workingDirectory" {
-			change.Value, _ = json.Marshal(p.editor.input)
-		} else {
-			change.Value = json.RawMessage(p.editor.input)
-		}
-	}
-	target := p.target
-	p.editor.err = nil
-	p.work(func() func() {
-		preview, err := p.core.PreviewProjectConfiguration(p.ctx, target, change)
-		return func() {
-			p.editor.err = err
-			if err == nil {
-				p.editor.preview = &preview
-			}
-		}
-	})
+	raw, _ := json.Marshal(input)
+	return raw
 }
 
 func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
@@ -325,71 +280,70 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 		})
 		return
 	}
-	field := p.selectedField()
-	if field == nil {
-		return
-	}
-	if e.preview == nil {
-		title := "Edit Configuration"
-		if e.reset {
-			title = "Remove layer override"
+	scope, scopeName := p.writeScope()
+	if !e.review {
+		title := "Edit Configuration · " + e.key
+		if e.newKey {
+			title = "Add a Configuration key"
 		}
 		card(c).Children(func() {
-			cardHeader(c, icSliders, title+" · "+field.Name, scopeText(p.layer), nil)
-			muted(c, "Project "+project.Slug+" · editing layer "+layerLabel(p.layer))
-			if p.target.CheckoutID != "" {
-				muted(c, "Checkout "+p.checkoutChoice+" · "+p.target.CheckoutID)
-			}
-			if !e.reset {
-				ui.TextInput(c, &e.input).Label("New configuration value").FillWidth().Disabled(p.busy)
-				if field.Name == "workingDirectory" {
-					muted(c, "Use forward slashes for relative paths. Device and Checkout layers also accept local absolute paths.")
+			cardHeader(c, icSliders, title, scopeText(p.scope), nil)
+			muted(c, "Project "+project.Slug+" · writing scope "+configScopeLabel(scopeName))
+			if e.newKey {
+				ui.Text(c, "Key").FontSize(fsMeta).TextColor(tk.Muted)
+				ui.TextInput(c, &e.key).Label("Configuration key").Placeholder("workflow.test or env.LOG_LEVEL").FillWidth().Disabled(p.busy)
+				ui.Text(c, "Writing scope").FontSize(fsMeta).TextColor(tk.Muted)
+				p.scopePicker(c)
+				if reason := p.scopeUnavailable(p.scope); reason != "" {
+					muted(c, reason)
 				}
-				p.editorActions(c, "Preview change", e.input == "", func() { p.previewChange(field.Name) })
-			} else if e.err != nil {
-				projectError(c, e.err)
-				p.editorActions(c, "Retry preview", false, func() { p.previewChange(field.Name) })
-			} else {
-				muted(c, "Building the scope-aware preview…")
 			}
+			ui.TextInput(c, &e.input).Label("New configuration value").FillWidth().Disabled(p.busy)
+			muted(c, "Numbers, true/false, arrays and objects are stored as JSON; other text is stored as a string.")
+			blocked := e.key == "" || e.input == "" || p.scopeUnavailable(p.scope) != ""
+			p.editorActions(c, "Review change", blocked, func() { e.review, e.err = true, nil })
 		})
 		return
 	}
-	preview := e.preview
-	heading := "Preview edit to " + layerLabel(p.layer)
-	if e.reset {
-		heading = "Preview removal from " + layerLabel(p.layer)
+	before := "Not set"
+	field := p.findField(e.key)
+	if field != nil {
+		before = formatValue(field.Value) + " · " + configScopeLabel(field.Origin.Scope)
 	}
-	effects := []effect{{toneAccent, field.Name, configurationValue(preview.Before) + " → " + configurationValue(preview.After)}}
-	for _, item := range preview.Checkouts {
-		target := item.Checkout.Path
-		if preview.Change.Layer == "global" {
-			target = item.Project.Slug + " · " + target
+	after := "Removed from " + configScopeLabel(scopeName) + "; the effective value is unchanged"
+	if field != nil && field.Origin.Scope == scopeName {
+		after = "Not set"
+		if n := len(field.Overridden); n > 0 {
+			after = configScopeLabel(field.Overridden[n-1].Scope) + " supplies the value"
 		}
-		result := "Retains " + configurationValue(item.After)
-		t := toneNeutral
-		if item.Changed {
-			result = configurationValue(item.Before) + " → " + configurationValue(item.After)
-			t = toneAccent
-		}
-		if item.Unknown != "" {
-			result, t = "Currently unknown · "+item.Unknown, toneAttention
-		}
-		effects = append(effects, effect{t, target, result})
 	}
-	if preview.Change.Layer == "global" || preview.Change.Layer == "project" || preview.Change.Layer == "profile" {
-		effects = append(effects, effect{tonePending, "Other devices", "Inherit the shared value only after a confirmed commit, unless their own Device or Checkout layer overrides it. Those local layers are not visible here."})
-		effects = append(effects, effect{tonePending, "Publication", "Queues one shared record. Published only when a confirmed commit includes it."})
+	action := "Remove from " + configScopeLabel(scopeName)
+	if !e.reset {
+		after = formatValue(inputValue(e.input)) + " · " + configScopeLabel(scopeName)
+		action = "Save to " + configScopeLabel(scopeName)
 	}
-	previewPanel(c, heading, "Project "+project.Slug+" · "+scopeText(p.layer), effects, nil, func() {
-		if preview.After.Problem != "" {
-			banner(c, toneAttention, "Result needs attention", configurationProblem(preview.After.Problem), nil)
-		}
+	heading := "Review: " + strings.ToLower(action[:1]) + action[1:]
+	effects := []effect{{toneAccent, e.key, before + " → " + after}}
+	if scope.Kind == "local" {
+		effects = append(effects, effect{toneNeutral, "Local only", "Saved on this device and never published."})
+	} else {
+		effects = append(effects, effect{tonePending, "Other devices", "Receive the shared value after the next confirmed sync, unless their own local scope overrides it."})
+	}
+	previewPanel(c, heading, "Project "+project.Slug+" · "+scopeText(p.scope), effects, nil, func() {
+		// The compact layout puts these actions in its bottom bar.
 		if p.host == nil || !p.host.compact {
-			confirmToken(c, confirmSpec{tokenLabel: "preview token", token: preview.PreviewID})
-			p.editorActions(c, map[bool]string{true: "Remove from " + layerLabel(p.layer), false: "Save to " + layerLabel(p.layer)}[e.reset], false, p.applyChange)
+			p.editorActions(c, action, false, p.applyChange)
 		}
 	})
+}
+
+func (p *projectPage) findField(key string) *app.EffectiveValue {
+	for i, v := range p.config.Explanation.Values {
+		if v.Key == key {
+			return &p.config.Explanation.Values[i]
+		}
+	}
+	return nil
 }
 
 func (p *projectPage) editorActions(c *ui.Context, label string, disabled bool, action func()) {
@@ -406,17 +360,24 @@ func (p *projectPage) applyChange() {
 	if p.host != nil && p.host.err != nil {
 		return
 	}
-	preview := *p.editor.preview
+	scope, _ := p.writeScope()
+	change := app.ConfigurationChange{Scope: scope, Key: strings.TrimSpace(p.editor.key)}
+	if !p.editor.reset {
+		change.Value = inputValue(p.editor.input)
+	}
+	target, checkout, reset := p.target, p.checkoutPath(), p.editor.reset
+	if checkout == "" || p.config.CheckoutProblem != "" {
+		checkout = p.core.DataDir
+	}
 	p.work(func() func() {
-		receipt, err := p.core.ApplyProjectConfiguration(p.ctx, preview)
+		receipt, err := p.core.ChangeConfiguration(p.ctx, target.ProjectID, checkout, change)
 		return func() {
 			if err != nil {
-				p.editor.err = err
-				p.editor.preview = nil
+				p.editor.err, p.editor.review = err, false
 				return
 			}
-			p.notice = configurationReceipt(receipt, preview.Change.Value == nil)
-			p.receipt = &configurationReceiptState{receipt: receipt, target: preview.Target, reset: preview.Change.Value == nil, written: time.Now()}
+			p.notice = configurationReceipt(receipt, reset)
+			p.receipt = &configurationReceiptState{receipt: receipt, target: target, reset: reset, written: time.Now()}
 			p.readSelection()
 		}
 	})
@@ -426,15 +387,18 @@ func (p *projectPage) createProfile() {
 	if p.host != nil && p.host.err != nil {
 		return
 	}
-	target, name := p.target, p.editor.input
+	project, checkout, name := p.target.ProjectID, p.checkoutPath(), strings.TrimSpace(p.editor.input)
+	if checkout == "" || p.config.CheckoutProblem != "" {
+		checkout = p.core.DataDir
+	}
 	p.work(func() func() {
-		_, err := p.core.CreateProjectProfile(p.ctx, target.ProjectID, name)
+		_, err := p.core.ChangeProfile(p.ctx, project, checkout, name, app.ProfileChange{Create: true})
 		return func() {
 			if err != nil {
 				p.editor.err = err
 				return
 			}
-			p.notice = "Created shared Profile " + name + ". Select it explicitly for a Checkout."
+			p.notice = "Created shared Profile " + name + ". Select it for a Checkout, or give it branch patterns with ctxferry profile branch set."
 			p.readSelection()
 		}
 	})
@@ -443,13 +407,16 @@ func (p *projectPage) createProfile() {
 func configurationReceipt(receipt app.ConfigurationReceipt, reset bool) string {
 	action := "Saved"
 	if reset {
-		action = "Removed override"
+		action = "Removed"
+	}
+	if !receipt.Changed {
+		action = "Unchanged"
 	}
 	storage := "local only"
 	if receipt.Storage == "shared" {
 		storage = "saved locally and queued for publication"
 	}
-	return action + " · " + receipt.Field + " · " + layerLabel(receipt.Layer) + " layer · " + storage
+	return action + " · " + receipt.Key + " · " + configScopeLabel(receipt.Scope) + " scope · " + storage
 }
 
 func (p *projectPage) configurationReceiptView(c *ui.Context) {
@@ -459,7 +426,7 @@ func (p *projectPage) configurationReceiptView(c *ui.Context) {
 	}
 	published, publication, t := "Not applicable", "Local-only change; nothing is shared", toneNeutral
 	if r.receipt.Storage == "shared" {
-		published, publication, t = "Not yet", "Queued locally; only a confirmed commit publishes it", tonePending
+		published, publication, t = "Not yet", "Queued locally; only a confirmed sync publishes it", tonePending
 	}
 	read := "Reload pending"
 	if !r.read.IsZero() {
@@ -468,9 +435,9 @@ func (p *projectPage) configurationReceiptView(c *ui.Context) {
 	receiptPanel(c, receipt{
 		heading: configurationReceipt(r.receipt, r.reset),
 		rows: []kvRow{
-			{k: "Field", v: r.receipt.Field, mono: true},
-			{k: "Layer", v: layerLabel(r.receipt.Layer)},
-			{k: "Scope", v: scopeText(r.receipt.Layer)},
+			{k: "Key", v: r.receipt.Key, mono: true},
+			{k: "Scope", v: configScopeLabel(r.receipt.Scope)},
+			{k: "Applies to", v: scopeText(r.receipt.Scope)},
 			{k: "Record ID", v: valueOr(r.receipt.ID, "Local-only record"), mono: true},
 		},
 		ev: evidence{

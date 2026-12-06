@@ -24,8 +24,8 @@ license: MIT
 Import the directory and preview the Codex installation:
 
 ```sh
-ctxferry skill add --local ./skills/example --format json
-ctxferry skill plan example --target codex --format json
+ctxferry skill add --local ./skills/example --json
+ctxferry skill plan example --target codex --json
 ```
 
 The add result records the source, content digest, license, file manifest, and
@@ -42,7 +42,7 @@ recovery conflicts.
 Apply only a plan you have reviewed:
 
 ```sh
-ctxferry skill apply example --target codex --format json
+ctxferry skill apply example --target codex --json
 ```
 
 A successful result reports `status: "installed"`. Repeating apply is
@@ -67,9 +67,9 @@ branch is not accepted:
 
 ```sh
 ctxferry skill add --git https://github.com/example/skills.git \
-  --ref refs/tags/v1.2.0 --subdir skills/another-example --format json
-ctxferry skill plan another-example --target claude-code --symlink --format json
-ctxferry skill apply another-example --target claude-code --symlink --format json
+  --ref refs/tags/v1.2.0 --subdir skills/another-example --json
+ctxferry skill plan another-example --target claude-code --symlink --json
+ctxferry skill apply another-example --target claude-code --symlink --json
 ```
 
 A tag records both its name and resolved commit. Use `--license` to override
@@ -80,10 +80,10 @@ Preview an update or rollback before writing. Repeat the same target, mode, and
 Git ref with the returned confirmation token:
 
 ```sh
-ctxferry skill update example --target codex --format json
-ctxferry skill update example --target codex --confirm <confirmation> --format json
-ctxferry skill rollback example --target codex --format json
-ctxferry skill rollback example --target codex --confirm <confirmation> --format json
+ctxferry skill update example --target codex --json
+ctxferry skill update example --target codex --confirm <confirmation> --json
+ctxferry skill rollback example --target codex --json
+ctxferry skill rollback example --target codex --confirm <confirmation> --json
 ```
 
 The confirmation covers the exact pins and file additions, removals, digests,
@@ -111,7 +111,7 @@ Groups can contain only shared pins. Publish or retrieve them through
 [Private sync](sync.md), then preview a group on the receiving device:
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --format json
+ctxferry skill plan --group capability:review --target codex --json
 ```
 
 Review and apply each desired Skill separately. Installation directories,
@@ -126,8 +126,8 @@ The built-in bootstrap installs the `ctxferry` Skill at user level with the
 layout `npx skills add -g` uses:
 
 ```sh
-ctxferry skill bootstrap install --dry-run --format json
-ctxferry skill bootstrap install --format json
+ctxferry skill bootstrap install --dry-run --json
+ctxferry skill bootstrap install --json
 ```
 
 | Path | Read by |
@@ -143,7 +143,7 @@ it with `skill-name-collision` unless you pass `--force`. `npx skills list -g`
 lists the installed Skill.
 
 For another agent with shell access that reads repository instructions, add a
-project `AGENTS.md` line telling it to run `ctxferry context show --format json`
+project `AGENTS.md` line telling it to run `ctxferry context show --json`
 from the current checkout when it needs project context. The CLI workflow needs
 no MCP configuration.
 
@@ -159,7 +159,7 @@ ctxferry artifact add report.json --project my-project \
   --type application/json --sensitivity internal \
   --source-revision <source-revision> --dirty=false --profile development \
   --tool go@1.27.4 --command go --command test --command=./... \
-  --exit-code 0 --summary 'Unit tests passed' --completed unit --format json
+  --exit-code 0 --summary 'Unit tests passed' --completed unit --json
 ```
 
 A new run requires explicit `--dirty` and `--exit-code` values, plus a source
@@ -172,10 +172,10 @@ The manifest under `data` contains the new artifact `id`, immutable `run.id`,
 payload size and SHA-256, source environment, and provenance. Save both IDs:
 
 ```sh
-ctxferry artifact list --project my-project --run <run-uuid> --format json
-ctxferry artifact inspect <artifact-uuid> --project my-project --format json
+ctxferry artifact list --project my-project --run <run-uuid> --json
+ctxferry artifact inspect <artifact-uuid> --project my-project --json
 ctxferry artifact fetch <artifact-uuid> --project my-project \
-  --output retrieved.json --format json
+  --output retrieved.json --json
 ```
 
 `list` filters by Project and optionally run. `fetch` verifies the cached bytes
@@ -187,7 +187,7 @@ again:
 
 ```sh
 ctxferry artifact add summary.txt --project my-project --run <run-uuid> \
-  --type text/plain --sensitivity internal --format json
+  --type text/plain --sensitivity internal --json
 ```
 
 Payloads are stored once per SHA-256 in the local artifact cache. Registration
@@ -203,10 +203,10 @@ inspect the actual file for private paths or pasted secrets, and approve the
 exact preview ID:
 
 ```sh
-ctxferry artifact share <artifact-uuid> --mode automatic --format json
+ctxferry artifact share <artifact-uuid> --mode automatic --json
 ctxferry artifact share <artifact-uuid> --mode automatic \
-  --preview <preview-id> --format json
-ctxferry sync --format json
+  --preview <preview-id> --json
+ctxferry sync --json
 ```
 
 The second command queues the reviewed publication; the third publishes it.

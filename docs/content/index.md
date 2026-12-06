@@ -4,8 +4,8 @@ title: CtxFerry user guide
 
 English · [简体中文](zh-CN/index.md)
 
-CtxFerry gives coding agents on each machine approved project context and
-registered Tasks for credentialed commands, without putting private notes or
+CtxFerry gives coding agents on each machine project context and a Profile
+environment for every command they run, without putting private notes or
 secret values in source Git or agent command lines. A private Git repository
 synchronizes shared context and credential references between machines; each
 device keeps its own provider login and execution-trust decisions.
@@ -17,18 +17,18 @@ device keeps its own provider login and execution-trust decisions.
 - [Install and bind a checkout](getting-started.md): build the CLI from source,
   initialize a local workspace, and inspect a Project without network access.
 - [Follow the coding-agent tutorial](tutorial.md): connect an agent on two
-  machines, discover private Context and run a credentialed Task in five steps.
+  machines, discover private Context and run a command with a vault secret.
 - [Open the native desktop](desktop.md) to follow a conflict from Home to the
   queue, inspect a Checkout’s effective configuration or find tools in Catalog.
 
 ### Work in a project
 
-- [Write and retrieve Context](context.md): choose storage and agent disclosure,
-  search local context, and explain Profile and device overrides.
-- [Describe Resources and run Tasks](tasks-and-resources.md): register a service,
-  check its TCP reachability, and run a pinned command from its checkout.
-- [Use credential references](credentials.md): map a Task requirement, inspect
-  provider state, and approve the exact execution definition on this device.
+- [Write and retrieve Context](context.md): write named documents and
+  configuration at a scope, search them, and explain overrides.
+- [Run commands with Profiles and Resources](profiles-and-resources.md): register
+  services and routes, define Profile environments, and run commands with `exec`.
+- [Use credential references](credentials.md): add providers, bind vault
+  entries, inspect provider state, and approve execution on this device.
 - [Install Skills and file Artifacts](skills-and-artifacts.md): preview a Skill
   projection, and register, retrieve, or explicitly share a run result.
 
@@ -64,7 +64,7 @@ CtxFerry has three separate sources of truth:
 - The **external credential provider** remains the source of credential values.
   CtxFerry synchronizes references, not provider sessions or secret values.
 
-Agent disclosure is independent of sync storage. A shared document can publish
-its full body even when `context get` returns only its summary or reference.
-Review shared source material before publication, and keep anything that must
-not enter private Git history local-only.
+Everything in a shared document, Resource or configuration value is published
+in full. Review shared source material before publication, and keep anything
+that must not enter private Git history local with `--local` or the `local`
+configuration scope.

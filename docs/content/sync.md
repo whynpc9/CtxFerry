@@ -15,18 +15,19 @@ any device that can read the sync repository can read the whole published
 workspace, regardless of Project subscriptions. Private repository access is
 not end-to-end content encryption.
 
-The typed export includes shared Projects, Repository metadata and memberships,
-ordinary shared configuration, Context documents, Resources, Tasks, credential
-references, shared Skill pins and groups, and explicitly approved artifact
-records and objects. In particular:
+The typed export includes Projects with their remotes, tags and links, device
+summaries (name, OS, architecture and tags), shared configuration and Profiles,
+Context documents, Resources, credential references, shared Skill pins and
+groups, and explicitly approved artifact records and objects. In particular:
 
-- A shared Context document publishes its **complete body**, even when its agent
-  disclosure is summary, reference, or local-tool.
+- A Context document publishes its **complete body** unless it was written
+  with `--local`.
 - SecretBindings contain provider and locator metadata, never the credential
   value or provider session.
-- Local-only records, checkout paths and bindings, device routes, TCP
-  Observations, Profile selections, execution trust, SQLite files, indexes,
-  credential stores, and authentication material are excluded.
+- Local documents and Resources, the `local` configuration scope, checkout
+  paths and bindings, device routes, TCP Observations, Profile selections,
+  execution trust and grants, SQLite files, indexes, credential stores, and
+  authentication material are excluded.
 - Git history retains published plaintext, including content later deleted from
   the current snapshot.
 
@@ -47,7 +48,7 @@ Run:
 
 ```sh
 ctxferry sync enable \
-  --remote git@github.com:owner/private-context.git --format json
+  --remote git@github.com:owner/private-context.git --json
 ```
 
 The default sync branch is `ctxferry-v1`; choose another unused branch with
@@ -63,7 +64,7 @@ unauthenticated metadata never authorizes the first publication.
 Repeat the independent checks later with:
 
 ```sh
-ctxferry sync check --format json
+ctxferry sync check --json
 ```
 
 This is a network operation, not a publication. Verification cannot prevent a
@@ -77,7 +78,7 @@ the verified identity from the actual destination.
 After `enable` succeeds, run:
 
 ```sh
-ctxferry sync preview --format json
+ctxferry sync preview --json
 ```
 
 The response lists every destination path, byte size, and SHA-256 under
@@ -91,8 +92,8 @@ policies, dependencies, or objects require a fresh preview. When the list and
 source material are approved, initialize the branch explicitly:
 
 ```sh
-ctxferry sync init --preview <previewId> --format json
-ctxferry sync status --format json
+ctxferry sync init --preview <previewId> --json
+ctxferry sync status --json
 ```
 
 `sync init` repeats Git and privacy verification, builds a root commit from the
@@ -114,13 +115,13 @@ device's SQLite catalog, WAL, locks, or managed Git directory.
 
 ```sh
 ctxferry join git@github.com:owner/private-context.git \
-  --subscribe my-project --format json
-ctxferry project list --all --format json
+  --subscribe my-project --json
+ctxferry project list --all --json
 ```
 
 Use a credential-free HTTPS GitHub URL instead if that is how this device
 authenticates. The branch defaults to `ctxferry-v1`; use the same custom branch
-with `--branch` when necessary. Repeat `--subscribe <uuid-or-slug>` for several
+with `--branch` when necessary. Repeat `--subscribe <slug-or-uuid>` for several
 Projects, or use `--all-projects`. The default subscribes to none.
 
 `join` verifies repository identity and privacy, requires the existing sync
@@ -143,12 +144,12 @@ Bind this device's actual checkout only after joining:
 
 ```sh
 cd /path/to/second-device/checkout
-ctxferry project bind . --project my-project --format json
-ctxferry context show --format json
+ctxferry project bind --project my-project --json
+ctxferry context show --json
 ```
 
 Checkout paths and subscriptions stay local. Provider authentication is a
-separate, optional step needed only when a Task must resolve a business
+separate, optional step needed only when `exec` must deliver a business
 credential; see [Credentials](credentials.md).
 
 ## Run routine two-way sync
@@ -157,8 +158,8 @@ Shared edits are visible in the local working view immediately and queued for
 publication. Run one sync cycle explicitly:
 
 ```sh
-ctxferry sync --format json
-ctxferry sync status --format json
+ctxferry sync --json
+ctxferry sync status --json
 ```
 
 A round fetches and validates the remote snapshot, compares record baselines,
@@ -176,7 +177,7 @@ Context reads remain immediate by default. To wait for a successful round first,
 use:
 
 ```sh
-ctxferry context show --sync --format json
+ctxferry context show --sync --json
 ```
 
 For artifact publication, use the preview-and-approve procedure in
@@ -197,8 +198,8 @@ To install sync for the current user session, first install the CLI at a stable
 executable path, then run:
 
 ```sh
-ctxferry sync install-service --format json
-ctxferry doctor --format json
+ctxferry sync install-service --json
+ctxferry doctor --json
 ```
 
 The installer uses a systemd user unit on Linux, including WSL when its user
@@ -221,5 +222,5 @@ uses the session's noninteractive Git and GitHub authentication, and does not
 copy authentication environment variables into its service definition.
 
 Closing the desktop window does not stop an independently installed service.
-The service accepts no remote commands and executes no Tasks. First publication
+The service accepts no remote commands and executes nothing. First publication
 still requires the explicit `sync init --preview` approval above.

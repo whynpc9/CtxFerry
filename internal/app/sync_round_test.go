@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"maps"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 
@@ -165,21 +164,16 @@ func joinWorkspace(t *testing.T, remote *memoryRemote) App {
 	return b
 }
 
-func putShared(t *testing.T, a App, id, revision, body string) ContextDoc {
+func putShared(t *testing.T, a App, name, revision, body string) ContextDoc {
 	t.Helper()
-	return putSharedAs(t, a, id, revision, body, "full")
-}
-
-func putSharedAs(t *testing.T, a App, id, revision, body, disclosure string) ContextDoc {
-	t.Helper()
-	r, err := a.PutContext(t.Context(), "shared", "", PutContext{
-		ID: id, IfRevision: revision, Title: "Runbook", Purpose: "note", Source: "test",
-		Summary: "summary", Body: body, Storage: "shared", Disclosure: disclosure,
+	title, summary := "Runbook", "summary"
+	r, err := a.PutContext(t.Context(), "shared", "", ContextInput{
+		Name: name, Scope: ConfigScope{Kind: scopeProject}, IfRevision: revision, Title: &title, Summary: &summary, Body: body,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return *r.Document
+	return r.Document
 }
 
 func contextBody(t *testing.T, a App, id string) string {
@@ -201,7 +195,7 @@ func TestSyncRoundCarriesSharedContextBetweenDevices(t *testing.T) {
 	first := publishWorkspace(t, remote)
 	second := joinWorkspace(t, remote)
 
-	doc := putShared(t, first, "", "", "v1")
+	doc := putShared(t, first, "runbook", "", "v1")
 	r, err := first.Sync(t.Context())
 	if err != nil || r.State != "synced" || r.Head != remote.heads["main"] {
 		t.Fatalf("publishing round: %+v, %v", r, err)
@@ -217,14 +211,19 @@ func TestSyncRoundCarriesSharedContextBetweenDevices(t *testing.T) {
 func TestSyncRoundRecordsConcurrentEditsAsConflict(t *testing.T) {
 	remote := newMemoryRemote()
 	first := publishWorkspace(t, remote)
-	doc := putShared(t, first, "", "", "base")
+	doc := putShared(t, first, "runbook", "", "base")
 	if _, err := first.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	second := joinWorkspace(t, remote)
+	// Publish the joined device's own record first, so the conflict round has
+	// nothing else to publish.
+	if _, err := second.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
-	putShared(t, first, doc.ID, doc.Revision, "first edit")
-	putSharedAs(t, second, doc.ID, doc.Revision, "second edit", "reference")
+	putShared(t, first, "runbook", doc.Revision, "first edit")
+	putShared(t, second, "runbook", doc.Revision, "second edit")
 	if _, err := first.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -239,13 +238,9 @@ func TestSyncRoundRecordsConcurrentEditsAsConflict(t *testing.T) {
 	if got := contextBody(t, second, doc.ID); got != "second edit" {
 		t.Fatalf("conflict replaced the local working version with %q", got)
 	}
-	// The disclosure policy travels with each version as the fields it withheld.
 	local, remoteVersion := conflict.Local.Payload.(map[string]any), conflict.Remote.Payload.(map[string]any)
-	if !slices.Equal(conflict.Local.Hidden, []string{"body", "summary"}) || local["body"] != nil || local["summary"] != nil {
-		t.Fatalf("reference version disclosed %+v (hidden %v)", local, conflict.Local.Hidden)
-	}
-	if len(conflict.Remote.Hidden) != 0 || remoteVersion["body"] != "first edit" {
-		t.Fatalf("full version withheld %v: %+v", conflict.Remote.Hidden, remoteVersion)
+	if local["body"] != "second edit" || remoteVersion["body"] != "first edit" {
+		t.Fatalf("conflict versions: local %+v, remote %+v", local, remoteVersion)
 	}
 }
 
@@ -256,8 +251,8 @@ func TestSyncRoundRetriesAfterLostLease(t *testing.T) {
 	first := publishWorkspace(t, remote)
 	second := joinWorkspace(t, remote)
 
-	other := putShared(t, second, "", "", "from second")
-	mine := putShared(t, first, "", "", "from first")
+	other := putShared(t, second, "second-notes", "", "from second")
+	mine := putShared(t, first, "first-notes", "", "from first")
 	remote.beforePublish = func() {
 		if _, err := second.Sync(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("competing round: %v", err)

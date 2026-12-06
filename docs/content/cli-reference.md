@@ -21,163 +21,127 @@ values by repeating the flag. Every command also accepts these global flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--data-dir <path>` | Use this application data root instead of the platform default or `CTXFERRY_DATA_DIR`. An explicit flag takes precedence over the environment variable. |
-| `--format <text\|json\|jsonl>` | Select the output format. The default is `text`; `jsonl` is valid only for `run` and `exec`. |
-| `--project <uuid-or-slug>` | Explicitly select a Project. This does not bind the current directory to that Project. |
+| `--json` | Machine-readable output: one JSON envelope, or a JSONL event stream for `exec`. |
+| `--project <slug-or-uuid>` | Explicitly select a Project. This does not bind the current directory to that Project. |
 | `-h`, `--help` | Print help for the selected command. |
 
-Most query and management commands accept `--format json`. Standard output then
-contains exactly one envelope, including for help and failures:
+Set `CTXFERRY_DATA_DIR` to use an application data root other than the
+platform default. With `--json`, standard output contains exactly one envelope,
+including for help and failures:
 
 ```json
 {"schemaVersion":1,"ok":true,"data":{},"error":null}
 ```
 
 A failure has `ok: false`, `data: null`, and an `error` containing a stable
-`code`, a human-readable `message`, and optional structured `details`.
-Diagnostics go to standard error. `run` and `exec` accept only `text` or
-`jsonl`; requesting `json` is a usage error. Their JSONL streams contain
-execution events rather than this envelope.
+`code`, a human-readable `message`, and optional structured `details`; the
+message also goes to standard error. `exec --json` writes execution events
+instead of this envelope.
 
 The general exit codes are 0 for success, 1 for an application, storage, or
-execution control-plane error, and 2 for a usage error. After a Task or custom
-command starts successfully, `run` or `exec` returns the child process's exit
-code.
+execution control-plane error, and 2 for a usage error. After the program
+starts, `exec` returns the child process's exit code.
+
+Commands that act on a Project resolve it from the working directory: a bound
+checkout, or any worktree of a bound Git clone. With `--project`, a Project
+that has one checkout on this device uses it.
 
 ## Workspace and Projects
-
-### Initialize a Workspace
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry init` | — | Create or reuse the local Workspace and Device identity without logging in. |
-
-See [Install and bind your first checkout](getting-started.md) for data-directory
-and binding examples.
-
-### `project`
-
-| Command | Command-specific flags | Purpose |
-| --- | --- | --- |
-| `ctxferry project bind <path>` | `--slug <slug>`, `--repository <uuid>`, `--remote <url>` (repeatable) | Bind a directory to a new or explicitly selected Project; optionally select a Repository or accept its remote aliases. |
+| `ctxferry project bind [path]` | `--slug <slug>`, `--summary <text>` | Bind a directory (default: the current one) to a new Project, or to the one `--project` selects. Records the checkout's Git remotes. |
 | `ctxferry project list` | `--all` | List subscribed local Projects; `--all` also includes unsubscribed Projects. |
-| `ctxferry project inspect [uuid-or-slug]` | — | Inspect the selected Project, or resolve the Project from the current directory when no selector is given. |
-| `ctxferry project remote add <repository-uuid> <url>` | — | Explicitly accept a remote URL as an alias of an existing Repository. |
+| `ctxferry project inspect [slug-or-uuid]` | — | Inspect a Project, its checkouts on this device, and its links. |
+| `ctxferry project summary <text>` | — | Replace the Project summary. |
+| `ctxferry project remote add <url>` | — | Add a credential-free Git remote. |
+| `ctxferry project tag add\|remove <tag...>` | — | Add or remove Project tags, which select `tag:<name>` scopes. |
+| `ctxferry project link add <project>` | `--purpose <text>` | Link a related Project. |
+| `ctxferry project link remove <project>` | — | Remove a link. |
 | `ctxferry project subscribe <project>` | — | Subscribe this Device to a Project. |
 | `ctxferry project unsubscribe <project>` | — | Remove this Device's Project subscription without deleting the shared Project. |
-
-### `onboard`
-
-The onboarding commands preserve progress in the selected application data
-root. Start with `onboard start`, inspect `onboard status`, and confirm the exact
-preview with `onboard bind`.
-
-| Command | Command-specific flags | Purpose |
-| --- | --- | --- |
-| `ctxferry onboard start <directory>` | `--repository <uuid>` | Save a directory and preview its Project resolution. |
-| `ctxferry onboard status` | `--repository <uuid>` | Resume saved progress and review the current Project preview. |
-| `ctxferry onboard bind` | `--preview <id>`, `--repository <uuid>` | Confirm the preview and bind the saved directory. |
-| `ctxferry onboard scan <note>` | — | Report credential-like findings in one selected note. |
-| `ctxferry onboard import <note>` | `--title <title>`, `--summary <text>`, `--storage <local-only\|shared>`, `--disclosure <full\|summary\|reference\|local-tool>` | Import one explicitly classified note. Title, storage, and disclosure are required. |
-| `ctxferry onboard scan-env <file>` | — | List env field names and matching Task credential requirements without importing values. |
-| `ctxferry onboard import-env <file>` | `--field <name>` (repeatable), `--task <name-or-uuid>`, `--requirement <name>`, `--profile <name>`, `--resource <uuid>`, `--like <alias-or-uuid>`, `--alias <alias>`, `--provider <name>`, `--provider-profile <name>`, `--method <method>`, `--backend-project <id>`, `--environment <name>`, `--path <path>`, `--key <key>`, `--recover[=<field>]` (repeatable), `--confirm <preview-id>` | Preview the provider import and Profile mapping of one or more env fields; use the returned preview ID with `--confirm` to apply the whole batch. Several fields map to the requirements with the same delivery variable; `--requirement`, `--alias` and `--key` apply to a single field. `--resource` is needed only for a slot the Profile does not map yet. Defaults and `--like` follow `secret bind`. `--recover` verifies existing backend entries against the source first: all fields, or the named ones. |
-| `ctxferry onboard finish` | — | Run `doctor` and complete the saved onboarding flow. |
+| `ctxferry device list` | — | List the Workspace's devices with their OS, architecture and tags. |
+| `ctxferry device tag add\|remove <tag...>` | — | Add or remove this device's capability tags. OS and architecture tags are implicit. |
 
 ## Context and configuration
 
 ### `context`
 
-Shared Context publishes the complete document body even when agent disclosure
-is restricted. Review [Write and retrieve Context](context.md) before choosing
-`--storage shared`.
-
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry context put [document-uuid]` | `--body <markdown>`, `--body-file <path\|->`, `--title <title>`, `--purpose <purpose>`, `--source <description>`, `--summary <text>`, `--summary-file <path>`, `--storage <local-only\|shared>`, `--disclosure <full\|summary\|reference\|local-tool>`, `--valid-until <rfc3339>`, `--if-revision <revision>` | Create a document, or replace the identified document at its current revision. Use exactly one of `--body` or `--body-file`; `-` reads the body from standard input. New documents default to `note`, `ctxferry CLI`, `local-only` and `full`; replacement requires the complete document. Use `--purpose project-summary` for the Project summary. |
-| `ctxferry context show` | `--cursor <uuid>`, `--sync` | Read the Project summary, execution environment, and a bounded document, Resource, and Task index. Use the returned cursor for another page; `--sync` waits for a successful sync first. |
-| `ctxferry context get <document-uuid-or-title>` | `--sync` | Retrieve a document through its agent-disclosure policy, optionally after a successful sync. An ambiguous title is an error. |
-| `ctxferry context search <keywords>` | `--cursor <uuid>`, `--sync` | Search agent-visible content with literal keywords, returning at most 100 results per page. Use the returned cursor for another page. |
-| `ctxferry context delete <document-uuid>` | `--if-revision <revision>` | Delete a document at the required current revision. |
-| `ctxferry context restore <document-uuid>` | `--from-commit <sha>`, `--if-revision <revision>` | Restore a document from the required ancestor commit at its current revision. |
-| `ctxferry context explain` | `--profile <name>` | Show effective ordinary configuration and the origin of each field. |
-
-`--summary` and `--summary-file` are mutually exclusive. The title, purpose, and
-source of a document are agent-visible metadata.
+| `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global>`, `--local`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title and summary unless passed again. `--local` keeps it on this device. |
+| `ctxferry context show` | `--profile <name>`, `--cursor <cursor>`, `--explain`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, preferences, Profiles, and Resource and document indexes. |
+| `ctxferry context get <name>` | `--scope <scope>`, `--sync` | Read a document: project scope, then the Project's tags, then global. |
+| `ctxferry context search <keywords>` | `--cursor <cursor>`, `--sync` | Search documents with literal keywords, at most 100 results per page. |
+| `ctxferry context delete <name>` | `--scope <scope>`, `--if-revision <revision>` | Delete a document. |
+| `ctxferry context restore <document-uuid>` | `--from-commit <sha>`, `--if-revision <revision>` | Restore a synchronized deletion from the required ancestor commit. |
+| `ctxferry context import <file>` | `--scan`, `--name <name>`, `--title <title>`, `--scope <scope>`, `--local`, `--accept-field <field>` (repeatable) | Import a Markdown note after a credential scan. `--scan` only reports findings. |
 
 ### `config`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry config set <field> <json-value>` | `--layer <global\|project\|profile\|device\|checkout>`, `--profile <name>` | Set one ordinary field to a JSON value at exactly one layer. |
-| `ctxferry config unset <field>` | `--layer <global\|project\|profile\|device\|checkout>`, `--profile <name>` | Remove one field from exactly one layer. |
-
-For the `profile` layer, supply its Profile name with `--profile`.
+| `ctxferry config set <key> <value>` | `--scope <global\|tag:<name>\|project\|profile:<name>\|local>` | Set `workflow.*`, `agent.*` or `env.<NAME>` at one scope (default `project`). With the global `--json`, a valid JSON value is stored as JSON. |
+| `ctxferry config unset <key>` | `--scope <scope>` | Remove one key from one scope. |
+| `ctxferry config show` | `--profile <name>`, `--explain` | Show effective values and their scopes; `--explain` adds the scopes each overrides. |
 
 ### `profile`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry profile create <name>` | — | Create a Project Profile. |
+| `ctxferry profile list` | — | List Profiles and the active one. |
 | `ctxferry profile select <name>` | — | Select a Profile for the current checkout. |
 | `ctxferry profile clear` | — | Clear the current checkout's Profile selection. |
-| `ctxferry profile map-resource <profile> <task> <slot> <resource-uuid>` | — | Set an explicit Resource mapping for a Task slot in a Profile. |
+| `ctxferry profile env set <NAME> <template>` | `--profile <name>` | Set one env template. Without `--profile`, edits the active Profile, creating `default` when the Project has none. |
+| `ctxferry profile env unset <NAME...>` | `--profile <name>` | Remove env entries. |
+| `ctxferry profile branch set [pattern...]` | `--profile <name>` | Replace the branch patterns; none clears them. |
 
-## Resources, Tasks, and credentials
+See [Profiles, Resources and exec](profiles-and-resources.md) for placeholders
+and Profile resolution.
+
+## Resources, credentials and execution
 
 ### `resource`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry resource add` | `--identity <identity>`, `--kind <kind>`, `--purpose <purpose>`, `--stage <stage>`, `--storage <local-only\|shared>`, `--network <label>`, `--endpoint <host:port>` (repeatable), `--platform <os[/arch]>` (repeatable) | Register a service and its non-secret configuration. Storage is required; supply a network label when applicable. `resource register` is an alias. |
-| `ctxferry resource list` | — | List configured Resources for the Project. |
-| `ctxferry resource inspect <resource-uuid>` | — | Read service configuration, this Device's resolved route, and prior probe history without connecting. |
-| `ctxferry resource route <resource-uuid>` | `--endpoint <host:port>`, `--network <label>`, `--proxy <host:port>` | Replace or clear this Device's route facts. |
-| `ctxferry resource check <resource-uuid>` | — | Open one TCP connection to the resolved endpoint and record an Observation. |
+| `ctxferry resource add <name>` | `--endpoint <uri>` (repeatable), `--parent <name>`, `--purpose <text>`, `--tag <tag>` (repeatable), `--requires-tag <tag>` (repeatable), `--attr <key=value>` (repeatable), `--local` | Create or update a Resource. |
+| `ctxferry resource list` | `--tag <tag>` | List the Project's Resources. |
+| `ctxferry resource inspect <name>` | — | Show the Resource, its parent, merged attributes, this device's route and probe history, without connecting. |
+| `ctxferry resource route <name> [endpoint]` | `--proxy <host:port>`, `--clear` | Set or clear this device's endpoint and proxy. |
+| `ctxferry resource check <name>` | — | Open one TCP connection to the resolved endpoint and record an Observation. |
 
-### `task`
-
-| Command | Command-specific flags | Purpose |
-| --- | --- | --- |
-| `ctxferry task add <name>` | `--purpose <purpose>`, `--input <description>` (repeatable), `--slot <name:kind:stage>` (repeatable), `--credential <name:slot:purpose:type:ENV>` (repeatable), `--resource-slot <json>` (repeatable), `--credential-requirement <json>` (repeatable), `--membership <uuid>`, `--working-directory <path>`, `--program <executable>`, `--arg <argument>` (repeatable), `--platform <os[/arch]>` (repeatable), `--storage <local-only\|shared>`, `--allow-custom-command` | Register a Task and its execution definition. The working directory defaults to `.`; storage is required. Use `--arg=VALUE` for an argument beginning with a dash. Leave a credential's slot empty (`name::purpose:type:ENV`) for a standalone credential. A Task with `--allow-custom-command` may omit its command; `run` then refuses it and only `exec` uses it. |
-| `ctxferry task list` | — | List Tasks and their requirements. |
-| `ctxferry task inspect <name-or-uuid>` | — | Inspect one Task and its requirements. |
-| `ctxferry task update <name-or-uuid>` | `--if-revision <revision>`, `--purpose <purpose>`, `--input <description>` (repeatable), `--resource-slot <json>` (repeatable), `--credential-requirement <json>` (repeatable), `--membership <uuid>`, `--working-directory <path>`, `--program <executable>`, `--arg <argument>` (repeatable), `--no-args`, `--platform <os[/arch]>` (repeatable), `--allow-custom-command[=<true\|false>]` | Replace only the supplied fields at the required current revision. Repeated list flags replace the whole list; `--no-args` clears arguments and cannot be combined with `--arg`. |
-| `ctxferry task trust preview <task>` | `--checkout <path>`, `--profile <name>` | Show the execution definition and changes since it was enabled on this Device. |
-| `ctxferry task trust enable <task>` | `--checkout <path>`, `--profile <name>`, `--preview <token>` | Enable the exact previewed execution definition on this Device. |
-
-Resource-slot JSON contains `name`, `kind`, and `stage`. Credential-requirement
-JSON contains `name`, `resourceSlot`, `purpose`, `type`, and `env`. Execution
-changes require a new trust preview and enablement before credentialed execution;
-trust records remain local and are not synchronized.
-
-### `run` and `exec`
+### `provider` and `secret`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry run <task>` | `--checkout <path>`, `--profile <name>` | Run the registered Task from its Repository membership in a local checkout. |
-| `ctxferry exec --task <task> -- <program> [args...]` | `--task <name-or-uuid>`, `--checkout <path>`, `--profile <name>` | Run a caller-chosen program with a Task's working directory and credentials when that Task allows custom commands. Arguments after `--` are passed as an array, never through a shell. |
+| `ctxferry provider add <name>` | `--provider <infisical\|bitwarden>`, `--method <method>`, `--backend-project <id>`, `--environment <name>` | Add or update a named provider (shared, non-secret settings). |
+| `ctxferry provider list` | — | List named providers. |
+| `ctxferry provider login <name>` | — | Authenticate a named provider on this Device. |
+| `ctxferry secret bind <alias>` | `--from <reference>`, `--resource <name>`, `--purpose <text>`, `--confirm-each-run` | Bind an alias to an exact provider entry, standalone or on a Resource. |
+| `ctxferry secret list` | — | List SecretBindings without contacting a provider. |
+| `ctxferry secret status [alias]` | `--profile <name>` | Check the active Profile's secrets, or one alias (`<alias>` or `<resource>:<alias>`), on this Device without returning values. |
+| `ctxferry secret import-env <file>` | `--from <reference-without-key>`, `--field <name>` (repeatable), `--resource <name>`, `--set-env`, `--confirm-each-run`, `--recover <field>` (repeatable), `--scan-only` | Create provider entries from env file fields and bind them. |
 
-Both commands accept `--format text` or `--format jsonl`. Text streams child
-output; JSONL emits `start`, `stdout`, `stderr`, and a final `result` event.
-Delivered credential values are replaced with `[REDACTED]` in forwarded output,
-but the target program can still read, print, encode, or exfiltrate them. A Task
-is not operating-system isolation. See
-[Resources and Tasks](tasks-and-resources.md#run-a-local-task) and
-[Credentials](credentials.md) before enabling credentialed execution.
+References are `infisical://<provider>[/<project>/<env>][/<path>]#<key>` and
+`bitwarden://<provider>/<item-uuid>`. Secret values and provider sessions are
+not synchronized.
 
-### `secret` and `provider`
+### `exec` and `trust`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry secret bind <task> <requirement>` | `--binding <uuid>`, `--like <alias-or-uuid>`, `--alias <alias>`, `--profile <name>`, `--provider <name>`, `--provider-profile <name>`, `--method <method>`, `--entry-id <id>`, `--backend-project <id>`, `--environment <name>`, `--path <path>`, `--key <key>` | Create and map a SecretBinding, or reuse an existing shared binding by UUID. A new binding's alias defaults to the requirement name, its path to `/` and its key to the delivery variable; `--like` copies the provider and backend namespace from another binding. The Profile defaults to the checkout's selection, then the Project's `default` Profile, which bind creates when the Project has no Profiles. |
-| `ctxferry secret list` | — | List SecretBinding metadata without contacting a provider. |
-| `ctxferry secret status <task> <requirement>` | `--profile <name>` | Check one explicitly mapped credential on this Device without returning its value. |
-| `ctxferry secret unmap <task> <requirement>` | `--profile <name>` | Remove an explicit credential mapping from a Profile. |
-| `ctxferry provider login <provider>` | `--provider-profile <name>`, `--method <method>` | Authenticate a provider profile on this Device. |
+| `ctxferry exec -- <program> [args...]` | `--profile <name>`, `--use <k>=<resource>[:<binding>]` (repeatable) | Run a program in the current checkout with the Profile's environment. Arguments after `--` are an array, never a shell string. |
+| `ctxferry trust preview` | `--profile <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
+| `ctxferry trust enable` | `--profile <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
+| `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. |
 
-For a named backend entry, use the provider, project, environment, path, and key
-locator fields appropriate to that provider; `--entry-id` selects an exact stable
-backend entry instead. Secret values and provider sessions are not synchronized.
+Text output streams child output; `--json` emits `start`, `stdout`, `stderr`,
+and a final `result` event. Delivered values are replaced with `[REDACTED]` in
+forwarded output, but the program can still read, print, encode, or exfiltrate
+them. See [Credentials](credentials.md#execution-trust) before enabling trust.
 
 ## Skills and artifacts
 
@@ -232,7 +196,7 @@ repository. Review [Private sync](sync.md) before the first publication.
 | `ctxferry sync resolve <record-uuid>` | `--if-conflict <id>`, `--take <local\|remote>`, `--file <path>` | Resolve a conflict using the required conflict ID and either an explicit side or strict replacement JSON with an inline body. |
 | `ctxferry sync serve` | — | Run the synchronization service in the foreground. |
 | `ctxferry sync install-service` | — | Install background synchronization for the current user session. |
-| `ctxferry join <git-remote>` | `--branch <name>`, `--subscribe <uuid-or-slug>` (repeatable), `--all-projects` | Join an existing Workspace from its sync branch with a new local Device identity. The default branch is `ctxferry-v1`; subscribe to selected Projects, all Projects, or none by default. |
+| `ctxferry join <git-remote>` | `--branch <name>`, `--subscribe <slug-or-uuid>` (repeatable), `--all-projects` | Join an existing Workspace from its sync branch with a new local Device identity. The default branch is `ctxferry-v1`; subscribe to selected Projects, all Projects, or none by default. |
 
 ### `workspace`
 

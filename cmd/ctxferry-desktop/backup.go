@@ -117,7 +117,7 @@ func (d *desktop) backupScope(c *ui.Context) {
 		if n := d.blockedCount(); n > 0 {
 			ui.Row(c).Gap(sp2).Padding(sp2, sp3).Radius(radiusControl).Background(tk.Sunken).AlignItems(ui.Center).Children(func() {
 				ico(c, icTasks, 14, tk.Muted)
-				body(c, fmt.Sprintf("Includes %s as saved local revisions.", plural(n, "blocked Task or record", "blocked Tasks or records"))).Grow(1)
+				body(c, fmt.Sprintf("Includes %s as saved local revisions.", plural(n, "blocked record", "blocked records"))).Grow(1)
 				pill(c, toneBlocked, plural(n, "blocked", "blocked"))
 			})
 		}

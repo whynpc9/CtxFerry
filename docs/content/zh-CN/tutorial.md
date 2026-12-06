@@ -4,9 +4,9 @@ title: 教程：双设备编码代理工作流
 
 [English](../tutorial.md) · 简体中文
 
-你在两台机器上使用 Claude Code、Codex、Cursor 或 Pi 处理同一个源码 Project。某些私有环境说明和代理指令不应进入源码 Git，API 凭据也不应粘贴到代理对话中。CtxFerry 让每个代理发现你批准的上下文并运行已注册的带凭据 Task，同时由你控制发布、Provider 登录和执行信任。
+你在两台机器上使用 Claude Code、Codex、Cursor 或 Pi 处理同一个源码 Project。某些私有环境说明和代理指令不应进入源码 Git，API 凭据也不应粘贴到代理对话中。CtxFerry 让每个代理发现你编写的上下文，并使用 Profile 环境运行命令，其中的 Secret 来自你的保管库；同时由你控制发布、Provider 登录和执行信任。
 
-在本演练中，人工在设备 A 上创建一条共享笔记和一个独立 API 凭据引用。随后，编码代理发现该笔记并运行 Task，无需接触原始令牌。私有同步把笔记、Task 和凭据引用带到设备 B；人工在设备 B 上分别完成本地登录和信任审批，然后由代理重复整套工作流。
+在本演练中，人工在设备 A 上创建一条共享笔记和一个独立 API 凭据引用。随后，编码代理发现该笔记并运行一个使用令牌的命令，无需接触令牌。私有同步把笔记、Profile 和凭据引用带到设备 B；人工在设备 B 上完成本地登录和信任审批，然后由代理重复整套工作流。
 
 ![两个设备本地的 CtxFerry Workspace 通过私有 Git 仓库同步经过批准的明文记录。Checkout 路径、Provider 会话和执行信任保留在本地；凭据值在每台设备上直接来自外部 Provider。](../assets/tutorial-flow.png)
 
@@ -21,7 +21,7 @@ CtxFerry 同步的是**开发上下文和凭据引用**，而不是凭据值、P
 - 一个名为 `atlas-context` 的空专用**私有 GitHub 仓库**，以及两台设备上均可用的 Git 和 GitHub 元数据身份验证。身份验证详情见[私有同步](sync.md#启用并验证私有目标)。
 - 两台设备上的 TCP 端口 `18080` 均空闲，供回环 fixture 使用。
 
-第 1–2 步和本地注册步骤不需要 Provider 登录。Provider 身份验证、首次发布和设备 B 加入需要网络。将每个 `<angle-bracket>` 值替换为你自己的输出或服务元数据。人工命令使用默认输出。大多数命令输出文本，`sync` 和 `join` 则输出带缩进的 JSON。代理显式请求 JSON 或 JSONL，以获得结构化结果。
+第 1–2 步和本地注册步骤不需要 Provider 登录。Provider 身份验证、首次发布和设备 B 加入需要网络。将每个 `<angle-bracket>` 值替换为你自己的输出或服务元数据。人工命令使用默认输出。大多数命令输出文本，`sync` 和 `join` 则输出带缩进的 JSON。代理使用 `--json` 获取结构化结果。
 
 ## 1. 初始化设备 A 并连接编码代理
 
@@ -31,10 +31,10 @@ CtxFerry 同步的是**开发上下文和凭据引用**，而不是凭据值、P
 go install ./cmd/ctxferry
 ctxferry init
 cd /path/to/atlas-api
-ctxferry project bind . --slug atlas-api
+ctxferry project bind --slug atlas-api --summary "Atlas public API"
 ```
 
-如果 `PATH` 中找不到 `ctxferry`，请参阅[安装并绑定你的第一个检出目录](getting-started.md)。将 `project bind` 输出的 `Repository:` UUID 保存为 `<repository-uuid>`，供设备 B 使用。绑定和绝对 Checkout 路径保留在设备 A 上。
+如果 `PATH` 中找不到 `ctxferry`，请参阅[安装并绑定你的第一个检出目录](getting-started.md)。绑定和绝对 Checkout 路径保留在设备 A 上；此克隆的每个 worktree 都解析到同一个 Project。
 
 接下来，为代理安装内置 CtxFerry Skill。如需先查看写入内容，可加上 `--dry-run`：
 
@@ -42,62 +42,59 @@ ctxferry project bind . --slug atlas-api
 ctxferry skill bootstrap install
 ```
 
-Skill 会安装在 `~/.agents/skills/ctxferry`（Codex、Cursor 和 Pi 读取该目录），并从 `~/.claude/skills/ctxferry` 链接到它供 Claude Code 使用（`CLAUDE_CONFIG_DIR` 可指定自定义 Claude Code 目录）。这与 `npx skills add -g` 的布局相同，且不会修改你的指令文件。安装后启动新的代理会话，使其能够发现 Skill。
+这会把 Skill 放入 Codex、Cursor 和 Pi 读取的 `~/.agents/skills/ctxferry`，并为 Claude Code 创建指向它的链接 `~/.claude/skills/ctxferry`（`CLAUDE_CONFIG_DIR` 可选择自定义的 Claude Code 目录）。这与 `npx skills add -g` 生成的布局相同，且不会修改你的指令文件。安装后启动新的代理会话，以便它发现该 Skill。
 
 **代理：**在 `atlas-api` 检出目录中提问：
 
 ```text
-使用 CtxFerry 检查这个检出目录。告诉我有哪些上下文文档和已注册 Task。
+Use CtxFerry to inspect this checkout. Tell me which context documents and Profiles are available.
 ```
 
-Skill 会指导代理先运行：
+Skill 会引导代理首先运行：
 
 ```sh
-ctxferry context show --format json
+ctxferry context show --json
 ```
 
-此时 Project 已存在，但还没有文档或 Task。如果代理找不到 `ctxferry`，应修正其环境中的 `PATH`，而不是把上下文粘贴到对话中。
+此时 Project 已存在，但还没有文档或 Profile。如果代理找不到 `ctxferry`，请修复其环境中的 `PATH`，而不是把上下文粘贴到对话中。
 
 ## 2. 添加私有代理上下文并让代理发现它
 
-公开的构建命令应放在源码 Git 中。本例改为记录私有环境说明和个人代理指令：它们适合放入你的专用私有同步仓库，但不适合放入源码 Project。
+公开的构建命令应放在源码 Git 中。本例记录的是私有环境说明和个人代理指令，它们适合放在你的专用私有同步仓库，而不适合放在源码 Project 中。
 
-**人工：**在已绑定检出目录中注册一篇共享文档：
+**人工：**在已绑定的检出目录中写入一篇文档：
 
 ```sh
-ctxferry context put \
+ctxferry context put atlas-handoff \
   --title 'Atlas agent handoff' \
-  --purpose project-summary \
-  --source 'Atlas 维护者' \
-  --summary '回环演示和带凭据 Task 约定' \
-  --body '# Atlas 代理交接
+  --summary 'Loopback demo and credential conventions' \
+  --body '# Atlas agent handoff
 
-一次性 API fixture 只监听 127.0.0.1:18080。
-带凭据检查必须使用已注册的 demo-api-check Task。
-不得打印、编码、保存或复制 DEMO_API_TOKEN；只能通过该 Task 使用它。' \
-  --storage shared --disclosure full
+The disposable API fixture listens only on 127.0.0.1:18080.
+Run python3 tools/demo_api.py check through ctxferry exec for credentialed checks.
+Never print, encode, save or copy DEMO_API_TOKEN.'
 ```
 
-`shared` 使完整正文可以参与明文私有同步；`full` 还允许代理检索该正文。绝不能进入任何 Git 历史的内容应保持为 `local-only`。独立的存储和披露策略见 [Context](context.md)。
+启用同步后，该文档会同步，其中所有内容对代理可见。不得进入任何 Git 历史的内容，请用 `--local` 保留在此设备上。参见 [Context](context.md)。
 
 **代理：**在检出目录中启动会话并提问：
 
 ```text
-使用 CtxFerry 阅读 Atlas agent handoff。总结本地演示和带凭据检查的规则。
+Read the Atlas agent handoff with CtxFerry. Summarize the local demo and the rules for credentialed checks.
 ```
 
-在底层，Skill 会告诉代理先发现索引，再只检索所需文档：
+在底层，Skill 让代理先读取索引，再按名称只获取所需的文档：
 
 ```sh
-ctxferry context show --format json
-ctxferry context get 'Atlas agent handoff' --format json
+ctxferry context show --json
+ctxferry context get atlas-handoff --json
 ```
 
-`context show` 返回 Project 摘要和文档索引，不返回文档正文。由于此文档的披露策略为 `full`，`context get` 会返回正文。代理可以使用索引中的标题，无需复制 UUID。
+`context show` 返回 Project 摘要和文档索引，不返回文档正文；`context get` 返回正文。
 
 ## 3. 让代理使用 API 凭据而不暴露它
 
-本例使用独立凭据：API 令牌不需要 CtxFerry Resource、Resource 映射或 TCP 探测。示例还使用本地 fixture 而不是真实第三方 API，因此演练不会修改生产数据。
+本例使用独立凭据：API 令牌不需要 CtxFerry Resource 或路由。示例还使用本地 fixture 而不是真实第三方 API，因此演练不会修改生产数据。
 
 ### 创建安全测试 fixture
 
@@ -142,73 +139,68 @@ cd /path/to/atlas-api
 python3 tools/demo_api.py serve
 ```
 
-### 注册 Task 和凭据引用
+### 绑定凭据并通过 Profile 交付
 
-**人工：**在原始终端中注册固定命令，并将其独立凭据需求绑定到 Provider 条目：
+**人工：**在原来的终端中，描述一次 Provider，绑定令牌条目，并把它映射到 Project 的环境中：
 
 ```sh
-ctxferry task add demo-api-check \
-  --purpose '使用一次性 API 令牌检查回环演示' \
-  --credential demo-token::demo-api:api-key:DEMO_API_TOKEN \
-  --storage shared -- python3 tools/demo_api.py check
-ctxferry secret bind demo-api-check demo-token \
-  --provider infisical --provider-profile team --method universal-auth \
+ctxferry provider add team --provider infisical --method universal-auth \
   --backend-project <infisical-project-id> --environment dev
+ctxferry secret bind demo-token --from 'infisical://team#DEMO_API_TOKEN'
+ctxferry profile env set DEMO_API_TOKEN '{{secret.demo-token}}'
 ```
 
-`demo-token::demo-api:...` 中的空槽位使其成为独立凭据需求。绑定默认使用别名 `demo-token`、路径 `/` 和键 `DEMO_API_TOKEN`。由于 Project 没有 Profile，`secret bind` 会创建名为 `default` 的 Profile，无需执行 Profile 设置命令。这些命令只记录引用，不读取条目的值。
+`infisical://team#DEMO_API_TOKEN` 指向 Provider 默认后端项目和环境中路径 `/` 下的键 `DEMO_API_TOKEN`。由于 Project 还没有 Profile，`profile env set` 会创建名为 `default` 的 Profile，在你定义其他 Profile 之前，每个检出目录都使用它。这些命令只记录引用，不读取条目的值。
 
-**人工：**在此设备上进行身份验证并检查状态，而不暴露该值。通过受保护启动器提供 `INFISICAL_CLIENT_ID` 和 `INFISICAL_CLIENT_SECRET`，绝不能把它们放入代理对话或命令行：
+**人工：**为此设备进行身份验证，并在不暴露值的情况下检查状态。通过受保护的启动器提供 `INFISICAL_CLIENT_ID` 和 `INFISICAL_CLIENT_SECRET`，切勿放在代理对话或命令行中：
 
 ```sh
-CTXFERRY_INFISICAL_PROFILE=team \
-  ctxferry provider login infisical --provider-profile team --method universal-auth
-ctxferry secret status demo-api-check demo-token
+CTXFERRY_INFISICAL_PROFILE=team ctxferry provider login team
+ctxferry secret status
 ```
 
-状态应显示已绑定的映射、身份验证成功以及条目可检索。独立凭据的 Resource 可达性为**不适用**。登录将 Provider 会话存入设备 A 的操作系统凭据存储，不会同步该会话。
+状态应报告 `demo-token` 身份验证成功且条目可读取。登录会把 Provider 会话存入设备 A 的操作系统凭据存储，不会同步。
 
-首次带凭据运行之前，人工必须检查并启用精确的执行定义：
+在第一次交付令牌的运行之前，人工在此设备上审查并启用 Profile：
 
 ```sh
-ctxferry task trust preview demo-api-check
-ctxferry task trust enable demo-api-check --preview <task-preview-token>
+ctxferry trust preview
+ctxferry trust enable --preview <trust-preview-token>
 ```
 
-检查程序和参数、Checkout 和工作目录、`default` Profile、Provider 定位器及独立映射。`Custom commands` 必须为 `false`。使用此设备输出的预览令牌。Provider 身份验证和执行信任刻意由人工负责；Skill 会告诉代理在遇到这些交接时停止并请求人工处理，而不是自行执行。
+检查环境模板、绑定及其 Provider 定位符。使用此设备输出的预览令牌。Provider 身份验证和执行信任有意留给人工负责；Skill 会让代理停下来请求这些交接，而不是自行执行。
 
-**代理：**保持 fixture 服务器运行，然后提问：
+**代理：**在 fixture 服务器仍在运行时提问：
 
 ```text
-使用 CtxFerry 运行已注册的 demo-api-check Task。报告回环 API 是否接受请求。不得检查、打印、编码、保存或复制 DEMO_API_TOKEN。
+Use CtxFerry to run the Atlas demo API check. Report whether the loopback API accepted the request. Do not inspect, print, encode, save or copy DEMO_API_TOKEN.
 ```
 
-代理检查已注册定义并运行它：
+代理通过 `exec` 运行命令：
 
 ```sh
-ctxferry task inspect demo-api-check --format json
-ctxferry run demo-api-check --format jsonl
+ctxferry exec --json -- python3 tools/demo_api.py check
 ```
 
-fixture 返回其请求头，转发到代理的子进程输出包含：
+fixture 会返回其请求头，转发的子进程输出包含：
 
 ```text
 {"authorization": "Bearer [REDACTED]"}
 ```
 
-CtxFerry 自行解析 Provider 条目，只将 `DEMO_API_TOKEN` 交付到子进程环境。代理无需读取该值，也无需把它放进命令参数。CtxFerry 将转发 stdout 和 stderr 中识别到的交付值替换为 `[REDACTED]`。
+CtxFerry 自行解析 Provider 条目，并只把 `DEMO_API_TOKEN` 交付到子进程的环境中。代理不需要读取它，也不需要把它放进命令参数。CtxFerry 会把转发的 stdout 和 stderr 中已交付的值替换为 `[REDACTED]`。
 
-脱敏不是操作系统安全边界：子进程仍可读取、转换、打印或传输收到的值。因此，Skill 禁止故意读取 Secret、打印、编码、写入文件、复制以及将值作为命令参数传递。只批准你信任的代码，不要要求代理通过 `env`、`printenv` 或自定义脚本展示原始值。
+脱敏不是操作系统安全边界：子进程可以读取、转换、打印或传输它收到的内容。因此 Skill 禁止有意读取、打印、编码、写入文件、复制 Secret 以及把值作为命令参数传递。只运行你信任的代码，也不要让代理用 `env`、`printenv` 或自定义脚本展示原始值。
 
 ## 4. 私有同步并在设备 B 上完成本地设置
 
-**设备 A 上的人工操作：**准备 Git 和 GitHub 元数据身份验证，然后验证专用私有目标。`sync enable` 不会上传任何内容：
+**设备 A 上的人工：**准备 Git 和 GitHub 元数据身份验证，然后验证专用私有目标。`sync enable` 不上传任何内容：
 
 ```sh
 ctxferry sync enable --remote git@github.com:<owner>/atlas-context.git
 ```
 
-确认响应显示 `state: "enabled"`、`check.gitReachable: true` 和 `check.privacy: "private"` 后再继续。检查共享源材料和 `sync preview` 列出的导出内容，然后将它返回的 `previewId` 填入批准命令：
+只有当响应显示 `state: "enabled"`、`check.gitReachable: true` 和 `check.privacy: "private"` 时才继续。审查共享源材料以及 `sync preview` 列出的导出内容。把其中的 `previewId` 复制到批准命令中：
 
 ```sh
 ctxferry sync preview
@@ -216,21 +208,21 @@ ctxferry sync init --preview <sync-preview-id>
 ctxferry sync status
 ```
 
-确认结果包含 `state: "synced"` 和 `head`。首次同步的 `lastSyncAt` 可以是 `null`。
+确认结果中有 `state: "synced"` 和 `head`。初始的 `lastSyncAt` 可能为 `null`。
 
-导出包括共享 Context 正文、Task、`default` Profile 和 SecretBinding 定位器。它排除令牌值、Provider 会话、Checkout 绑定和路径、Profile 选择及执行信任。已发布 Context 为明文，即使后来删除，也仍保留在仓库历史中。
+导出内容包括共享 Context 正文、`default` Profile、Provider 设置和 SecretBinding 定位符。不包括令牌值、Provider 会话、检出目录绑定和路径、Profile 选择以及执行信任。已发布的 Context 是明文，即使之后删除也会保留在仓库历史中。
 
-**设备 B 上的人工操作：**安装相同 CLI，并准备此设备自己的源码检出目录。从全新的 CtxFerry 数据根目录开始：不要复制设备 A 的 SQLite catalog、WAL、锁、受管理 Git 仓库或凭据存储，也不要先运行 `init`。加入现有 Workspace 并订阅 Project：
+**设备 B 上的人工：**安装相同的 CLI，并准备它自己的源码检出目录。使用全新的 CtxFerry 数据根目录：不要复制设备 A 的 SQLite catalog、WAL、锁、托管 Git 仓库或凭据存储，也不要先运行 `init`。加入现有 Workspace 并订阅 Project：
 
 ```sh
 ctxferry join git@github.com:<owner>/atlas-context.git --subscribe atlas-api
 cd /path/to/device-b/atlas-api
-ctxferry project bind . --project atlas-api --repository <repository-uuid>
+ctxferry project bind --project atlas-api
 ctxferry project list
 ctxferry project inspect
 ```
 
-`join` 成功时也会显示 `state: "synced"`。绑定时使用第 1 步保存的 Repository UUID。`--project atlas-api` 将此检出目录附加到已同步 Project，而不是创建重复 Project；`--repository` 复用已同步 Task 的 membership 所需的 Repository 身份。`project list` 应只显示一个 `atlas-api`，检查结果应显示设备 B 的本地路径以及与设备 A 相同的 Repository 和 membership ID。
+成功的 `join` 也会显示 `state: "synced"`。`--project atlas-api` 把此检出目录附加到已同步的 Project，而不是创建重复的 Project。`project list` 应只显示一个 `atlas-api`，检查结果应显示设备 B 的本地路径。
 
 为此设备上的代理安装 Skill：
 
@@ -238,21 +230,20 @@ ctxferry project inspect
 ctxferry skill bootstrap install
 ```
 
-然后建立此设备自己的 Provider 会话和 Task 信任。已同步的 `default` Profile 无需在本地创建或选择：
+然后建立此设备自己的 Provider 会话和信任：
 
 ```sh
-CTXFERRY_INFISICAL_PROFILE=team \
-  ctxferry provider login infisical --provider-profile team --method universal-auth
-ctxferry secret status demo-api-check demo-token
-ctxferry task trust preview demo-api-check
-ctxferry task trust enable demo-api-check --preview <device-b-task-preview-token>
+CTXFERRY_INFISICAL_PROFILE=team ctxferry provider login team
+ctxferry secret status
+ctxferry trust preview
+ctxferry trust enable --preview <device-b-trust-preview-token>
 ```
 
-即使设备 A 已启用同一个 Task，此处的信任预览仍从 `not-enabled` 开始。除了命令和凭据定位器，还要检查设备 B 解析出的 Checkout 和工作目录。登录和信任不会同步；每台设备和每个 Checkout 都在本地作出这些决定。
+即使设备 A 已启用同一个 Profile，信任预览一开始仍是 `not-enabled`。登录和信任不会同步；每台设备在本地、按仓库克隆分别做出这些决定。
 
 ## 5. 让设备 B 上的代理重复整套工作流
 
-**人工：**确认第 3 步的 fixture 已存在于设备 B 的源码检出目录，然后在另一个终端启动其回环服务器：
+**人工：**确认第 3 步的 fixture 已存在于设备 B 的源码检出目录中，然后在另一个终端中启动其回环服务器：
 
 ```sh
 cd /path/to/device-b/atlas-api
@@ -262,20 +253,19 @@ python3 tools/demo_api.py serve
 **代理：**在设备 B 的检出目录中打开新会话并提问：
 
 ```text
-使用 CtxFerry 阅读 Atlas agent handoff，然后运行 demo-api-check。报告结果，不得检查或打印 DEMO_API_TOKEN。
+Use CtxFerry to read the Atlas agent handoff, then run the demo API check it describes. Report the result without inspecting or printing DEMO_API_TOKEN.
 ```
 
-代理现在具有与设备 A 相同的发现和执行路径：
+代理现在拥有与设备 A 相同的发现和执行路径：
 
 ```sh
-ctxferry context show --format json
-ctxferry context get 'Atlas agent handoff' --format json
-ctxferry task inspect demo-api-check --format json
-ctxferry run demo-api-check --format jsonl
+ctxferry context show --json
+ctxferry context get atlas-handoff --json
+ctxferry exec --json -- python3 tools/demo_api.py check
 ```
 
-你应看到相同的私有笔记，以及另一个包含 `Bearer [REDACTED]` 的成功响应。Project、Task 和凭据引用身份与设备 A 相同；Device ID、Checkout 路径、Provider 会话和执行信任则为设备 B 本地所有。如果代理收到 `authentication-required`、`execution-definition-changed` 或其他交接错误，它必须停止并请求人工处理，而不是读取令牌或自行更改信任。
+你应该看到同一条私有笔记，以及另一个带有 `Bearer [REDACTED]` 的成功响应。Project、Profile 和凭据引用与设备 A 一致；Device ID、检出路径、Provider 会话和执行信任是设备 B 本地的。如果代理收到 `authentication-required`、`execution-definition-changed` 或其他交接错误，它必须停下来询问人工，而不是读取令牌或自行修改信任。
 
-后续共享编辑先在编辑设备上运行 `ctxferry sync`，再在另一台设备上运行。同步离线时，本地读取仍然可用。
+之后的共享编辑，请先在编辑设备上运行 `ctxferry sync`，再在另一台设备上运行。同步离线时，本地读取仍然可用。
 
-继续阅读 [Context](context.md)、[凭据与执行信任](credentials.md)、[Resource 和 Task](tasks-and-resources.md)、[私有同步](sync.md)和 [CLI 参考](cli-reference.md)，了解高级策略、JSON 自动化、设备本地路由和恢复流程。
+继续阅读 [Context](context.md)、[凭据与执行信任](credentials.md)、[Profile、Resource 与 exec](profiles-and-resources.md)、[私有同步](sync.md)和 [CLI 参考](cli-reference.md)，了解作用域、路由、JSON 自动化和恢复流程。

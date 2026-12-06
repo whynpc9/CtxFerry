@@ -7,120 +7,67 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
-	"github.com/whynpc9/CtxFerry/internal/provider"
-	"github.com/whynpc9/CtxFerry/internal/provider/bitwarden"
-	"github.com/whynpc9/CtxFerry/internal/provider/infisical"
 )
 
-const newBindingID = "new"
+const standaloneBinding = "standalone"
 
+// bindingDraft is a secret bind: an alias on a Resource (or standalone) and
+// the --from reference of its provider entry. It never holds a value.
 type bindingDraft struct {
-	choice    string
-	change    app.SecretBindingChange
-	issue     string
-	confirmed app.SecretBindingChange
+	alias, from, resource, purpose string
+	confirmEachRun                 bool
+	issue                          string
+	confirmed                      app.SecretBindInput
 }
 
-func newBindingDraft(slot app.DesktopCredentialSlot) *bindingDraft {
-	draft := &bindingDraft{choice: newBindingID}
-	if len(slot.Reusable) > 0 {
-		draft.choice = slot.Reusable[0].ID
+func newBindingDraft(catalog app.DesktopSecrets) *bindingDraft {
+	draft := &bindingDraft{resource: standaloneBinding}
+	if len(catalog.Providers) > 0 {
+		p := catalog.Providers[0]
+		draft.from = p.Provider + "://" + p.Name + "/"
 	}
-	if slot.Status.Binding != nil {
-		draft.choice = slot.Status.Binding.ID
-	}
-	draft.change.ProviderProfile = provider.Profile{Provider: infisical.Name, Name: "default", Method: "personal"}
-	draft.change.Locator.Path = "/"
 	return draft
 }
 
 func (d *desktop) bindingEditor(c *ui.Context) {
 	s, draft := &d.secrets, d.secrets.draft
-	status := s.slot.Status
-	scope := status.Project.Slug + " / " + status.Profile + " / " + status.Task + " / " + status.Requirement
-	choices := []desktopOption{{newBindingID, "Create a new reference"}}
-	for _, b := range s.slot.Reusable {
-		label := b.Alias + " · " + b.ProviderProfile.Provider
-		if b.Scope.ID != status.Project.ID {
-			label += " · from " + s.slot.SourceProjects[b.Scope.ID]
-		}
-		choices = append(choices, desktopOption{b.ID, label})
+	resources := []desktopOption{{standaloneBinding, "Standalone credential"}}
+	for _, r := range s.catalog.Resources {
+		resources = append(resources, desktopOption{r.Identity, r.Identity})
+	}
+	var providers []string
+	for _, p := range s.catalog.Providers {
+		providers = append(providers, p.Provider+"://"+p.Name)
 	}
 	card(c).Children(func() {
-		cardHeader(c, icLink, "Shared requirement mapping", "Reuse a compatible reference or enter locator metadata. Secret values are never placed in drafts or commands.", nil)
-		labelValue(c, "Project / Profile / Task / requirement", scope)
-		optionPicker(c, "Shared reference", draft.choice, choices, s.wait, func(id string) {
-			draft.choice, draft.issue = id, ""
-		})
-		if draft.choice == newBindingID {
-			bindingMetadataFields(c, draft, s.wait)
-		} else {
-			for _, b := range s.slot.Reusable {
-				if b.ID == draft.choice {
-					labelValue(c, "Source Project", s.slot.SourceProjects[b.Scope.ID])
-					labelValue(c, "Provider profile · method", b.ProviderProfile.Name+" · "+b.ProviderProfile.Method)
-					locatorFields(c, b.Locator)
-					break
-				}
-			}
-		}
+		cardHeader(c, icLink, "Bind a credential", "Name the provider entry by reference. Secret values are never placed in drafts or commands.", nil)
+		labeledInput(c, "Alias", &draft.alias, "password", s.wait)
+		optionPicker(c, "Resource", draft.resource, resources, s.wait, func(id string) { draft.resource, draft.issue = id, "" })
+		labeledInput(c, "Source", &draft.from, "infisical://team/app/dev#DB_PASSWORD", s.wait)
+		muted(c, "Providers: "+strings.Join(providers, ", ")+". Infisical takes /<project>/<env>/<path>#<key> unless the provider sets defaults; Bitwarden takes /<item-uuid>.")
+		labeledInput(c, "Purpose", &draft.purpose, "Application database login", s.wait)
+		ui.Checkbox(c, &draft.confirmEachRun, "Confirm each run").Label("Require confirmation on each run")
 		showManagementError(c, draft.issue)
 		ui.Row(c).FillWidth().Gap(sp2).Children(func() {
 			ui.Spacer(c)
 			ui.Button(c, "Cancel").Disabled(s.wait).OnClick(func() { s.draft = nil })
-			ui.PrimaryButton(c, "Preview shared change…").Disabled(s.wait || !draft.valid()).OnClick(func() {
-				draft.confirmed = draft.ref()
+			ui.PrimaryButton(c, "Review shared change…").Disabled(s.wait || !draft.valid()).OnClick(func() {
+				draft.confirmed = draft.input()
 				s.confirm = true
 			})
 		})
 	})
 	if s.confirm {
-		alias := draft.confirmed.Alias
-		if alias == "" {
-			for _, b := range s.slot.Reusable {
-				if b.ID == draft.confirmed.BindingID {
-					alias = b.Alias
-					break
-				}
-			}
+		in := draft.confirmed
+		ref := in.Alias
+		if in.Resource != "" {
+			ref = in.Resource + ":" + in.Alias
 		}
-		previous := "Not mapped"
-		if status.Binding != nil {
-			previous = status.Binding.Alias
-		}
-		message := fmt.Sprintf("%s\n\n%s → %s\n\nThis saves a shared reference mapping. Once published, other devices using this Profile receive the new mapping. Provider-held values are not copied.", scope, previous, alias)
-		if ui.AlertDialog(c, &s.confirm, "Confirm shared requirement mapping", message, "Back to edit", "Save shared mapping") == 1 {
-			d.saveMapping(draft)
+		message := fmt.Sprintf("%s → %s\n\nThis saves a shared reference. Once published, other devices of this Project use the same reference. Provider-held values are not copied.", ref, in.From)
+		if ui.AlertDialog(c, &s.confirm, "Confirm shared credential binding", message, "Back to edit", "Save binding") == 1 {
+			d.saveBinding(draft)
 		}
 	}
-}
-
-func bindingMetadataFields(c *ui.Context, draft *bindingDraft, disabled bool) {
-	p := &draft.change.ProviderProfile
-	loc := &draft.change.Locator
-	muted(c, "Enter provider entry locator metadata, not its value.")
-	labeledInput(c, "Binding alias", &draft.change.Alias, "test-db-reader", disabled)
-	optionPicker(c, "Provider", p.Provider, []desktopOption{{infisical.Name, "Infisical"}, {bitwarden.Name, "Bitwarden"}}, disabled, func(id string) {
-		p.Provider, p.Method = id, "personal"
-		*loc = provider.Locator{}
-		if id == infisical.Name {
-			loc.Path = "/"
-		}
-	})
-	labeledInput(c, "Provider profile", &p.Name, "default", disabled)
-	methods := []desktopOption{{"personal", "personal"}}
-	if p.Provider == infisical.Name {
-		methods = append(methods, desktopOption{"universal-auth", "universal-auth"})
-	}
-	optionPicker(c, "Authentication method", p.Method, methods, disabled, func(id string) { p.Method = id })
-	if p.Provider == bitwarden.Name {
-		labeledInput(c, "Entry UUID", &loc.EntryID, "", disabled)
-		return
-	}
-	labeledInput(c, "Backend Project ID", &loc.ProjectID, "", disabled)
-	labeledInput(c, "Backend environment", &loc.Environment, "dev", disabled)
-	labeledInput(c, "Entry path", &loc.Path, "/", disabled)
-	labeledInput(c, "Entry key", &loc.Key, "", disabled)
 }
 
 func labeledInput(c *ui.Context, name string, value *string, hint string, disabled bool) {
@@ -131,53 +78,42 @@ func labeledInput(c *ui.Context, name string, value *string, hint string, disabl
 }
 
 func (draft bindingDraft) valid() bool {
-	if draft.choice != newBindingID {
-		return draft.choice != ""
-	}
-	change := draft.ref()
-	if change.Alias == "" || change.ProviderProfile.Name == "" {
-		return false
-	}
-	loc := change.Locator
-	if change.ProviderProfile.Provider == bitwarden.Name {
-		return bitwarden.ValidLocator(loc)
-	}
-	return loc.ProjectID != "" && loc.Environment != "" && strings.HasPrefix(loc.Path, "/") && loc.Key != ""
+	in := draft.input()
+	return in.Alias != "" && strings.Contains(in.From, "://")
 }
 
-func (draft bindingDraft) ref() app.SecretBindingChange {
-	if draft.choice != newBindingID {
-		return app.SecretBindingChange{BindingID: draft.choice}
+func (draft bindingDraft) input() app.SecretBindInput {
+	in := app.SecretBindInput{Alias: strings.TrimSpace(draft.alias), From: strings.TrimSpace(draft.from),
+		Purpose: strings.TrimSpace(draft.purpose), ConfirmEachRun: draft.confirmEachRun}
+	if draft.resource != standaloneBinding {
+		in.Resource = draft.resource
 	}
-	change := draft.change
-	p, loc := &change.ProviderProfile, &change.Locator
-	change.Alias, p.Name = strings.TrimSpace(change.Alias), strings.TrimSpace(p.Name)
-	loc.EntryID, loc.ProjectID, loc.Environment, loc.Path, loc.Key = strings.TrimSpace(loc.EntryID), strings.TrimSpace(loc.ProjectID),
-		strings.TrimSpace(loc.Environment), strings.TrimSpace(loc.Path), strings.TrimSpace(loc.Key)
-	return change
+	return in
 }
 
-func (d *desktop) saveMapping(draft *bindingDraft) {
+func (d *desktop) saveBinding(draft *bindingDraft) {
 	s := &d.secrets
-	expected, change := s.slot, draft.confirmed
+	project, in := s.project, draft.confirmed
 	s.wait, draft.issue = true, ""
-	desktopWork(d, func(ctx context.Context) (app.DesktopSecretReceipt, error) {
-		return d.core.BindDesktopSecret(ctx, expected, change)
-	}, func(result app.DesktopSecretReceipt, err error) {
+	desktopWork(d, func(ctx context.Context) (app.SecretBindResult, error) {
+		return d.core.BindSecret(ctx, project, d.core.DataDir, in)
+	}, func(result app.SecretBindResult, err error) {
 		s.wait, draft.issue = false, failureCode(err)
 		if err != nil {
 			return
 		}
-		d.loadSlot()
-		s.scroll.Y = 0
-		state := "Mapping is effective"
-		switch result.State {
-		case "local":
-			state = "Saved on this device"
-		case "queued":
+		s.draft, s.scroll.Y = nil, 0
+		state := "Unchanged"
+		switch {
+		case result.Created:
+			state = "Saved locally · new shared binding queued for publication"
+		case result.Changed:
 			state = "Saved locally · shared change queued for publication"
 		}
-		s.setReceipt(fmt.Sprintf("%s. %s / %s / %s / %s → %s", state,
-			expected.Status.Project.Slug, expected.Status.Profile, expected.Status.Task, expected.Status.Requirement, result.Alias))
+		s.binding = result.Binding.ID
+		s.status = nil
+		s.setReceipt(fmt.Sprintf("%s. %s → %s", state, result.Binding.Ref(), sourceURI(result.Binding, s.catalog.Providers)))
+		s.ready = false
+		d.loadCredentials(project)
 	})
 }

@@ -2,218 +2,138 @@ package app
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/whynpc9/CtxFerry/internal/provider"
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
-type SecretList struct {
-	Project  Project         `json:"project"`
-	Bindings []SecretBinding `json:"bindings"`
-}
-
+// SecretStatus is the readiness of one SecretBinding on this device. It never
+// contains the value.
 type SecretStatus struct {
-	Project            Project                       `json:"project"`
-	TaskID             string                        `json:"taskId"`
-	Task               string                        `json:"task"`
-	Requirement        string                        `json:"requirement"`
-	ResourceSlot       string                        `json:"resourceSlot"`
-	Profile            string                        `json:"profile"`
-	DeviceID           string                        `json:"deviceId"`
-	Binding            *SecretBinding                `json:"binding"`
-	Bound              bool                          `json:"bound"`
-	Authenticated      *bool                         `json:"authenticated"`
-	EntryRetrievable   *bool                         `json:"entryRetrievable"`
-	ResourceReachable  *bool                         `json:"resourceReachable"`
-	ReachabilitySeenAt string                        `json:"reachabilityObservedAt,omitempty"`
-	Authentication     *provider.Authentication      `json:"authentication"`
-	Capabilities       []provider.MethodCapabilities `json:"capabilities"`
+	Ref              string                        `json:"ref"`
+	Binding          *SecretBinding                `json:"binding"`
+	RouteStatus      string                        `json:"routeStatus,omitempty"`
+	Authenticated    *bool                         `json:"authenticated"`
+	EntryRetrievable *bool                         `json:"entryRetrievable"`
+	Authentication   *provider.Authentication      `json:"authentication"`
+	Capabilities     []provider.MethodCapabilities `json:"capabilities"`
+	Error            *Error                        `json:"error,omitempty"`
 }
 
-func (a App) ListSecrets(ctx context.Context, selector, cwd string) (SecretList, error) {
-	out := SecretList{Bindings: []SecretBinding{}}
-	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	return listProjectSecrets(ctx, db, project)
+type SecretStatusReport struct {
+	Project  Project          `json:"project"`
+	Profile  *SelectedProfile `json:"profile"`
+	DeviceID string           `json:"deviceId"`
+	Secrets  []SecretStatus   `json:"secrets"`
+	Ready    bool             `json:"ready"`
 }
 
-func listProjectSecrets(ctx context.Context, db projectReader, project Project) (SecretList, error) {
-	out := SecretList{Project: project, Bindings: []SecretBinding{}}
-	// A Project can see its own references and those explicitly mapped by its Profiles.
-	rows, err := db.QueryContext(ctx, "SELECT metadata"+liveSecretBindings+` AND
-		(project_id=? OR id IN (SELECT json_extract(m.value,'$.bindingId') FROM configurations p,
-		json_each(p.payload,'$.secretMappings') m WHERE p.project_id=?)) ORDER BY id`, project.ID, project.ID)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return out, err
-		}
-		r, err := secretBindingRecord(raw)
-		if err != nil {
-			return out, err
-		}
-		out.Bindings = append(out.Bindings, secretBindingFromRecord(r))
-	}
-	return out, rows.Err()
-}
-
-func (a App) StatusSecret(ctx context.Context, selector, cwd string, target SecretTarget) (SecretStatus, error) {
-	out := SecretStatus{Task: target.Task, Requirement: target.Requirement, Capabilities: []provider.MethodCapabilities{}}
+// StatusSecret checks one binding (alias or resource:alias), or every binding
+// the effective Profile's env references.
+func (a App) StatusSecret(ctx context.Context, selector, cwd, profile, ref string) (SecretStatusReport, error) {
+	out := SecretStatusReport{Secrets: []SecretStatus{}}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err
 	}
-	defer db.Close()
 	loc, err := configLocation(ctx, db, selector, cwd)
 	if err != nil {
+		db.Close()
 		return out, err
 	}
-	out.Project, out.DeviceID = loc.project, loc.device
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	out.Project, out.DeviceID = loc.project, loc.device.ID
+	statuses, err := readSecretStatuses(ctx, db, loc, profile, ref, &out)
+	db.Close()
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
-	if err := readSecretStatus(ctx, tx, loc, cwd, target, &out); err != nil {
-		return out, secretStatusError(err, out)
+	out.Ready = true
+	for _, s := range statuses {
+		if s.Error == nil {
+			key := provider.SessionKey{WorkspaceID: loc.workspace, DeviceID: loc.device.ID, Profile: s.Binding.ProviderProfile}
+			if err := a.checkSecretAvailability(ctx, key, &s); err != nil {
+				s.Error = Classify(err)
+			}
+		}
+		out.Ready = out.Ready && s.Error == nil
+		out.Secrets = append(out.Secrets, s)
 	}
-	if err := tx.Commit(); err != nil {
-		return out, err
+	if ref != "" && len(out.Secrets) == 1 && out.Secrets[0].Error != nil {
+		failure := *out.Secrets[0].Error
+		failure.Message += " for secret " + out.Secrets[0].Ref
+		failure.Details = out
+		return out, &failure
 	}
-	key := provider.SessionKey{WorkspaceID: loc.workspace, DeviceID: loc.device, Profile: out.Binding.ProviderProfile}
-	err = a.checkSecretAvailability(ctx, key, &out)
-	return out, secretStatusError(err, out)
+	return out, nil
 }
 
-func secretStatusError(err error, status SecretStatus) error {
-	if err == nil {
-		return nil
+func readSecretStatuses(ctx context.Context, db projectReader, loc configurationLocation, profile, ref string, out *SecretStatusReport) ([]SecretStatus, error) {
+	var err error
+	if out.Profile, err = resolveProfile(ctx, db, loc, profile); err != nil {
+		return nil, err
 	}
-	var failure *Error
-	if !errors.As(err, &failure) {
-		return err
-	}
-	out := *failure
-	out.Message += " for Task " + status.Task + " requirement " + status.Requirement
-	if status.ResourceSlot != "" {
-		out.Message += " (Resource slot " + status.ResourceSlot + ")"
-	}
-	out.Details = status
-	return &out
-}
-
-func readSecretStatus(ctx context.Context, tx *sql.Tx, loc configurationLocation, cwd string, target SecretTarget, out *SecretStatus) error {
-	task, err := loadTask(ctx, tx, loc.project.ID, target.Task)
-	if err != nil {
-		return err
-	}
-	out.Task, out.TaskID = task.Name, task.ID
-	req, ok := task.requirement(target.Requirement)
-	if !ok {
-		return Fail("incompatible", "Task does not declare this credential requirement")
-	}
-	out.ResourceSlot = req.ResourceSlot
-	if err := requireNoBindingConflict(ctx, tx, task.ID); err != nil {
-		return err
-	}
-	p, cfg, err := secretProfile(ctx, tx, loc, target.Profile)
-	if p != nil {
-		out.Profile = p.Name
-	}
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(cfg.SecretMappings, func(m SecretMapping) bool { return m.TaskID == task.ID && m.Requirement == req.Name })
-	resource, err := secretResource(ctx, tx, cfg, task, req)
-	if err != nil {
-		return err
-	}
-	if err := readSecretReachability(ctx, tx, cwd, resource, out); err != nil {
-		return err
-	}
-	return readSecretMapping(ctx, tx, cfg, req, resource, i, out)
-}
-
-func readSecretMapping(ctx context.Context, tx *sql.Tx, cfg configuration, req CredentialRequirement, resource Resource, i int, out *SecretStatus) error {
-	if i < 0 {
-		return Fail("binding-missing", "Profile has no SecretBinding mapping")
-	}
-	id := cfg.SecretMappings[i].BindingID
-	if err := requireNoBindingConflict(ctx, tx, id); err != nil {
-		return err
-	}
-	binding, err := loadSecretBinding(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if err := requireNoBindingConflict(ctx, tx, binding.Scope.ID); err != nil {
-		return err
-	}
-	if !compatibleSecret(req, resource.ID, binding.SecretBindingSpec) {
-		return incompatibleBinding(req)
-	}
-	out.Binding, out.Bound = &binding, true
-	return nil
-}
-
-func readSecretReachability(ctx context.Context, tx *sql.Tx, cwd string, resource Resource, out *SecretStatus) error {
-	if resource.ID == "" {
-		// A standalone credential has no Resource; reachability stays unknown.
-		return nil
-	}
-	detail, err := resourceDetail(ctx, tx, resource.Scope.ID, cwd, resource.ID)
-	if err != nil {
-		return err
-	}
-	observation, err := latestServiceObservation(ctx, tx, detail)
-	if observation != nil {
-		reachable := observation.Status == "reachable"
-		out.ResourceReachable, out.ReachabilitySeenAt = &reachable, observation.ObservedAt
-	}
-	return err
-}
-
-// latestServiceObservation returns this device's latest service reachability
-// for the resolved direct route and current Resource revision. A proxy route
-// or a missing observation leaves reachability unknown.
-func latestServiceObservation(ctx context.Context, q taskReader, detail ResourceDetail) (*Observation, error) {
-	if detail.Route.Status != "resolved" || detail.Route.Proxy != "" {
-		return nil, nil
-	}
-	scope := ObservationScope{Kind: "service-endpoint", Target: detail.Route.Endpoint, Network: detail.Route.Network,
-		OS: detail.Environment.OS, Arch: detail.Environment.Arch, ResourceRevision: detail.Resource.Revision}
-	rows, err := q.QueryContext(ctx, "SELECT data FROM resource_observations WHERE resource_id=? AND device_id=? ORDER BY seq DESC",
-		detail.Resource.ID, detail.Environment.DeviceID)
+	resources, err := projectResources(ctx, db, loc.project.ID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		var observation Observation
-		if err := rows.Scan(&raw); err != nil {
+	bindings, err := projectBindings(ctx, db, loc.project.ID)
+	if err != nil {
+		return nil, err
+	}
+	refs := []string{}
+	if ref != "" {
+		refs = append(refs, ref)
+	} else if out.Profile != nil {
+		profiles, err := projectProfiles(ctx, db, loc.workspace, loc.project.ID)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(raw, &observation); err != nil {
-			return nil, err
-		}
-		if observation.Scope == scope && observation.Tool == "tcp-connect" &&
-			(observation.Status == "reachable" || observation.Status == "unreachable") {
-			return &observation, nil
+		if i := slices.IndexFunc(profiles, func(p Profile) bool { return p.ID == out.Profile.ID }); i >= 0 {
+			refs = profiles[i].Secrets
 		}
 	}
-	return nil, rows.Err()
+	deviceTags := currentDeviceTags(loc.device)
+	statuses := []SecretStatus{}
+	for _, r := range refs {
+		s := SecretStatus{Ref: r, Capabilities: []provider.MethodCapabilities{}}
+		resource, alias, scoped := cutRef(r)
+		id := ""
+		if scoped {
+			res, err := findResource(resources, resource)
+			if err != nil {
+				s.Error = Classify(err)
+				statuses = append(statuses, s)
+				continue
+			}
+			id = res.ID
+			if v, err := viewResource(ctx, db, loc.device.ID, deviceTags, resources, res); err == nil {
+				s.RouteStatus = v.route.Status
+			}
+		}
+		b, err := findBinding(bindings, resources, id, alias)
+		if err == nil {
+			err = requireNoBindingConflict(ctx, db, b.ID)
+		}
+		if err != nil {
+			s.Error = Classify(err)
+		} else {
+			s.Binding = &b
+		}
+		statuses = append(statuses, s)
+	}
+	return statuses, nil
+}
+
+// cutRef splits resource:alias; a bare alias names a standalone binding.
+func cutRef(ref string) (resource, alias string, scoped bool) {
+	resource, alias, scoped = strings.Cut(ref, ":")
+	if !scoped {
+		return "", ref, false
+	}
+	return resource, alias, true
 }
 
 func (a App) checkSecretAuthentication(ctx context.Context, key provider.SessionKey, out *SecretStatus) (provider.Adapter, []byte, error) {

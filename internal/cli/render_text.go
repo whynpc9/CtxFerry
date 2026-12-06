@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -75,64 +76,6 @@ func flag(v *bool) string {
 	}
 }
 
-func renderContext(w io.Writer, r app.ContextResult) error {
-	var p textPage
-	if d := r.Document; d != nil {
-		p.line("%s (%s)", oneLine(d.Title), d.ID)
-		p.field("Purpose", oneLine(d.Purpose))
-		p.field("Source", oneLine(d.Source))
-		p.line("Policy: %s, %s disclosure", d.Policy.Storage, d.Policy.AgentDisclosure)
-		p.line("Revision: %s (updated %s, freshness %s)", d.Revision, d.UpdatedAt, d.Freshness)
-		if d.Summary != nil && *d.Summary != "" {
-			p.line("Summary: %s", oneLine(*d.Summary))
-		}
-		if d.Body != nil {
-			p.line("\n%s", strings.TrimRight(*d.Body, "\n"))
-		}
-		return p.flush(w)
-	}
-	p.line("Project: %s (%s)", r.Project.Slug, r.Project.ID)
-	if r.Summary != nil {
-		p.line("Summary: %s", oneLine(*r.Summary))
-	}
-	if r.Profile != nil {
-		p.line("Profile: %s", r.Profile.Name)
-	}
-	if e := r.Environment; e != nil {
-		p.line("Environment: %s/%s on device %s", e.OS, e.Arch, e.DeviceID)
-	}
-	if r.LastSyncAt != nil {
-		p.line("Last sync: %s", *r.LastSyncAt)
-	}
-	docs := [][]string{}
-	for _, d := range r.Documents {
-		title := oneLine(d.Title)
-		if d.Freshness == "stale" {
-			title += " (stale)"
-		}
-		policy := d.Policy.Storage + "/" + d.Policy.AgentDisclosure
-		docs = append(docs, []string{d.ID, title, policy, dash(oneLine(d.Purpose))})
-	}
-	p.table("Documents", docs)
-	resources := [][]string{}
-	for _, res := range r.Resources {
-		resources = append(resources, []string{res.ID, res.Identity, dash(res.Purpose)})
-	}
-	p.table("Resources", resources)
-	tasks := [][]string{}
-	for _, t := range r.Tasks {
-		tasks = append(tasks, []string{t.ID, t.Name, dash(t.Purpose)})
-	}
-	p.table("Tasks", tasks)
-	if len(docs)+len(resources)+len(tasks) == 0 {
-		p.line("\nNo documents, Resources or Tasks.")
-	}
-	if r.Truncated {
-		p.line("\nMore entries: --cursor %s", r.NextCursor)
-	}
-	return p.flush(w)
-}
-
 var safeToken = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // shellWord shows one program or argument unambiguously: anything but a plain
@@ -153,119 +96,12 @@ func oneLine(s string) string {
 	return s
 }
 
-func taskCommandLine(t app.TaskSpec) string {
-	if t.Program == "" {
-		return "(none; exec only)"
+func list(values []string) string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = oneLine(v)
 	}
-	parts := []string{shellWord(t.Program)}
-	for _, arg := range t.Argv {
-		parts = append(parts, shellWord(arg))
-	}
-	return strings.Join(parts, " ")
-}
-
-func renderTask(w io.Writer, t app.Task) error {
-	var p textPage
-	p.line("%s (%s)", t.Name, t.ID)
-	p.field("Purpose", t.Purpose)
-	p.line("Command: %s", taskCommandLine(t.TaskSpec))
-	p.line("Working directory: %s (membership %s)", t.WorkingDirectory, t.MembershipID)
-	p.line("Storage: %s", t.Policy.Storage)
-	p.line("Revision: %s", t.Revision)
-	if len(t.Platforms) > 0 {
-		p.line("Platforms: %s", strings.Join(t.Platforms, ", "))
-	}
-	if t.AllowCustomCommand {
-		p.line("Custom commands: allowed with exec")
-	}
-	for _, input := range t.Inputs {
-		p.line("Input: %s", input)
-	}
-	slots := [][]string{}
-	for _, s := range t.ResourceSlots {
-		slots = append(slots, []string{s.Name, s.Kind, s.Stage})
-	}
-	p.table("Resource slots", slots)
-	creds := [][]string{}
-	for _, c := range t.CredentialRequirements {
-		slot := "standalone"
-		if c.ResourceSlot != "" {
-			slot = "slot " + c.ResourceSlot
-		}
-		creds = append(creds, []string{c.Env, c.Name, slot, c.Type, dash(c.Purpose)})
-	}
-	p.table("Credentials", creds)
-	return p.flush(w)
-}
-
-func renderTaskList(w io.Writer, r app.TaskList) error {
-	var p textPage
-	if len(r.Tasks) == 0 {
-		p.line("No Tasks in %s.", r.Project.Slug)
-		return p.flush(w)
-	}
-	rows := [][]string{{"NAME", "UUID", "COMMAND", "CREDENTIALS"}}
-	for _, t := range r.Tasks {
-		creds := ""
-		if n := len(t.CredentialRequirements); n > 0 {
-			creds = fmt.Sprintf("%d credential(s)", n)
-		}
-		rows = append(rows, []string{t.Name, t.ID, taskCommandLine(t.TaskSpec), creds})
-	}
-	p.grid("", rows)
-	return p.flush(w)
-}
-
-func renderResource(p *textPage, r app.Resource) {
-	p.line("%s (%s)", r.Identity, r.ID)
-	p.field("Purpose", r.Purpose)
-	p.line("Kind: %s, stage %s", r.Kind, r.Stage)
-	p.line("Storage: %s", r.Policy.Storage)
-	if len(r.Endpoints) > 0 {
-		p.line("Endpoints: %s", strings.Join(r.Endpoints, ", "))
-	}
-	p.field("Network", r.Network)
-	if len(r.Platforms) > 0 {
-		p.line("Platforms: %s", strings.Join(r.Platforms, ", "))
-	}
-}
-
-func renderResourceList(w io.Writer, r app.ResourceList) error {
-	var p textPage
-	if len(r.Resources) == 0 {
-		p.line("No Resources in %s.", r.Project.Slug)
-		return p.flush(w)
-	}
-	rows := [][]string{{"IDENTITY", "UUID", "KIND/STAGE", "STORAGE", "PURPOSE"}}
-	for _, res := range r.Resources {
-		rows = append(rows, []string{res.Identity, res.ID, res.Kind + "/" + res.Stage, res.Policy.Storage, res.Purpose})
-	}
-	p.grid("", rows)
-	return p.flush(w)
-}
-
-func observationLine(o app.Observation) string {
-	return fmt.Sprintf("%s %s %s (%s)", o.ObservedAt, o.Status, o.Scope.Target, o.Tool)
-}
-
-func renderResourceDetail(w io.Writer, r app.ResourceDetail) error {
-	var p textPage
-	renderResource(&p, r.Resource)
-	route := "Route: " + r.Route.Status
-	if r.Route.Endpoint != "" {
-		route += " " + r.Route.Endpoint
-	}
-	if r.Route.Proxy != "" {
-		route += " via proxy " + r.Route.Proxy
-	}
-	if r.Route.Source != "" {
-		route += " (" + r.Route.Source + ")"
-	}
-	p.line("%s", route)
-	if len(r.Observations) > 0 {
-		p.line("Last check: %s", observationLine(r.Observations[0]))
-	}
-	return p.flush(w)
+	return strings.Join(out, ", ")
 }
 
 func providerLabel(pp provider.Profile) string {
@@ -279,52 +115,310 @@ func locatorLabel(l provider.Locator) string {
 	return fmt.Sprintf("%s:%s%s#%s", l.ProjectID, l.Environment, l.Path, l.Key)
 }
 
+func profileLabel(p *app.SelectedProfile) string {
+	if p == nil {
+		return "none"
+	}
+	return p.Name + " (" + p.Origin + ")"
+}
+
+func renderProject(p *textPage, r app.Project) {
+	p.line("%s (%s)", r.Slug, r.ID)
+	p.field("Summary", oneLine(r.Summary))
+	p.field("Remotes", list(r.Remotes))
+	p.field("Subdirectory", oneLine(r.Subdir))
+	p.field("Tags", list(r.Tags))
+	for _, l := range r.Links {
+		p.line("Link: %s %s", l.TargetSlug, dash(oneLine(l.Purpose)))
+	}
+}
+
+func renderBind(w io.Writer, r app.BindResult) error {
+	var p textPage
+	renderProject(&p, r.Project)
+	p.line("Checkout: %s", oneLine(r.Binding.Path))
+	return p.flush(w)
+}
+
+func renderProjectList(w io.Writer, r app.ListResult) error {
+	var p textPage
+	if len(r.Projects) == 0 {
+		p.line("No Projects bound.")
+		return p.flush(w)
+	}
+	rows := [][]string{}
+	for _, project := range r.Projects {
+		rows = append(rows, []string{project.Slug, project.ID, oneLine(project.Summary)})
+	}
+	p.grid("", rows)
+	return p.flush(w)
+}
+
+func renderInspect(w io.Writer, r app.InspectResult) error {
+	var p textPage
+	renderProject(&p, r.Project)
+	if res := r.Resolution; res != nil {
+		p.line("Resolved from: %s (%s)", res.Source, oneLine(res.Directory))
+		p.field("Current checkout", oneLine(res.Git.CheckoutRoot))
+		p.field("Git common directory", oneLine(res.Git.CommonDir))
+		p.line("Device: %s (%s/%s)", res.Device.ID, res.Device.OS, res.Device.Arch)
+	}
+	for _, b := range r.Checkouts {
+		p.line("Checkout: %s", oneLine(b.Path))
+	}
+	renderLinks(&p, r.Topology)
+	return p.flush(w)
+}
+
+func renderLinks(p *textPage, links []app.LinkStatus) {
+	rows := [][]string{}
+	for _, l := range links {
+		where := l.Status
+		if len(l.Paths) > 0 {
+			where = list(l.Paths)
+		}
+		rows = append(rows, []string{l.TargetSlug, where, dash(oneLine(l.Purpose))})
+	}
+	p.table("Linked Projects", rows)
+}
+
+func renderContext(w io.Writer, r app.ContextResult) error {
+	var p textPage
+	if d := r.Document; d != nil {
+		p.line("%s [%s] %s", d.Name, app.ScopeName(d.Scope), oneLine(d.Title))
+		p.line("Revision: %s (updated %s, %s)", d.Revision, d.UpdatedAt, d.Policy.Storage)
+		if d.Summary != nil && *d.Summary != "" {
+			p.line("Summary: %s", oneLine(*d.Summary))
+		}
+		if d.Body != nil {
+			p.line("\n%s", strings.TrimRight(*d.Body, "\n"))
+		}
+		return p.flush(w)
+	}
+	p.line("Project: %s (%s)", r.Project.Slug, r.Project.ID)
+	p.field("Summary", oneLine(r.Project.Summary))
+	p.field("Tags", list(r.Project.Tags))
+	if e := r.Environment; e != nil {
+		p.line("Device: %s %s/%s, tags %s", e.DeviceID, e.OS, e.Arch, list(e.Tags))
+		p.field("Directory", oneLine(e.CWD))
+		p.field("Branch", oneLine(e.Branch))
+		p.line("Profile: %s", profileLabel(e.Profile))
+	}
+	if r.LastSyncAt != nil {
+		p.line("Last sync: %s", *r.LastSyncAt)
+	}
+	if t := r.Topology; t != nil {
+		p.field("Checkouts", list(t.Checkouts))
+		renderLinks(&p, t.Links)
+	}
+	prefs := [][]string{}
+	for _, pref := range r.Preferences {
+		row := []string{pref.Key, oneLine(string(pref.Value)), pref.Origin.Scope}
+		if len(pref.PeerDevices) > 0 {
+			row = append(row, "needs device tag "+pref.RequiresDeviceTag+": "+list(pref.PeerDevices))
+		}
+		for _, o := range pref.Overridden {
+			row = append(row, "overrides "+o.Scope)
+		}
+		prefs = append(prefs, row)
+	}
+	p.table("Preferences", prefs)
+	profiles := [][]string{}
+	for _, pr := range r.Profiles {
+		row := []string{pr.Name}
+		if len(pr.BranchPatterns) > 0 {
+			row = append(row, "branches "+list(pr.BranchPatterns))
+		}
+		if len(pr.Resources) > 0 {
+			row = append(row, "resources "+list(pr.Resources))
+		}
+		if len(pr.Secrets) > 0 {
+			row = append(row, "secrets "+list(pr.Secrets))
+		}
+		profiles = append(profiles, row)
+	}
+	p.table("Profiles", profiles)
+	resources := [][]string{}
+	for _, res := range r.Resources {
+		name := res.Identity
+		if res.Parent != "" {
+			name = res.Parent + "/" + name
+		}
+		resources = append(resources, []string{name, res.RouteStatus, list(res.Tags), dash(oneLine(res.Purpose))})
+	}
+	p.table("Resources", resources)
+	docs := [][]string{}
+	for _, d := range r.Documents {
+		summary := ""
+		if d.Summary != nil {
+			summary = oneLine(*d.Summary)
+		}
+		scope := d.Scope
+		if d.Local {
+			scope += ", local"
+		}
+		docs = append(docs, []string{d.Name, "[" + scope + "]", oneLine(d.Title), dash(summary)})
+	}
+	p.table("Documents", docs)
+	if r.Environment == nil && len(docs) == 0 {
+		p.line("No documents.")
+	}
+	if r.Truncated {
+		p.line("\nMore entries: --cursor %s", r.NextCursor)
+	}
+	return p.flush(w)
+}
+
+func renderContextReceipt(w io.Writer, r app.ContextReceipt) error {
+	var p textPage
+	state := "unchanged"
+	switch {
+	case r.Created:
+		state = "created"
+	case r.Changed:
+		state = "updated"
+	}
+	d := r.Document
+	if d.Deleted {
+		state = "deleted"
+	}
+	p.line("%s [%s] %s, revision %s (%s)", d.Name, app.ScopeName(d.Scope), state, d.Revision, d.Policy.Storage)
+	return p.flush(w)
+}
+
+func renderResource(p *textPage, r app.Resource, parent *app.Resource) {
+	p.line("%s (%s)", r.Identity, r.ID)
+	if parent != nil {
+		p.line("Parent: %s", parent.Identity)
+	}
+	p.field("Purpose", oneLine(r.Purpose))
+	p.line("Storage: %s", r.Policy.Storage)
+	p.field("Endpoints", list(r.Endpoints))
+	p.field("Tags", list(r.Tags))
+	p.field("Requires device tags", list(r.RequiresTags))
+	keys := make([]string, 0, len(r.Attributes))
+	for k := range r.Attributes {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		p.line("Attribute %s: %s", k, oneLine(r.Attributes[k]))
+	}
+}
+
+func renderResourceList(w io.Writer, r app.ResourceList) error {
+	var p textPage
+	if len(r.Resources) == 0 {
+		p.line("No Resources in %s.", r.Project.Slug)
+		return p.flush(w)
+	}
+	parents := map[string]string{}
+	for _, res := range r.Resources {
+		parents[res.ID] = res.Identity
+	}
+	rows := [][]string{{"NAME", "PARENT", "STORAGE", "ENDPOINTS", "PURPOSE"}}
+	for _, res := range r.Resources {
+		rows = append(rows, []string{res.Identity, parents[res.ParentID], res.Policy.Storage, list(res.Endpoints), oneLine(res.Purpose)})
+	}
+	p.grid("", rows)
+	return p.flush(w)
+}
+
+func observationLine(o app.Observation) string {
+	return fmt.Sprintf("%s %s %s (%s)", o.ObservedAt, o.Status, o.Scope.Target, o.Tool)
+}
+
+func renderResourceDetail(w io.Writer, r app.ResourceDetail) error {
+	var p textPage
+	renderResource(&p, r.Resource, r.Parent)
+	route := "Route: " + r.Route.Status
+	if r.Route.Endpoint != "" {
+		route += " " + r.Route.Endpoint
+	}
+	if r.Route.Proxy != "" {
+		route += " via proxy " + r.Route.Proxy
+	}
+	if r.Route.Source != "" {
+		route += " (" + r.Route.Source + ")"
+	}
+	if len(r.Route.MissingTags) > 0 {
+		route += "; this device lacks " + list(r.Route.MissingTags)
+	}
+	p.line("%s", route)
+	if len(r.Observations) > 0 {
+		p.line("Last check: %s", observationLine(r.Observations[0]))
+	}
+	return p.flush(w)
+}
+
+func renderObservation(w io.Writer, o app.Observation) error {
+	var p textPage
+	p.line("%s", observationLine(o))
+	return p.flush(w)
+}
+
+func bindingName(b app.SecretBinding) string {
+	if b.Resource != "" {
+		return b.Resource + ":" + b.Alias
+	}
+	return b.Alias
+}
+
 func renderSecretList(w io.Writer, r app.SecretList) error {
 	var p textPage
 	if len(r.Bindings) == 0 {
 		p.line("No SecretBindings in %s.", r.Project.Slug)
 		return p.flush(w)
 	}
-	rows := [][]string{{"ALIAS", "UUID", "PROVIDER", "LOCATOR", "TYPE"}}
+	rows := [][]string{{"SECRET", "PROVIDER", "LOCATOR", "TRUST"}}
 	for _, b := range r.Bindings {
-		rows = append(rows, []string{b.Alias, b.ID, providerLabel(b.ProviderProfile), locatorLabel(b.Locator), b.Type})
+		rows = append(rows, []string{bindingName(b), providerLabel(b.ProviderProfile), locatorLabel(b.Locator), b.TrustMode})
 	}
 	p.grid("", rows)
 	return p.flush(w)
 }
 
-func renderSecretStatus(w io.Writer, r app.SecretStatus) error {
+func renderSecretStatus(w io.Writer, r app.SecretStatusReport) error {
 	var p textPage
-	p.line("%s / %s (Profile %s)", r.Task, r.Requirement, r.Profile)
-	if !r.Bound || r.Binding == nil {
-		p.line("Bound: no — map one with ctxferry secret bind %s %s", r.Task, r.Requirement)
-		return p.flush(w)
+	p.line("Profile: %s", profileLabel(r.Profile))
+	if len(r.Secrets) == 0 {
+		p.line("No secrets referenced.")
 	}
-	p.line("Bound: %s via %s, %s", r.Binding.Alias, providerLabel(r.Binding.ProviderProfile), locatorLabel(r.Binding.Locator))
-	auth := flag(r.Authenticated)
-	if r.Authentication != nil && r.Authentication.State != "" {
-		auth += " (" + string(r.Authentication.State) + ")"
+	for _, s := range r.Secrets {
+		p.line("\n%s", s.Ref)
+		if s.Binding == nil {
+			p.line("  Bound: no — bind it with ctxferry secret bind")
+		} else {
+			p.line("  Bound: via %s, %s", providerLabel(s.Binding.ProviderProfile), locatorLabel(s.Binding.Locator))
+		}
+		if s.RouteStatus != "" {
+			p.line("  Resource route: %s", s.RouteStatus)
+		}
+		auth := flag(s.Authenticated)
+		if s.Authentication != nil && s.Authentication.State != "" {
+			auth += " (" + string(s.Authentication.State) + ")"
+		}
+		p.line("  Provider authenticated: %s", auth)
+		p.line("  Entry retrievable: %s", flag(s.EntryRetrievable))
+		if s.Error != nil {
+			p.line("  %s: %s", s.Error.Code, oneLine(s.Error.Message))
+		}
 	}
-	p.line("Provider authenticated: %s", auth)
-	p.line("Entry retrievable: %s", flag(r.EntryRetrievable))
-	if r.ResourceSlot == "" {
-		p.line("Resource reachable: not applicable (standalone credential)")
-		return p.flush(w)
-	}
-	reachable := flag(r.ResourceReachable)
-	if r.ReachabilitySeenAt != "" {
-		reachable += " (observed " + r.ReachabilitySeenAt + ")"
-	}
-	p.line("Resource reachable: %s", reachable)
+	p.line("\nReady: %t", r.Ready)
 	return p.flush(w)
 }
 
 func renderSecretBind(w io.Writer, r app.SecretBindResult) error {
 	var p textPage
-	p.line("Profile %s maps requirement %s of Task %s to binding %s", r.Profile, r.Mapping.Requirement, r.Mapping.TaskID, r.Mapping.BindingID)
-	if b := r.Binding; b != nil {
-		p.line("Binding: %s via %s, %s", b.Alias, providerLabel(b.ProviderProfile), locatorLabel(b.Locator))
+	b := r.Binding
+	state := "unchanged"
+	if r.Created {
+		state = "created"
+	} else if r.Changed {
+		state = "updated"
 	}
+	p.line("%s %s: %s, %s (%s)", bindingName(b), state, providerLabel(b.ProviderProfile), locatorLabel(b.Locator), b.TrustMode)
+	p.line("Use it in a Profile env template as {{secret.%s}}", b.Ref())
 	return p.flush(w)
 }
 
@@ -337,54 +431,132 @@ func renderProviderLogin(w io.Writer, r app.ProviderLoginResult) error {
 	return p.flush(w)
 }
 
+func renderProviders(w io.Writer, r app.ProviderList) error {
+	var p textPage
+	if len(r.Providers) == 0 {
+		p.line("No named providers. Add one with ctxferry provider add.")
+		return p.flush(w)
+	}
+	rows := [][]string{{"NAME", "PROVIDER", "METHOD", "PROJECT", "ENVIRONMENT"}}
+	for _, e := range r.Providers {
+		rows = append(rows, []string{e.Name, e.Provider, e.Method, e.ProjectID, e.Environment})
+	}
+	p.grid("", rows)
+	return p.flush(w)
+}
+
 func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 	var p textPage
-	p.line("%s (%s): %s", r.Task, r.TaskID, r.State)
-	p.field("Profile", r.Profile)
+	p.line("Profile %s in %s: %s", dashless(r.Profile), oneLine(r.RepoScope), r.State)
 	p.field("Enabled at", r.EnabledAt)
 	if d := r.Definition; d != nil {
-		p.line("Command: %s", taskCommandLine(app.TaskSpec{Program: d.Program, Argv: d.Argv}))
-		p.line("Checkout: %s", oneLine(d.CheckoutRoot))
-		p.line("Membership: %s (Repository %s, root %s)", d.MembershipID, d.RepositoryID, oneLine(d.MembershipRoot))
-		p.line("Working directory: %s", oneLine(d.WorkingDirectory))
-		p.line("Custom commands: %t", d.AllowCustomCommand)
 		p.field("Profile UUID", d.ProfileID)
-		// Every reviewed field of each delivery, so a first approval shows the
-		// whole mapping before an enable token is used.
-		for _, c := range d.Credentials {
-			p.line("\nCredential %s -> %s", c.Requirement, c.Env)
-			p.line("  Purpose: %s, type %s", c.Purpose, c.Type)
-			if c.ResourceSlot == "" {
-				p.line("  Standalone: no Resource")
-			} else {
-				p.line("  Resource slot %s -> Resource %s (%s)", c.ResourceSlot, c.ResourceID, c.ResourcePurpose)
-			}
-			p.line("  SecretBinding %s via %s, %s", c.BindingID, providerLabel(c.ProviderProfile), locatorLabel(c.Locator))
+		p.field("Subdirectory", oneLine(d.Subdir))
+		keys := make([]string, 0, len(d.Env))
+		for k := range d.Env {
+			keys = append(keys, k)
 		}
-	}
-	if r.CustomCommands {
-		p.line("\nWarning: exec may run any caller-chosen program with these credentials.")
+		slices.Sort(keys)
+		for _, k := range keys {
+			p.line("Env %s = %s", k, oneLine(d.Env[k]))
+		}
+		// Every reviewed field of each binding, so a first approval shows the
+		// whole delivery before an enable token is used.
+		for _, b := range d.Bindings {
+			p.line("\nSecret %s (%s, %s)", b.Ref, b.ID, b.TrustMode)
+			p.field("  Resource", b.ResourceID)
+			p.line("  Via %s, %s", providerLabel(b.ProviderProfile), locatorLabel(b.Locator))
+		}
 	}
 	changes := [][]string{}
 	for _, c := range r.Changes {
-		changes = append(changes, []string{c.Field, string(c.Enabled), "->", string(c.Current)})
+		changes = append(changes, []string{c.Field, oneLine(string(c.Enabled)), "->", oneLine(string(c.Current))})
 	}
 	p.table("Changed since enabled", changes)
-	if r.Preview != "" && r.State != "enabled" {
+	if r.Preview != "" && r.State != "enabled" && r.State != "not-required" {
 		p.line("\nPreview token: %s", r.Preview)
-		p.line("Enable with ctxferry task trust enable %s --preview %s, repeating any --profile or --checkout given here.", r.Task, r.Preview)
+		enable := "ctxferry trust enable --preview " + r.Preview
+		if r.Profile != "" {
+			enable += " --profile " + shellWord(r.Profile)
+		}
+		p.line("Enable with %s", enable)
 	}
 	return p.flush(w)
 }
 
-func renderObservation(w io.Writer, o app.Observation) error {
+func dashless(s string) string {
+	if s == "" {
+		return "(none)"
+	}
+	return oneLine(s)
+}
+
+func renderLease(w io.Writer, r app.LeaseReceipt) error {
 	var p textPage
-	p.line("%s", observationLine(o))
+	uses := "any number of runs"
+	if r.Uses >= 0 {
+		uses = fmt.Sprintf("%d run(s)", r.Uses)
+	}
+	p.line("Granted %s until %s", uses, r.ExpiresAt)
+	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Profile: r.Request.Profile, Dir: r.Request.RepoScope, Bindings: r.Request.Bindings})
 	return p.flush(w)
 }
 
-func renderResourceMapping(w io.Writer, m app.ResourceMapping) error {
+func renderDevices(w io.Writer, r app.DeviceList) error {
 	var p textPage
-	p.line("Task %s slot %s -> Resource %s", m.TaskID, m.Slot, m.ResourceID)
+	p.line("This device: %s (%s/%s), tags %s", r.Device.ID, r.Device.OS, r.Device.Arch, list(r.Tags))
+	rows := [][]string{}
+	for _, d := range r.Devices {
+		rows = append(rows, []string{d.ID, oneLine(d.Name), d.OS + "/" + d.Arch, list(d.Tags)})
+	}
+	p.table("Devices", rows)
+	return p.flush(w)
+}
+
+func renderProfile(p *textPage, r app.Profile) {
+	p.line("Profile %s (%s)", r.Name, r.ID)
+	p.field("Branch patterns", list(r.BranchPatterns))
+	keys := make([]string, 0, len(r.Env))
+	for k := range r.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		p.line("  %s = %s", k, oneLine(r.Env[k]))
+	}
+}
+
+func renderProfiles(w io.Writer, r app.ProfileList) error {
+	var p textPage
+	p.line("Active: %s", profileLabel(r.Profile))
+	p.field("Branch", oneLine(r.Branch))
+	for _, pr := range r.Profiles {
+		p.line("")
+		renderProfile(&p, pr)
+	}
+	return p.flush(w)
+}
+
+func renderProfileSelection(w io.Writer, r app.ProfileSelection) error {
+	var p textPage
+	p.line("Checkout %s: Profile %s", oneLine(r.Checkout.Root), profileLabel(r.Profile))
+	return p.flush(w)
+}
+
+func renderConfiguration(w io.Writer, r app.ConfigurationExplanation) error {
+	var p textPage
+	p.line("Project %s, Profile %s", r.Project.Slug, profileLabel(r.Profile))
+	rows := [][]string{}
+	for _, v := range r.Values {
+		row := []string{v.Key, oneLine(string(v.Value)), v.Origin.Scope}
+		for _, o := range v.Overridden {
+			row = append(row, "overrides "+o.Scope)
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		p.line("No configuration set.")
+	}
+	p.grid("", rows)
 	return p.flush(w)
 }

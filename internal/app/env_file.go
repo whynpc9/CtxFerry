@@ -58,7 +58,7 @@ func readEnvFile(path string) (envFile, error) {
 		}
 		key, value, assignment := bytes.Cut(line, []byte("="))
 		key = bytes.TrimRight(key, " \t")
-		if !assignment || len(key) > 128 || !environmentName.Match(key) {
+		if !assignment || len(key) > 128 || !envName.Match(key) {
 			return envFile{}, invalidEnvLine(lineNumber)
 		}
 		value, literal := envLiteral(bytes.TrimLeft(value, " \t"))

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -22,7 +24,7 @@ func TestConnectionAndAtomicity(t *testing.T) {
 	}
 	sentinel := errors.New("insertion failed")
 	e = Write(ctx, db, func(c *sql.Conn) error {
-		if _, e := c.ExecContext(ctx, "INSERT INTO projects VALUES('id','slug','time')"); e != nil {
+		if _, e := c.ExecContext(ctx, "INSERT INTO projects(id,slug,created_at) VALUES('id','slug','time')"); e != nil {
 			return e
 		}
 		return sentinel
@@ -36,30 +38,46 @@ func TestConnectionAndAtomicity(t *testing.T) {
 	}
 }
 
-func TestV1MigrationPreservesBindings(t *testing.T) {
-	ctx := context.Background()
+// legacyCatalog writes a catalog at an earlier schema version, exactly as that
+// version created it, and returns its data root.
+func legacyCatalog(t *testing.T, version int, data string) string {
+	t.Helper()
 	root := t.TempDir()
-	db, e := Open(ctx, root, true)
-	if e != nil {
+	path := Path(root)
+	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		t.Fatal(e)
 	}
-	// Recreate precisely the old schema rather than merely changing its version.
-	_, e = db.Exec(`DROP TABLE artifact_observations; DROP TABLE execution_trust; DROP TABLE resource_observations; DROP TABLE resource_routes; DROP TABLE sync_baselines; DROP TABLE sync_outbox; DROP TABLE project_subscriptions; DROP TABLE sync_config; DROP TABLE sync_state; DROP TABLE sync_previews; DROP TABLE export_identities; DROP TABLE context_fts; DROP TABLE context_bodies; DROP TABLE records; DROP TABLE checkout_bindings; DROP TABLE memberships; DROP TABLE repository_aliases; DROP TABLE repositories;` + schema + `
- INSERT INTO projects VALUES('project','old','time');
- INSERT INTO checkout_bindings VALUES('binding','project','device','/old/path','time');`)
-	if e != nil {
-		t.Fatal(e)
-	}
-	db.Close()
-	db, e = Open(ctx, root, false)
+	db, _, e := openCatalog(context.Background(), path, "rwc")
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer db.Close()
-	var id string
-	var membership sql.NullString
-	if e = db.QueryRow("SELECT id,membership_id FROM checkout_bindings WHERE project_id='project'").Scan(&id, &membership); e != nil || id != "binding" || membership.Valid {
-		t.Fatal(id, membership, e)
+	for v := 0; v < version; v++ {
+		if _, e = db.Exec(legacySchemas[v]); e != nil {
+			t.Fatal(v, e)
+		}
+	}
+	if _, e = db.Exec(data); e != nil {
+		t.Fatal(e)
+	}
+	return root
+}
+
+func TestV1MigrationPreservesBindings(t *testing.T) {
+	ctx := context.Background()
+	root := legacyCatalog(t, 1, `INSERT INTO projects VALUES('project','old','time');
+ INSERT INTO checkout_bindings VALUES('binding','project','device','/old/path','time');`)
+	db, e := Open(ctx, root, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	var id, path, subdir string
+	if e = db.QueryRow("SELECT id,path FROM checkout_bindings WHERE project_id='project'").Scan(&id, &path); e != nil || id != "binding" || path != "/old/path" {
+		t.Fatal(id, path, e)
+	}
+	if e = db.QueryRow("SELECT subdir FROM projects WHERE id='project'").Scan(&subdir); e != nil || subdir != "." {
+		t.Fatal(subdir, e)
 	}
 	var v int
 	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != schemaVersion {
@@ -69,20 +87,9 @@ func TestV1MigrationPreservesBindings(t *testing.T) {
 
 func TestV5MigrationPreservesPendingOperations(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	db, e := Open(ctx, root, true)
-	if e != nil {
-		t.Fatal(e)
-	}
-	_, e = db.Exec(`DROP TABLE resource_observations; DROP TABLE resource_routes; DROP TABLE sync_conflicts; DROP TABLE sync_objects; DROP TABLE sync_tombstones; DROP TABLE sync_blocked;
- INSERT INTO sync_state(singleton,epoch,pending) VALUES(1,'epoch','pinned candidate');
- INSERT INTO sync_outbox VALUES('record',x'62617365',x'6c6f63616c','operation','epoch');
- DROP TABLE artifact_observations; ALTER TABLE sync_state DROP COLUMN history_bytes; PRAGMA user_version=5;`)
-	if e != nil {
-		t.Fatal(e)
-	}
-	db.Close()
-	db, e = Open(ctx, root, false)
+	root := legacyCatalog(t, 5, `INSERT INTO sync_state(singleton,epoch,pending) VALUES(1,'epoch','pinned candidate');
+ INSERT INTO sync_outbox VALUES('record',x'62617365',x'6c6f63616c','operation','epoch');`)
+	db, e := Open(ctx, root, false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -97,23 +104,13 @@ func TestV5MigrationPreservesPendingOperations(t *testing.T) {
 	}
 }
 
-// A v8 store gains an empty device-local trust table and keeps pending work.
-func TestV8MigrationStartsWithoutApprovals(t *testing.T) {
+// A v14 store loses its v1 approvals: trust v2 is keyed by repository scope.
+func TestV14MigrationStartsWithoutApprovals(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	db, e := Open(ctx, root, true)
-	if e != nil {
-		t.Fatal(e)
-	}
-	_, e = db.Exec(`DROP TABLE execution_trust;
- INSERT INTO sync_state(singleton,epoch,pending) VALUES(1,'epoch','');
+	root := legacyCatalog(t, 14, `INSERT INTO sync_state(singleton,epoch,pending) VALUES(1,'epoch','');
  INSERT INTO sync_outbox VALUES('record',x'62617365',x'6c6f63616c','operation','epoch');
- DROP TABLE artifact_observations; ALTER TABLE sync_state DROP COLUMN history_bytes; PRAGMA user_version=8;`)
-	if e != nil {
-		t.Fatal(e)
-	}
-	db.Close()
-	db, e = Open(ctx, root, false)
+ INSERT INTO execution_trust VALUES('device','task','profile','/root','/root','digest','{}','time');`)
+	db, e := Open(ctx, root, false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -124,6 +121,9 @@ func TestV8MigrationStartsWithoutApprovals(t *testing.T) {
 		t.Fatal(v, e)
 	}
 	if e = db.QueryRow("SELECT count(*) FROM execution_trust").Scan(&approvals); e != nil || approvals != 0 {
+		t.Fatal(approvals, e)
+	}
+	if e = db.QueryRow("SELECT count(*) FROM trust_leases").Scan(&approvals); e != nil || approvals != 0 {
 		t.Fatal(approvals, e)
 	}
 	if e = db.QueryRow("SELECT proposed FROM sync_outbox WHERE id='record'").Scan(&local); e != nil || string(local) != "local" {

@@ -31,22 +31,22 @@ func gitHarness(t *testing.T) *testcli.Harness {
 	}
 	h := testcli.New(t, binary)
 	h.GitPath = filepath.Dir(path)
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	git(t, h, "init")
 	git(t, h, "commit", "--allow-empty", "-m", "initial")
 	return h
 }
 func bind(t *testing.T, h *testcli.Harness, args ...string) testcli.Response {
 	t.Helper()
-	return h.Run(t, append([]string{"project", "bind", ".", "--format=json"}, args...)...).Success(t)
+	return h.Run(t, append([]string{"project", "bind", ".", "--json"}, args...)...).Success(t)
 }
 func inspect(t *testing.T, h *testcli.Harness) testcli.Response {
 	t.Helper()
-	return h.Run(t, "project", "inspect", "--format=json").Success(t)
+	return h.Run(t, "project", "inspect", "--json").Success(t)
 }
 func unbound(t *testing.T, h *testcli.Harness) map[string]any {
 	t.Helper()
-	r := h.Run(t, "project", "inspect", "--format=json")
+	r := h.Run(t, "project", "inspect", "--json")
 	failure(t, r, "project-unbound")
 	var v struct {
 		Error struct{ Details map[string]any }
@@ -70,9 +70,9 @@ func TestWorktreesAndMemberships(t *testing.T) {
 	admin := bind(t, h, "--slug=admin")
 	h.Dir = filepath.Join(root, "web")
 	web := bind(t, h, "--slug=web")
-	repo := obj(t, api, "binding")["repositoryId"].(string)
-	if obj(t, web, "binding")["repositoryId"] != repo {
-		t.Fatal("common-dir repository not reused")
+	repo := obj(t, api, "binding")["gitCommonDir"].(string)
+	if obj(t, web, "binding")["gitCommonDir"] != repo || obj(t, api, "project")["subdir"] != "services/api" {
+		t.Fatal("bindings do not share the clone's common directory", api, web)
 	}
 	h.Dir = root
 	wt := filepath.Join(filepath.Dir(root), "worktree")
@@ -110,44 +110,42 @@ func TestWorktreesAndMemberships(t *testing.T) {
 	unbound(t, h)
 	// Explicit Project overrides every detection stage, even another path binding.
 	h.Dir = filepath.Join(wt, "web")
-	r2 := h.Run(t, "project", "inspect", "--project=api", "--format=json").Success(t)
+	r2 := h.Run(t, "project", "inspect", "--project=api", "--json").Success(t)
 	if field(t, r2, "project") != field(t, api, "project") || obj(t, r2, "resolution")["source"] != "explicit" {
 		t.Fatal(r2)
 	}
-	failure(t, h.Run(t, "project", "inspect", "--project=missing", "--format=json"), "project-not-found")
+	failure(t, h.Run(t, "project", "inspect", "--project=missing", "--json"), "project-not-found")
+	// A Project lives at one subdirectory of its repository.
 	h.Dir = wt
-	bind(t, h, "--project=api")
-	h.Dir = filepath.Join(wt, "web")
-	if field(t, inspect(t, h), "project") != field(t, api, "project") {
-		t.Fatal("path must win")
-	}
-	// Another repository can be an explicit membership of the same Project.
+	failure(t, h.Run(t, "project", "bind", ".", "--project=api", "--json"), "invalid-path")
+	// Another clone can be bound explicitly to the same Project.
 	second := filepath.Join(filepath.Dir(root), "second-repo")
-	os.Mkdir(second, 0700)
+	os.MkdirAll(filepath.Join(second, "services", "api"), 0700)
 	h.Dir = second
 	git(t, h, "init")
+	h.Dir = filepath.Join(second, "services", "api")
 	b := bind(t, h, "--project=api")
-	if field(t, b, "project") != field(t, api, "project") || obj(t, b, "binding")["repositoryId"] == repo {
-		t.Fatal("multi-repository membership")
+	if field(t, b, "project") != field(t, api, "project") || obj(t, b, "binding")["gitCommonDir"] == repo {
+		t.Fatal("second clone binding")
 	}
 }
 func TestRemoteCandidatesAndAliases(t *testing.T) {
 	h := gitHarness(t)
-	bound := bind(t, h, "--slug=api", "--remote=git@github.com:Owner/Repo.git")
-	repo := obj(t, bound, "binding")["repositoryId"].(string)
-	var bindings []map[string]any
-	if e := json.Unmarshal(inspect(t, h).Data["bindings"], &bindings); e != nil {
+	bound := bind(t, h, "--slug=api")
+	h.Run(t, "project", "remote", "add", "git@github.com:Owner/Repo.git", "--json").Success(t)
+	var checkouts []map[string]any
+	if e := json.Unmarshal(inspect(t, h).Data["checkouts"], &checkouts); e != nil {
 		t.Fatal(e)
 	}
-	if len(bindings) != 1 || bindings[0]["repositoryId"] != repo || bindings[0]["membershipId"] != obj(t, bound, "binding")["membershipId"] {
-		t.Fatal("inspection lost persisted identity", bindings)
+	if len(checkouts) != 1 || checkouts[0]["id"] != obj(t, bound, "binding")["id"] {
+		t.Fatal("inspection lost persisted identity", checkouts)
 	}
 	textBound := h.Run(t, "project", "bind", ".")
-	if !strings.Contains(textBound.Stdout, repo) {
+	if !strings.Contains(textBound.Stdout, "api") {
 		t.Fatal(textBound)
 	}
 	textInspect := h.Run(t, "project", "inspect")
-	if !strings.Contains(textInspect.Stdout, repo) {
+	if !strings.Contains(textInspect.Stdout, "Remotes: ") {
 		t.Fatal(textInspect)
 	}
 	root := h.Dir
@@ -175,7 +173,7 @@ func TestRemoteCandidatesAndAliases(t *testing.T) {
 	if text.ExitCode != 1 || !strings.Contains(text.Stderr, "Candidate: api") {
 		t.Fatal(text)
 	}
-	h.Run(t, "project", "remote", "add", repo, "https://github.com/owner/renamed.git", "--format=json").Success(t)
+	h.Run(t, "project", "remote", "add", "https://github.com/owner/renamed.git", "--project=api", "--json").Success(t)
 	git(t, h, "remote", "remove", "upstream")
 	for _, name := range []string{"repo", "renamed"} {
 		git(t, h, "config", "remote.origin.url", "https://github.com/owner/"+name)
@@ -183,23 +181,20 @@ func TestRemoteCandidatesAndAliases(t *testing.T) {
 			t.Fatal("alias lost")
 		}
 	}
-	failure(t, h.Run(t, "project", "remote", "add", repo, "https://token@github.com/owner/private.git", "--format=json"), "invalid-remote")
-	// Explicitly registering the same alias on a different Repository represents ambiguity.
-	other := bind(t, h, "--slug=other", "--remote=https://github.com/owner/repo.git")
-	if field(t, other, "project") == field(t, bound, "project") {
-		t.Fatal("auto binding")
-	}
+	failure(t, h.Run(t, "project", "remote", "add", "https://token@github.com/owner/private.git", "--project=api", "--json"), "invalid-remote")
+	// A remote identifies at most one Project at a subdirectory, so a clone
+	// of api cannot become a second Project.
+	failure(t, h.Run(t, "project", "bind", ".", "--slug=other", "--json"), "remote-conflict")
 	third := filepath.Join(filepath.Dir(root), "third")
 	os.Mkdir(third, 0700)
 	h.Dir = third
 	git(t, h, "init")
 	git(t, h, "remote", "add", "origin", "https://github.com/owner/repo.git")
-	if len(unbound(t, h)["candidates"].([]any)) != 2 {
-		t.Fatal("ambiguity hidden")
-	}
 	// Pure reads do not register the new common directory or a path binding.
-	if len(unbound(t, h)["candidates"].([]any)) != 2 {
-		t.Fatal("inspect mutated state")
+	for range 2 {
+		if len(unbound(t, h)["candidates"].([]any)) != 1 {
+			t.Fatal("inspect mutated state")
+		}
 	}
 	h.Dir = root
 	git(t, h, "remote", "add", "origin", "https://github.com/owner/repo.git")
@@ -209,7 +204,7 @@ func TestRemoteCandidatesAndAliases(t *testing.T) {
 }
 func TestUnavailableGitAndNonGit(t *testing.T) {
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	b := bind(t, h)
 	r := inspect(t, h)
 	res := obj(t, r, "resolution")
@@ -240,7 +235,7 @@ func TestGitEnvironmentCannotRedirectDiscovery(t *testing.T) {
 	if r["git"].(map[string]any)["status"] != "not-git" {
 		t.Fatal(r)
 	}
-	h.Run(t, "project", "inspect", "--project="+field(t, b, "project"), "--format=json").Success(t)
+	h.Run(t, "project", "inspect", "--project="+field(t, b, "project"), "--json").Success(t)
 }
 
 func TestEqualScopeCommonDirAmbiguity(t *testing.T) {
@@ -258,7 +253,7 @@ func TestEqualScopeCommonDirAmbiguity(t *testing.T) {
 	if len(unbound(t, h)["candidates"].([]any)) != 2 {
 		t.Fatal("equal scopes must be ambiguous")
 	}
-	failure(t, h.Run(t, "context", "explain", "--format=json"), "project-unbound")
+	failure(t, h.Run(t, "config", "show", "--json"), "project-unbound")
 }
 
 func TestRootAndSingleCharacterScope(t *testing.T) {
@@ -285,11 +280,11 @@ func TestGitRegistrationRollsBack(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer db.Close()
-	if _, e = db.Exec(`CREATE TRIGGER fail_alias BEFORE INSERT ON repository_aliases BEGIN SELECT RAISE(ABORT,'injected alias failure'); END`); e != nil {
+	if _, e = db.Exec(`CREATE TRIGGER fail_binding BEFORE INSERT ON checkout_bindings BEGIN SELECT RAISE(ABORT,'injected binding failure'); END`); e != nil {
 		t.Fatal(e)
 	}
-	failure(t, h.Run(t, "project", "bind", ".", "--remote=https://github.com/owner/repo", "--format=json"), "store-error")
-	for _, table := range []string{"projects", "checkout_bindings", "repositories", "memberships", "repository_aliases"} {
+	failure(t, h.Run(t, "project", "bind", ".", "--json"), "store-error")
+	for _, table := range []string{"projects", "checkout_bindings"} {
 		var n int
 		if e = db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); e != nil || n != 0 {
 			t.Fatal(table, n, e)
@@ -314,7 +309,7 @@ func TestForeignDeviceBindingsAreIgnored(t *testing.T) {
 	unbound(t, h)
 	h.Dir = root
 	unbound(t, h)
-	if field(t, h.Run(t, "project", "inspect", "--project="+field(t, b, "project"), "--format=json").Success(t), "project") != field(t, b, "project") {
+	if field(t, h.Run(t, "project", "inspect", "--project="+field(t, b, "project"), "--json").Success(t), "project") != field(t, b, "project") {
 		t.Fatal("explicit selector failed")
 	}
 }

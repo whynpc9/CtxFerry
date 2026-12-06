@@ -15,11 +15,13 @@ const (
 	projectOverview = iota
 	projectConfig
 	projectContext
-	projectTasks
 	projectResources
 	projectSkills
 	projectArtifacts
 )
+
+// projectTarget is the Project and the local Checkout the page reads from.
+type projectTarget struct{ ProjectID, CheckoutID string }
 
 type projectPage struct {
 	host *desktop
@@ -34,12 +36,12 @@ type projectPage struct {
 	projectChoice, checkoutChoice, profileChoice string
 	profilePending                               string
 	projects                                     []app.DesktopProject
-	target                                       app.ProjectConfigurationTarget
-	config                                       app.ProjectConfiguration
+	target                                       projectTarget
+	config                                       app.DesktopConfiguration
 	tab                                          int
 	field                                        int
 	fieldRows                                    ui.ListState
-	layer, layerChoice                           string
+	scope, scopeChoice                           string
 	catalogErr                                   error
 	configErr                                    error
 	actionErr                                    error
@@ -103,12 +105,12 @@ func (p *projectPage) refresh() {
 }
 
 func (p *projectPage) selectProject(id string) {
-	p.target = app.ProjectConfigurationTarget{ProjectID: id}
+	p.target = projectTarget{ProjectID: id}
 	if p.onSelect != nil {
 		p.onSelect(id)
 	}
 	p.tab = projectOverview
-	p.field, p.layer, p.layerChoice = 0, "device", layerLabel("device")
+	p.field, p.scope, p.scopeChoice = 0, "local", ""
 	p.fieldRows = ui.ListState{}
 	p.notice, p.profilePending, p.receipt = "", "", nil
 	if project := p.currentProject(); project != nil && len(project.Checkouts) == 1 {
@@ -121,7 +123,7 @@ func (p *projectPage) readSelection() {
 	p.actionErr = nil
 	p.editor = projectEditor{}
 	p.related = projectRelated{}
-	p.config, p.configErr = app.ProjectConfiguration{}, nil
+	p.config, p.configErr = app.DesktopConfiguration{}, nil
 	p.checkoutChoice, p.profileChoice = noProjectCheckout, noProjectProfile
 	project := p.currentProject()
 	if project != nil {
@@ -135,21 +137,36 @@ func (p *projectPage) readSelection() {
 	if project == nil || !project.Subscribed {
 		return
 	}
-	target := p.target
+	target, checkout := p.target, p.checkoutPath()
 	p.work(func() func() {
-		data, err := p.core.ReadProjectConfiguration(p.ctx, target)
+		data, err := p.core.ReadDesktopConfiguration(p.ctx, target.ProjectID, checkout)
 		return func() {
 			p.config, p.configErr = data, err
 			if err == nil && p.receipt != nil && p.receipt.target == p.target {
 				p.receipt.read = time.Now()
 			}
-			if data.Profile != nil {
-				p.profileChoice = data.Profile.Name
+			if profile := data.Explanation.Profile; profile != nil {
+				p.profileChoice = profile.Name
 			}
 			p.loadRelated()
 		}
 	})
 }
+
+// checkoutPath is the selected Checkout's directory, empty without one.
+func (p *projectPage) checkoutPath() string {
+	if project := p.currentProject(); project != nil {
+		for _, binding := range project.Checkouts {
+			if binding.ID == p.target.CheckoutID {
+				return binding.Path
+			}
+		}
+	}
+	return ""
+}
+
+// profile is the effective Profile of the selected Checkout, if any.
+func (p *projectPage) profile() *app.SelectedProfile { return p.config.Explanation.Profile }
 
 func (p *projectPage) view(c *ui.Context) {
 	if !p.started {
@@ -253,7 +270,7 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 	if !p.editor.open && p.actionErr != nil {
 		projectError(c, p.actionErr)
 	}
-	ui.Segmented(c, &p.tab, "Overview", "Configuration", "Context", "Tasks", "Resources", "Skills", "Artifacts").Label("Project sections").Disabled(p.busy)
+	ui.Segmented(c, &p.tab, "Overview", "Configuration", "Context", "Resources", "Skills", "Artifacts").Label("Project sections").Disabled(p.busy)
 	if p.tab != projectOverview && p.tab != projectConfig {
 		p.loadRelated()
 	}
@@ -264,10 +281,10 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 		if p.configErr != nil {
 			banner(c, toneBlocked, "Configuration is unavailable", "Reread the selected Project and Checkout before writing.", nil)
 			projectError(c, p.configErr)
-		} else if len(p.config.Fields) != 0 {
-			p.configurationView(c)
-		} else if p.busy {
+		} else if p.busy && p.config.Explanation.Project.ID == "" {
 			muted(c, "Reading Configuration…")
+		} else {
+			p.configurationView(c)
 		}
 	default:
 		if p.managementLink != nil {
@@ -285,8 +302,8 @@ func (p *projectPage) scopeLine(c *ui.Context, project app.DesktopProject) {
 	if p.target.CheckoutID != "" {
 		items = append(items, scopeItem{label: "Checkout", value: p.checkoutChoice, id: p.target.CheckoutID, icon: icFolder})
 	}
-	if p.config.Profile != nil {
-		items = append(items, scopeItem{label: "Profile", value: p.config.Profile.Name, icon: icLayers})
+	if profile := p.profile(); profile != nil {
+		items = append(items, scopeItem{label: "Profile", value: profile.Name, icon: icLayers})
 	}
 	scopeBar(c, items, nil)
 }
@@ -328,10 +345,9 @@ func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
 			p.profilePicker(c)
 		})
 		card(c).Children(func() {
-			cardHeader(c, icSliders, "Project tools", "Configuration, Context and Tasks keep this Checkout and Profile.", nil)
-			p.overviewTool(c, icSliders, "Configuration", "Inspect effective values, origins and writable layers.", projectConfig)
-			p.overviewTool(c, icFile, "Context", "Read available shared documents with stable scope.", projectContext)
-			p.overviewTool(c, icTasks, "Tasks", "Inspect slots, credentials and execution trust.", projectTasks)
+			cardHeader(c, icSliders, "Project tools", "Configuration and Context keep this Checkout and Profile.", nil)
+			p.overviewTool(c, icSliders, "Configuration", "Inspect effective values, their scopes and what they override.", projectConfig)
+			p.overviewTool(c, icFile, "Context", "Read Context documents by name and scope.", projectContext)
 		})
 	})
 	card(c).Children(func() {
@@ -379,12 +395,12 @@ func (p *projectPage) overviewTool(c *ui.Context, icon *ui.SVG, name, descriptio
 
 func (p *projectPage) profileChangePreview(c *ui.Context, project app.DesktopProject) {
 	current := noProjectProfile
-	if p.config.Profile != nil {
-		current = p.config.Profile.Name
+	if profile := p.profile(); profile != nil {
+		current = profile.Name
 	}
 	previewPanel(c, "Change saved Profile", "Checkout "+p.checkoutChoice+" · "+p.target.CheckoutID, []effect{
 		{toneAccent, project.Slug, current + " → " + p.profilePending},
-		{toneNeutral, "Local only", "Reloads Configuration and Context, then recomputes Task trust for this Checkout."},
+		{toneNeutral, "Local only", "Reloads Configuration and Context for this Checkout. Commands run here use the new Profile's environment."},
 	}, nil, func() {
 		ui.Row(c).Gap(sp2).Justify(ui.End).Children(func() {
 			ui.Button(c, "Cancel").OnClick(func() { p.profilePending = "" })
@@ -462,12 +478,15 @@ func (p *projectPage) checkoutPicker(c *ui.Context, project app.DesktopProject) 
 func (p *projectPage) profilePicker(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 		ui.Text(c, "Saved Profile").TextColor(tk.Muted)
-		names := append([]string{noProjectProfile}, p.config.Profiles...)
+		names := []string{noProjectProfile}
+		for _, profile := range p.config.Profiles {
+			names = append(names, profile.Name)
+		}
 		disabled := p.busy || p.target.CheckoutID == "" || p.config.CheckoutProblem != ""
 		if ui.Select(c, &p.profileChoice, names).MinWidth(0).FillWidth().Label("Select Profile").Disabled(disabled).Changed() {
 			choice := p.profileChoice
-			if p.config.Profile != nil {
-				p.profileChoice = p.config.Profile.Name
+			if profile := p.profile(); profile != nil {
+				p.profileChoice = profile.Name
 			} else {
 				p.profileChoice = noProjectProfile
 			}
@@ -476,7 +495,7 @@ func (p *projectPage) profilePicker(c *ui.Context) {
 			}
 		}
 		if !p.busy && disabled && len(p.config.Profiles) != 0 {
-			ui.Text(c, strings.Join(p.config.Profiles, ", ")).MinWidth(0).Multiline(true).TextColor(tk.Muted).FontSize(12)
+			ui.Text(c, strings.Join(names[1:], ", ")).MinWidth(0).Multiline(true).TextColor(tk.Muted).FontSize(12)
 		}
 	})
 }
@@ -486,20 +505,20 @@ func (p *projectPage) selectProfile(name string) {
 		return
 	}
 	p.receipt = nil
-	target := p.target
+	project, checkout := p.target.ProjectID, p.checkoutPath()
 	p.actionErr = nil
 	p.work(func() func() {
-		selection, err := p.core.SelectProjectCheckoutProfile(p.ctx, target, name)
+		selection, err := p.core.SelectProfile(p.ctx, project, checkout, name)
 		return func() {
 			if err != nil {
 				p.profileChoice = noProjectProfile
-				if p.config.Profile != nil {
-					p.profileChoice = p.config.Profile.Name
+				if profile := p.profile(); profile != nil {
+					p.profileChoice = profile.Name
 				}
 				p.actionErr = err
 				return
 			}
-			checkout := "Checkout " + selection.Checkout.Path
+			checkout := "Checkout " + checkout
 			label := "Cleared the local Profile for " + checkout
 			if selection.Profile != nil {
 				label = "Saved Profile " + selection.Profile.Name + " for " + checkout
@@ -516,8 +535,10 @@ func projectError(c *ui.Context, err error) {
 	switch problem.Code {
 	case "store-error":
 		message = "The local Workspace could not be read or written. Refresh and retry."
-	case "configuration-changed", "override-not-found":
-		message = "Configuration changed. Reread it and review a fresh preview."
+	case "configuration-changed", "conflict":
+		message = "Configuration changed. Reread it and review the change again."
+	case "ambiguous-config":
+		message = "Two Project tags set this key differently. Set it at the Project, Profile or local scope."
 	case "profile-not-found":
 		message = "The selected Profile no longer exists. Choose another Profile for this Checkout."
 	case "store-busy":

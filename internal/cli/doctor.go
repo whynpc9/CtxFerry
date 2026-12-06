@@ -31,7 +31,7 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 		check app.DoctorCheck
 	}{
 		{"CLI", r.CLI}, {"Catalog", r.Catalog}, {"Directory binding", r.DirectoryBinding.DoctorCheck},
-		{"Path resolution", r.PathResolution.DoctorCheck}, {"Working directory", r.PathResolution.WorkingDirectory},
+		{"Path resolution", r.PathResolution.DoctorCheck}, {"Checkout resolution", r.PathResolution.CheckoutResolution},
 		{"Git authentication", r.GitAuth.DoctorCheck}, {"Provider profiles", r.ProviderAuth.DoctorCheck},
 		{"Last sync", r.LastSync.DoctorCheck}, {"Secure credential storage", r.CredentialStore}, {"Background sync", r.BackgroundSync},
 		{"Resources", r.Resources.DoctorCheck},

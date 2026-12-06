@@ -44,11 +44,11 @@ const privateMetadata = `{"id":42,"full_name":"example/context","private":true}`
 
 func enableSync(t *testing.T, h *testcli.Harness) testcli.Response {
 	t.Helper()
-	return h.Run(t, "sync", "enable", "--remote=https://github.com/example/context.git", "--format=json").Success(t)
+	return h.Run(t, "sync", "enable", "--remote=https://github.com/example/context.git", "--json").Success(t)
 }
 func previewSync(t *testing.T, h *testcli.Harness) string {
 	t.Helper()
-	v := h.Run(t, "sync", "preview", "--format=json").Success(t)
+	v := h.Run(t, "sync", "preview", "--json").Success(t)
 	var id string
 	if err := json.Unmarshal(v.Data["previewId"], &id); err != nil {
 		t.Fatal(err)
@@ -62,8 +62,8 @@ func TestFirstPrivatePublish(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
-	shared := obj(t, putDoc(t, h, "shared notes", "approvedbody", "shared", "summary").Success(t), "document")
-	local := obj(t, putDoc(t, h, "localsentinel", "localbodysecret", "local-only", "full").Success(t), "document")
+	shared := obj(t, putDoc(t, h, "shared-notes", "approvedbody").Success(t), "document")
+	local := obj(t, putDoc(t, h, "localsentinel", "localbodysecret", "--local").Success(t), "document")
 	const artifactName = "local-artifact-sentinel.json"
 	const artifactContent = "local-artifact-payload-sentinel"
 	writeArtifactFile(t, filepath.Join(h.Dir, artifactName), artifactContent)
@@ -83,7 +83,7 @@ func TestFirstPrivatePublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	published := h.Run(t, "sync", "init", "--preview", preview, "--format=json").Success(t)
+	published := h.Run(t, "sync", "init", "--preview", preview, "--json").Success(t)
 	if string(published.Data["state"]) != `"synced"` {
 		t.Fatal(published)
 	}
@@ -134,7 +134,7 @@ func TestFirstPrivatePublish(t *testing.T) {
 	if !hasDoc || !hasObject {
 		t.Fatal("missing record/object")
 	}
-	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--format=json"), "already-published")
+	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "already-published")
 	// Access config and operational state never contain auth tokens.
 	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces/default/catalog.sqlite"))
 	if err != nil {
@@ -149,7 +149,7 @@ func TestFirstPrivatePublish(t *testing.T) {
 		t.Fatal("credential persisted")
 	}
 	for _, args := range [][]string{{"sync", "status"}, {"sync", "check"}} {
-		r := h.Run(t, append(args, "--format=json")...)
+		r := h.Run(t, append(args, "--json")...)
 		r.Success(t)
 		if strings.Contains(r.Stdout+r.Stderr, "credential-sentinel") {
 			t.Fatal("credential leaked")
@@ -166,11 +166,11 @@ func TestPrivacyFailsClosed(t *testing.T) {
 			if obj(t, v, "check")["gitReachable"] != true || string(v.Data["state"]) != `"unverified"` {
 				t.Fatal(v)
 			}
-			failure(t, h.Run(t, "sync", "preview", "--format=json"), "sync-disabled")
+			failure(t, h.Run(t, "sync", "preview", "--json"), "sync-disabled")
 			if remoteRefs(t, h, remote) != "" {
 				t.Fatal("upload before privacy proof")
 			}
-			putDoc(t, h, "offline", "local still works", "local-only", "full").Success(t)
+			putDoc(t, h, "offline", "local still works", "--local").Success(t)
 		})
 	}
 }
@@ -178,20 +178,20 @@ func TestPrivacyRecheckedAndPreviewStale(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
-	d := obj(t, putDoc(t, h, "shared", "sharedbody", "shared", "full").Success(t), "document")
+	d := obj(t, putDoc(t, h, "shared", "sharedbody").Success(t), "document")
 	enableSync(t, h)
 	preview := previewSync(t, h)
 	metadata.Store(`{"id":42,"full_name":"example/context","private":false}`)
-	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--format=json"), "privacy-unconfirmed")
+	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "privacy-unconfirmed")
 	metadata.Store(`{"id":43,"full_name":"example/context","private":true}`)
-	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--format=json"), "privacy-unconfirmed")
+	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "privacy-unconfirmed")
 	metadata.Store(privateMetadata)
-	putDoc(t, h, "shared", "withdrawn", "local-only", "full", d["id"].(string), "--if-revision", d["revision"].(string)).Success(t)
-	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--format=json"), "stale-preview")
+	putDoc(t, h, "shared", "withdrawn", "--local", "--if-revision", d["revision"].(string)).Success(t)
+	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "stale-preview")
 	if remoteRefs(t, h, remote) != "" {
 		t.Fatal("stale preview published")
 	}
-	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--format=json").Success(t)
+	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--json").Success(t)
 	tree := git(t, h, "--git-dir", remote, "ls-tree", "-r", "--name-only", "ctxferry-v1")
 	if strings.Contains(tree, d["id"].(string)) || strings.Contains(tree, "objects/") {
 		t.Fatal("withdrawn record or body published")
@@ -208,11 +208,11 @@ func TestExistingBranchAndPending(t *testing.T) {
 	git(t, h, "commit", "--allow-empty", "-m", "other root")
 	winner := git(t, h, "rev-parse", "HEAD")
 	git(t, h, "push", remote, "HEAD:refs/heads/ctxferry-v1")
-	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--format=json"), "incomplete")
+	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "incomplete")
 	if git(t, h, "--git-dir", remote, "rev-parse", "ctxferry-v1") != winner {
 		t.Fatal("overwrote winner")
 	}
-	status := h.Run(t, "sync", "status", "--format=json").Success(t)
+	status := h.Run(t, "sync", "status", "--json").Success(t)
 	if string(status.Data["state"]) != `"incomplete"` {
 		t.Fatal("invalid competing catalog not reported")
 	}
@@ -221,7 +221,7 @@ func TestExportRejectsUnsupportedReferences(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
-	d := obj(t, putDoc(t, h, "shared", "body", "shared", "full").Success(t), "document")
+	d := obj(t, putDoc(t, h, "shared", "body").Success(t), "document")
 	enableSync(t, h)
 	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces/default/catalog.sqlite"))
 	if err != nil {
@@ -232,7 +232,7 @@ func TestExportRejectsUnsupportedReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failure(t, h.Run(t, "sync", "preview", "--format=json"), "invalid-reference")
+	failure(t, h.Run(t, "sync", "preview", "--json"), "invalid-reference")
 	if remoteRefs(t, h, remote) != "" {
 		t.Fatal("broken dependency uploaded")
 	}
@@ -270,12 +270,12 @@ func TestSyncRejectsURLRewrite(t *testing.T) {
 	if err := os.WriteFile(path, []byte("[url \"https://evil.invalid/\"]\n\tinsteadOf = https://github.com/\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	failure(t, h.Run(t, "sync", "enable", "--remote=https://github.com/example/context", "--format=json"), "unsafe-git-config")
+	failure(t, h.Run(t, "sync", "enable", "--remote=https://github.com/example/context", "--json"), "unsafe-git-config")
 	if remoteRefs(t, h, remote) != "" {
 		t.Fatal("redirected upload")
 	}
 	for _, url := range []string{"https://token@github.com/example/context.git", "https://github.com/example/context?token=credential-sentinel", "ext::command", "-option"} {
-		r := h.Run(t, "sync", "enable", "--remote", url, "--format=json")
+		r := h.Run(t, "sync", "enable", "--remote", url, "--json")
 		failure(t, r, "invalid-remote")
 		if strings.Contains(r.Stdout+r.Stderr, "credential-sentinel") {
 			t.Fatal("credential URL echoed")
@@ -289,27 +289,27 @@ func TestPendingBeforeRejectedPushAndRestart(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
-	putDoc(t, h, "shared", "body", "shared", "full").Success(t)
+	putDoc(t, h, "shared", "body").Success(t)
 	enableSync(t, h)
 	preview := previewSync(t, h)
 	hook := filepath.Join(remote, "hooks", "pre-receive")
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho credential-sentinel >&2\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r := h.Run(t, "sync", "init", "--preview", preview, "--format=json")
+	r := h.Run(t, "sync", "init", "--preview", preview, "--json")
 	failure(t, r, "push-pending")
 	if strings.Contains(r.Stdout+r.Stderr, "credential-sentinel") {
 		t.Fatal("Git diagnostic leaked")
 	}
-	status := h.Run(t, "sync", "status", "--format=json").Success(t)
+	status := h.Run(t, "sync", "status", "--json").Success(t)
 	if string(status.Data["state"]) != `"pending"` {
 		t.Fatal("lost pending")
 	}
 	// Local-only notes stay writable; shared edits wait for reconciliation.
-	local := obj(t, putDoc(t, h, "local", "private note", "local-only", "full").Success(t), "document")
-	edited := obj(t, putDoc(t, h, "local", "edited note", "local-only", "full", local["id"].(string), "--if-revision", local["revision"].(string)).Success(t), "document")
-	failure(t, putDoc(t, h, "local", "now shared", "shared", "full", edited["id"].(string), "--if-revision", edited["revision"].(string)), "push-pending")
-	failure(t, putDoc(t, h, "another", "shared body", "shared", "full"), "push-pending")
+	local := obj(t, putDoc(t, h, "local", "private note", "--local").Success(t), "document")
+	edited := obj(t, putDoc(t, h, "local", "edited note", "--local", "--if-revision", local["revision"].(string)).Success(t), "document")
+	failure(t, putDoc(t, h, "local", "now shared", "--if-revision", edited["revision"].(string)), "push-pending")
+	failure(t, putDoc(t, h, "another", "shared body"), "push-pending")
 	// The candidate exists durably even though the remote rejected it.
 	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces/default/catalog.sqlite"))
 	if err != nil {
@@ -334,7 +334,7 @@ func TestPendingBeforeRejectedPushAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A separate CLI process retries precisely the recorded root.
-	success := h.Run(t, "sync", "init", "--preview", preview, "--format=json").Success(t)
+	success := h.Run(t, "sync", "init", "--preview", preview, "--json").Success(t)
 	if string(success.Data["head"]) != fmt.Sprintf("%q", candidate) {
 		t.Fatal("candidate regenerated")
 	}
@@ -349,7 +349,7 @@ func TestPendingBeforeRejectedPushAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Run(t, "sync", "init", "--preview", preview, "--format=json").Success(t)
+	h.Run(t, "sync", "init", "--preview", preview, "--json").Success(t)
 	if git(t, h, "--git-dir", remote, "rev-parse", "ctxferry-v1") != candidate {
 		t.Fatal("remote changed during reconciliation")
 	}
@@ -376,7 +376,7 @@ func TestSyncResolvesIsolationSymlinks(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Skipf("directory symlinks unavailable: %v", err)
 			}
-			failure(t, h.Run(t, "sync", "enable", "--remote=https://github.com/example/context", "--format=json"), "invalid-path")
+			failure(t, h.Run(t, "sync", "enable", "--remote=https://github.com/example/context", "--json"), "invalid-path")
 			if kind == "data-root" {
 				if _, err := os.Stat(filepath.Join(target, "workspaces/default/sync.git")); !os.IsNotExist(err) {
 					t.Fatal("created managed Git in checkout", err)

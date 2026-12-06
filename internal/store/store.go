@@ -18,7 +18,22 @@ var ErrNotInitialized = errors.New("workspace is not initialized; run ctxferry i
 var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
-const schemaVersion = 14
+const schemaVersion = 15
+
+// legacySchemas[v] upgrades a catalog from version v to v+1. Each step is a
+// plain SQL script that runs in one write transaction.
+var legacySchemas = []string{schema, identificationSchema, contextSchema, syncSchema, roundSchema, conflictSchema,
+	configurationSchema, resourceSchema, trustSchema, syncProgressSchema, artifactSchema, onboardingSchema,
+	artifactSyncSchema, skillSchema}
+
+// legacyVersion is the last version reached by legacySchemas alone.
+const legacyVersion = 14
+
+// Migrations convert catalog data during a schema upgrade. The application core
+// registers them so domain rules stay out of the storage package. Each runs in
+// the upgrade's transaction, after the version's additive schema and before
+// its destructive schema, so it can still read the tables the upgrade retires.
+var Migrations = map[int]func(context.Context, *sql.Conn) error{}
 
 func Path(root string) string { return filepath.Join(root, "workspaces", "default", "catalog.sqlite") }
 
@@ -60,7 +75,7 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 	if mode != "wal" {
 		return fail(fmt.Errorf("WAL unavailable: %s", mode))
 	}
-	if version < schemaVersion {
+	if version < legacyVersion {
 		err = Write(ctx, db, func(c *sql.Conn) error {
 			var v int
 			if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
@@ -69,87 +84,10 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			if v > schemaVersion {
 				return ErrUnsupportedSchema
 			}
-			if v == 0 {
-				if _, err := c.ExecContext(ctx, schema); err != nil {
+			for ; v < legacyVersion; v++ {
+				if _, err := c.ExecContext(ctx, legacySchemas[v]); err != nil {
 					return err
 				}
-				v = 1
-			}
-			if v == 1 {
-				if _, err := c.ExecContext(ctx, identificationSchema); err != nil {
-					return err
-				}
-				v = 2
-			}
-			if v == 2 {
-				if _, err := c.ExecContext(ctx, contextSchema); err != nil {
-					return err
-				}
-				v = 3
-			}
-			if v == 3 {
-				if _, err := c.ExecContext(ctx, syncSchema); err != nil {
-					return err
-				}
-				v = 4
-			}
-			if v == 4 {
-				if _, err := c.ExecContext(ctx, roundSchema); err != nil {
-					return err
-				}
-				v = 5
-			}
-			if v == 5 {
-				if _, err := c.ExecContext(ctx, conflictSchema); err != nil {
-					return err
-				}
-				v = 6
-			}
-			if v == 6 {
-				if _, err := c.ExecContext(ctx, configurationSchema); err != nil {
-					return err
-				}
-				v = 7
-			}
-			if v == 7 {
-				if _, err := c.ExecContext(ctx, resourceSchema); err != nil {
-					return err
-				}
-				v = 8
-			}
-			if v == 8 {
-				if _, err := c.ExecContext(ctx, trustSchema); err != nil {
-					return err
-				}
-				v = 9
-			}
-			if v == 9 {
-				if _, err := c.ExecContext(ctx, syncProgressSchema); err != nil {
-					return err
-				}
-				v = 10
-			}
-			if v == 10 {
-				if _, err := c.ExecContext(ctx, artifactSchema); err != nil {
-					return err
-				}
-				v = 11
-			}
-			if v == 11 {
-				if _, err := c.ExecContext(ctx, onboardingSchema); err != nil {
-					return err
-				}
-				v = 12
-			}
-			if v == 12 {
-				if _, err := c.ExecContext(ctx, artifactSyncSchema); err != nil {
-					return err
-				}
-				v = 13
-			}
-			if v == 13 {
-				_, err := c.ExecContext(ctx, skillSchema)
-				return err
 			}
 			return nil
 		})
@@ -157,7 +95,68 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 15 {
+		if err = migrateV15(ctx, db); err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
+}
+
+// migrateV15 rebuilds tables whose constraints change, which SQLite allows
+// only with foreign key enforcement off. Enforcement is a connection setting
+// that cannot change inside a transaction, so the upgrade owns its connection
+// and checks every foreign key before it commits.
+func migrateV15(ctx context.Context, db *sql.DB) error {
+	c, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if _, err = c.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	defer c.ExecContext(context.Background(), "PRAGMA foreign_keys=ON")
+	if _, err = c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	defer c.ExecContext(context.Background(), "ROLLBACK")
+	var v int
+	if err = c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	if v > schemaVersion {
+		return ErrUnsupportedSchema
+	}
+	if v == schemaVersion {
+		return nil // Another process upgraded the catalog first.
+	}
+	if _, err = c.ExecContext(ctx, profileSchema); err != nil {
+		return err
+	}
+	if migrate := Migrations[15]; migrate != nil {
+		if err = migrate(ctx, c); err != nil {
+			return err
+		}
+	}
+	if _, err = c.ExecContext(ctx, profileCleanupSchema); err != nil {
+		return err
+	}
+	rows, err := c.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	violation := rows.Next()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if violation {
+		return ErrMigrationRequired
+	}
+	_, err = c.ExecContext(ctx, "COMMIT")
+	return err
 }
 
 // Write serializes short read/modify/write operations before reading their baseline.
@@ -386,3 +385,61 @@ PRAGMA user_version=13;`
 const skillSchema = `
 CREATE TABLE IF NOT EXISTS skill_records (id TEXT PRIMARY KEY, metadata TEXT NOT NULL);
 PRAGMA user_version=14;`
+
+// profileSchema is the additive part of ADR 0002: Projects carry their
+// identity and topology, configuration and context records may be scoped to
+// the workspace or a tag, Devices carry capability tags, and execution trust
+// is keyed by Profile and repository scope.
+const profileSchema = `
+ALTER TABLE projects ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN remotes TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE projects ADD COLUMN subdir TEXT NOT NULL DEFAULT '.';
+ALTER TABLE projects ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE projects ADD COLUMN links TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE device ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, os TEXT NOT NULL, arch TEXT NOT NULL, tags TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE records_v15 (id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id), kind TEXT NOT NULL, metadata TEXT NOT NULL);
+INSERT INTO records_v15 SELECT id,project_id,kind,metadata FROM records;
+DROP TABLE records;
+ALTER TABLE records_v15 RENAME TO records;
+CREATE INDEX records_project ON records(project_id,id);
+DROP TABLE context_fts;
+CREATE VIRTUAL TABLE context_fts USING fts5(id UNINDEXED, scope UNINDEXED, content);
+ALTER TABLE resource_routes DROP COLUMN network;
+DROP TABLE local_configurations;
+CREATE TABLE local_configurations (device_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+DROP TABLE execution_trust;
+CREATE TABLE execution_trust (
+  device_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  repo_scope TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  definition TEXT NOT NULL,
+  enabled_at TEXT NOT NULL,
+  PRIMARY KEY(device_id,profile_id,repo_scope)
+);
+CREATE TABLE trust_leases (
+  token TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  repo_scope TEXT NOT NULL,
+  request TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  granted_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT '',
+  remaining INTEGER NOT NULL DEFAULT 0
+);`
+
+// profileCleanupSchema retires Repository, Membership and onboarding state
+// once their data has been folded into Projects.
+const profileCleanupSchema = `
+CREATE TABLE checkout_bindings_v15 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), device_id TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, checkout_root TEXT, git_dir TEXT, git_common_dir TEXT, UNIQUE(device_id,path));
+INSERT INTO checkout_bindings_v15 SELECT id,project_id,device_id,path,created_at,checkout_root,git_dir,git_common_dir FROM checkout_bindings;
+DROP TABLE checkout_bindings;
+ALTER TABLE checkout_bindings_v15 RENAME TO checkout_bindings;
+DROP TABLE repository_aliases;
+DROP TABLE memberships;
+DROP TABLE repositories;
+DROP TABLE onboarding;
+DROP TABLE onboarding_notes;
+PRAGMA user_version=15;`

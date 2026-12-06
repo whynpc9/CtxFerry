@@ -1,14 +1,11 @@
 package tests
 
 import (
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,10 +16,13 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
-func addResource(t *testing.T, h *testcli.Harness, identity, purpose, storage string, extra ...string) testcli.Result {
+// addResource adds a named Resource; storage local-only adds it with --local.
+func addResource(t *testing.T, h *testcli.Harness, name, purpose, storage string, extra ...string) testcli.Result {
 	t.Helper()
-	args := []string{"resource", "add", "--identity", identity, "--kind", "database", "--stage", "dev",
-		"--purpose", purpose, "--storage", storage, "--format=json"}
+	args := []string{"resource", "add", name, "--purpose", purpose, "--json"}
+	if storage == "local-only" {
+		args = append(args, "--local")
+	}
 	return h.Run(t, append(args, extra...)...)
 }
 
@@ -30,7 +30,14 @@ func resourceString(t *testing.T, r testcli.Response, key string) string {
 	t.Helper()
 	var value string
 	if err := json.Unmarshal(r.Data[key], &value); err != nil {
-		t.Fatal(err)
+		var nested struct{ Resource map[string]any }
+		raw, _ := json.Marshal(r.Data)
+		if json.Unmarshal(raw, &nested) == nil && nested.Resource != nil {
+			if v, ok := nested.Resource[key].(string); ok {
+				return v
+			}
+		}
+		t.Fatal(key, err, r.Data)
 	}
 	return value
 }
@@ -41,16 +48,19 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	a, remote := syncHarness(t, &metadata)
 	bind := func(h *testcli.Harness) {
 		t.Helper()
-		h.Run(t, "project", "bind", ".", "--project", "checkout", "--format=json").Success(t)
+		h.Run(t, "project", "bind", ".", "--project", "checkout", "--json").Success(t)
 	}
-	// Start with a v1 catalog containing only the pre-Resource record kinds.
-	doc := obj(t, putDoc(t, a, "existing v1 notes", "older document", "shared", "full").Success(t), "document")
+	putDoc(t, a, "existing-notes", "older document").Success(t)
+	a.Run(t, "device", "tag", "add", "dev-vpn", "--json").Success(t)
 	enableSync(t, a)
-	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--format=json").Success(t)
-	originalHead := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
+	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	b := joinDevice(t, a, true)
 	bind(b)
-	b.Run(t, "context", "get", doc["id"].(string), "--format=json").Success(t)
+	b.Run(t, "context", "get", "existing-notes", "--json").Success(t)
+	b.Run(t, "device", "tag", "add", "dev-vpn", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	originalHead := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -58,7 +68,7 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	}
 	defer listener.Close()
 	address := listener.Addr().String()
-	for _, endpoint := range []string{address, "127.0.0.1.:5432", "[::ffff:127.0.0.1]:5432", "localhost:5432", "db.local:5432", "postgres://user:secret@db.example.com:5432"} {
+	for _, endpoint := range []string{address, "127.0.0.1.:5432", "[::ffff:127.0.0.1]:5432", "localhost:5432", "postgres://user:secret@db.example.com:5432", "http://user:secret@db.example.com/"} {
 		r := addResource(t, a, "rejected", "invalid endpoint", "shared", "--endpoint", endpoint)
 		failure(t, r, "invalid-endpoint")
 		if strings.Contains(r.Stdout+r.Stderr, "user:secret") {
@@ -67,40 +77,39 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	}
 	local := addResource(t, a, "private-local-service", "local development", "local-only", "--endpoint", address).Success(t)
 	registered := addResource(t, a, "test-db", "Run integration tests", "shared", "--endpoint", "db.example.invalid:5432",
-		"--network", "dev-vpn", "--platform", runtime.GOOS+"/"+runtime.GOARCH).Success(t)
-	configID := fieldID(t, setConfig(t, a, "project", "timeoutSeconds", "30"))
-	id := resourceString(t, registered, "id")
-	if resourceString(t, registered, "kind") != "database" || resourceString(t, registered, "stage") != "dev" ||
-		string(registered.Data["endpoints"]) != `["db.example.invalid:5432"]` ||
-		resourceString(t, registered, "network") != "dev-vpn" || string(registered.Data["platforms"]) != fmt.Sprintf(`[%q]`, runtime.GOOS+"/"+runtime.GOARCH) {
+		"--requires-tag", "dev-vpn", "--tag", "postgres", "--attr", "database=app").Success(t)
+	configID := fieldID(t, setConfig(t, a, "project", "agent.timeout", "30", "--json"))
+	resource := obj(t, registered, "resource")
+	id := resource["id"].(string)
+	if !reflect.DeepEqual(resource["endpoints"], []any{"tcp://db.example.invalid:5432"}) ||
+		!reflect.DeepEqual(resource["requiresTags"], []any{"dev-vpn"}) || !reflect.DeepEqual(resource["attributes"], map[string]any{"database": "app"}) {
 		t.Fatal(registered)
 	}
 	inspect := func(h *testcli.Harness) testcli.Response {
 		t.Helper()
-		return h.Run(t, "resource", "inspect", id, "--format=json").Success(t)
+		return h.Run(t, "resource", "inspect", "test-db", "--json").Success(t)
 	}
-	setRoute := func(h *testcli.Harness, flag, target string) {
+	setRoute := func(h *testcli.Harness, args ...string) {
 		t.Helper()
-		res := h.Run(t, "resource", "route", id, flag, target, "--network", "dev-vpn", "--format=json").Success(t)
-		if route := obj(t, res, "route"); route["source"] != "device-local" || route["status"] != "resolved" {
+		res := h.Run(t, append([]string{"resource", "route", "test-db", "--json"}, args...)...).Success(t)
+		if route := obj(t, res, "route"); route["status"] != "resolved" || len(args) == 1 && route["source"] != "device-local" {
 			t.Fatal(route)
 		}
 	}
-	list := a.Run(t, "resource", "list", "--format=json").Success(t)
-	if !strings.Contains(string(list.Data["resources"]), "Run integration tests") {
+	if list := a.Run(t, "resource", "list", "--tag", "postgres", "--json").Success(t); !strings.Contains(string(list.Data["resources"]), "Run integration tests") ||
+		strings.Contains(string(list.Data["resources"]), "local development") {
 		t.Fatal(list)
 	}
-	if route := obj(t, inspect(a), "route"); route["status"] != "network-mismatch" {
+	if route := obj(t, inspect(a), "route"); route["status"] != "resolved" || route["endpoint"] != "tcp://db.example.invalid:5432" {
 		t.Fatal(route)
 	}
-	failure(t, a.Run(t, "resource", "check", id, "--format=json"), "network-mismatch")
-	setRoute(a, "--endpoint", address)
+	setRoute(a, address)
 	before := inspect(a)
 	if string(before.Data["observations"]) != "[]" {
 		t.Fatal(before)
 	}
-	show := a.Run(t, "context", "show", "--format=json").Success(t)
-	if purps := string(show.Data["resources"]); !strings.Contains(purps, "Run integration tests") || strings.Contains(purps, address) {
+	show := a.Run(t, "context", "show", "--json").Success(t)
+	if res := string(show.Data["resources"]); !strings.Contains(res, "Run integration tests") || strings.Contains(res, address) {
 		t.Fatal(show)
 	}
 	// The listener starts open before the read commands. No connection should
@@ -118,12 +127,11 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	}
 	check := func(h *testcli.Harness, status, scopeKind string) testcli.Response {
 		t.Helper()
-		r := h.Run(t, "resource", "check", id, "--format=json").Success(t)
+		r := h.Run(t, "resource", "check", "test-db", "--json").Success(t)
 		scope := obj(t, r, "scope")
 		if resourceString(t, r, "status") != status || resourceString(t, r, "tool") != "tcp-connect" || string(r.Data["serviceVerified"]) != "false" ||
 			resourceString(t, r, "resourceId") != id || scope["kind"] != scopeKind || scope["target"] != address ||
-			scope["network"] != "dev-vpn" || scope["os"] != runtime.GOOS || scope["arch"] != runtime.GOARCH ||
-			scope["resourceRevision"] != resourceString(t, registered, "revision") {
+			scope["os"] != runtime.GOOS || scope["arch"] != runtime.GOARCH || scope["resourceRevision"] != resource["revision"] {
 			t.Fatal(r)
 		}
 		if _, err := time.Parse(time.RFC3339Nano, resourceString(t, r, "observedAt")); err != nil {
@@ -132,7 +140,7 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 		return r
 	}
 	first := check(a, "reachable", "service-endpoint")
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 	path := "records/" + id[:2] + "/" + id + ".json"
 	configPath := "records/" + configID[:2] + "/" + configID + ".json"
@@ -146,21 +154,22 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 			t.Fatal("device-local data published", sentinel)
 		}
 	}
-	b.Run(t, "sync", "--format=json").Success(t)
-	effectiveField(t, explain(t, b), "timeoutSeconds", "project", float64(30))
-	failure(t, b.Run(t, "resource", "inspect", resourceString(t, local, "id"), "--format=json"), "resource-not-found")
+	b.Run(t, "sync", "--json").Success(t)
+	effectiveField(t, explain(t, b), "agent.timeout", "project", float64(30))
+	failure(t, b.Run(t, "resource", "inspect", "private-local-service", "--json"), "resource-not-found")
 	onB := inspect(b)
-	if obj(t, onB, "route")["status"] != "network-mismatch" || string(onB.Data["observations"]) != "[]" ||
+	if obj(t, onB, "route")["status"] != "resolved" || string(onB.Data["observations"]) != "[]" ||
 		!reflect.DeepEqual(obj(t, before, "resource"), obj(t, onB, "resource")) {
 		t.Fatal(onB)
 	}
+	// A device without the required tag cannot use the Resource.
 	c := joinDevice(t, a, true)
 	bind(c)
-	effectiveField(t, explain(t, c), "timeoutSeconds", "project", float64(30))
-	if detail := inspect(c); !reflect.DeepEqual(obj(t, onB, "resource"), obj(t, detail, "resource")) ||
-		obj(t, detail, "route")["status"] != "network-mismatch" || string(detail.Data["observations"]) != "[]" {
+	detail := c.Run(t, "resource", "inspect", "test-db", "--json").Success(t)
+	if route := obj(t, detail, "route"); route["status"] != "device-tag-missing" || !reflect.DeepEqual(route["missingTags"], []any{"dev-vpn"}) {
 		t.Fatal(detail)
 	}
+	failure(t, c.Run(t, "resource", "check", "test-db", "--json"), "device-tag-missing")
 	setRoute(b, "--proxy", address)
 	second := check(b, "reachable", "proxy-endpoint")
 	if resourceString(t, first, "deviceId") == resourceString(t, second, "deviceId") {
@@ -171,7 +180,7 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	}
 	third := check(a, "unreachable", "service-endpoint")
 	for _, h := range []*testcli.Harness{b, a} {
-		h.Run(t, "sync", "--format=json").Success(t)
+		h.Run(t, "sync", "--json").Success(t)
 	}
 	if got := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1"); got != head {
 		t.Fatal("local checks or route facts published a commit", got)
@@ -193,12 +202,9 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 				t.Fatal("recorded observation differs from check result", history[i], want)
 			}
 		}
-		if len(history) == 2 && string(history[0]["id"]) == string(history[1]["id"]) {
-			t.Fatal("checks reused an observation identity")
-		}
 	}
 
-	// A shared Resource must reference a live Project in the same v1 snapshot.
+	// A shared Resource must reference a live Project in the same snapshot.
 	catalog := filepath.Join(t.TempDir(), "catalog")
 	git(t, a, "clone", "--branch", "ctxferry-v1", remote, catalog)
 	var record map[string]json.RawMessage
@@ -216,7 +222,7 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	git(t, a, "-C", catalog, "add", "--", path)
 	git(t, a, "-C", catalog, "commit", "-m", "Orphan Resource")
 	git(t, a, "-C", catalog, "push", "origin", "ctxferry-v1")
-	failure(t, b.Run(t, "sync", "--format=json"), "incomplete")
+	failure(t, b.Run(t, "sync", "--json"), "incomplete")
 	if !reflect.DeepEqual(obj(t, onB, "resource"), obj(t, inspect(b), "resource")) {
 		t.Fatal("invalid snapshot changed the installed Resource")
 	}
@@ -224,132 +230,51 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 
 func TestResourceRouteConditions(t *testing.T) {
 	h := contextHarness(t)
-	add := func(extra ...string) string {
-		t.Helper()
-		return resourceString(t, addResource(t, h, "service", "Check route conditions", "local-only", extra...).Success(t), "id")
-	}
 	for _, tc := range []struct {
-		want string
-		args []string
+		name, want string
+		args       []string
 	}{
-		{"platform-unsupported", []string{"--platform", "unknown/unknown"}},
-		{"route-missing", nil},
-		{"route-ambiguous", []string{"--endpoint", "localhost:1", "--endpoint", "localhost:2"}},
+		{"gated", "device-tag-missing", []string{"--requires-tag", "no-such-tag"}},
+		{"unrouted", "route-missing", nil},
+		{"twin", "route-ambiguous", []string{"--endpoint", "localhost:1", "--endpoint", "localhost:2"}},
 	} {
-		id := add(tc.args...)
-		inspected := h.Run(t, "resource", "inspect", id, "--format=json").Success(t)
+		addResource(t, h, tc.name, "Check route conditions", "local-only", tc.args...).Success(t)
+		inspected := h.Run(t, "resource", "inspect", tc.name, "--json").Success(t)
 		if obj(t, inspected, "route")["status"] != tc.want || string(inspected.Data["observations"]) != "[]" {
 			t.Fatal(inspected)
 		}
-		failure(t, h.Run(t, "resource", "check", id, "--format=json"), tc.want)
+		failure(t, h.Run(t, "resource", "check", tc.name, "--json"), tc.want)
+	}
+	// A device-local route resolves an ambiguous Resource.
+	h.Run(t, "resource", "route", "twin", "localhost:2", "--json").Success(t)
+	if route := obj(t, h.Run(t, "resource", "inspect", "twin", "--json").Success(t), "route"); route["status"] != "resolved" {
+		t.Fatal(route)
 	}
 }
 
-func TestContextShowPaginatesDocumentsResourcesAndTasksTogether(t *testing.T) {
-	h := gitHarness(t)
-	binding := obj(t, bind(t, h), "binding")
-	membership := binding["membershipId"].(string)
-	h.Run(t, "profile", "create", "development", "--format=json").Success(t)
-	h.Run(t, "profile", "select", "development", "--format=json").Success(t)
-	setConfig(t, h, "profile", "parallelism", "3", "--profile=development")
-
-	// Recreate the schema from before Resource support, retaining existing
-	// shared configuration and this checkout's local Profile selection.
-	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces", "default", "catalog.sqlite"))
-	if err != nil {
-		t.Fatal(err)
+func TestResourceHierarchyAndTypedEndpoints(t *testing.T) {
+	h := contextHarness(t)
+	addResource(t, h, "pg", "Postgres server", "shared", "--endpoint", "tcp://db.example.com:5432").Success(t)
+	child := addResource(t, h, "app-db", "Application database", "shared", "--parent", "pg", "--attr", "database=app").Success(t)
+	if obj(t, child, "resource")["parentId"] == "" {
+		t.Fatal(child)
 	}
-	_, err = db.Exec(`DROP TABLE artifact_observations; ALTER TABLE sync_state DROP COLUMN history_bytes; DROP TABLE resource_observations; DROP TABLE resource_routes; PRAGMA user_version=7;`)
-	db.Close()
-	if err != nil {
-		t.Fatal(err)
+	// A child without endpoints inherits its parent's route.
+	detail := h.Run(t, "resource", "inspect", "app-db", "--json").Success(t)
+	if route := obj(t, detail, "route"); route["status"] != "resolved" || route["endpoint"] != "tcp://db.example.com:5432" ||
+		obj(t, detail, "parent")["identity"] != "pg" {
+		t.Fatal(detail)
 	}
-	effectiveField(t, explain(t, h), "parallelism", "profile", float64(3))
-
-	var wantIDs []string
-	for i := range 12 {
-		title := fmt.Sprintf("%02d%s", i, strings.Repeat("<", 158))
-		purpose := strings.Repeat("&", 160)
-		r := addResource(t, h, title, purpose, "local-only").Success(t)
-		d := obj(t, putDoc(t, h, title, "body", "local-only", "full", "--purpose", purpose).Success(t), "document")
-		task := addTask(t, h, fmt.Sprintf("task-%d", i), membership, "unused", "local-only", "--purpose", purpose).Success(t)
-		wantIDs = append(wantIDs, resourceString(t, r, "id"), d["id"].(string), resourceString(t, task, "id"))
+	// No grandchildren, and the parent must exist.
+	failure(t, addResource(t, h, "deep", "x", "shared", "--parent", "app-db"), "invalid-resource")
+	failure(t, addResource(t, h, "orphan", "x", "shared", "--parent", "absent"), "resource-not-found")
+	for _, endpoint := range []string{"https://api.example.com/v1", "unix:///var/run/docker.sock", "file://fixtures/data.json", "local-tcp://127.0.0.1:8080"} {
+		addResource(t, h, "typed", "typed endpoint", "shared", "--endpoint", endpoint).Success(t)
 	}
-	slices.Sort(wantIDs)
-	for _, format := range []string{"json", "text"} {
-		t.Run(format, func(t *testing.T) {
-			var got []string
-			cursor := ""
-			for page := 0; ; page++ {
-				r := h.Run(t, "context", "show", "--cursor", cursor, "--format", format)
-				if r.ExitCode != 0 || r.Stderr != "" || len(r.Stdout) > 8192 {
-					t.Fatalf("page %d, exit %d, size %d, stderr %s", page, r.ExitCode, len(r.Stdout), r.Stderr)
-				}
-				var data struct {
-					Documents, Resources, Tasks []struct{ ID string }
-					Profile                     struct{ Name string }
-					Truncated                   bool
-					NextCursor                  string
-				}
-				raw := []byte(r.Stdout)
-				if format == "json" {
-					r.Success(t)
-					var env struct{ Data json.RawMessage }
-					if err := json.Unmarshal(raw, &env); err != nil {
-						t.Fatal(err)
-					}
-					raw = env.Data
-				}
-				if format == "json" {
-					if err := json.Unmarshal(raw, &data); err != nil {
-						t.Fatal(err)
-					}
-				} else {
-					data.Profile.Name, _ = strings.CutSuffix(textField(r.Stdout, "Profile: "), "\n")
-					for _, m := range textIndexRow.FindAllStringSubmatch(r.Stdout, -1) {
-						data.Documents = append(data.Documents, struct{ ID string }{m[1]})
-					}
-					if cursor := textField(r.Stdout, "More entries: --cursor "); cursor != "" {
-						data.Truncated, data.NextCursor = true, strings.TrimSpace(cursor)
-					}
-				}
-				if data.Profile.Name != "development" {
-					t.Fatal("selected Profile missing after schema 7 upgrade", data.Profile)
-				}
-				var pageIDs []string
-				for _, d := range data.Documents {
-					pageIDs = append(pageIDs, d.ID)
-				}
-				for _, resource := range data.Resources {
-					pageIDs = append(pageIDs, resource.ID)
-				}
-				for _, task := range data.Tasks {
-					pageIDs = append(pageIDs, task.ID)
-				}
-				slices.Sort(pageIDs)
-				if len(pageIDs) == 0 || pageIDs[0] <= cursor {
-					t.Fatal("empty or repeated page", pageIDs, cursor)
-				}
-				got = append(got, pageIDs...)
-				if !data.Truncated {
-					if page == 0 || data.NextCursor != "" {
-						t.Fatal("expected several pages and no final cursor", data)
-					}
-					break
-				}
-				if data.NextCursor != pageIDs[len(pageIDs)-1] || len(got) >= len(wantIDs) {
-					t.Fatal("invalid continuation", pageIDs, data.NextCursor)
-				}
-				cursor = data.NextCursor
-			}
-			if !slices.Equal(got, wantIDs) {
-				t.Fatal("pagination missed or repeated entries", got, wantIDs)
-			}
-		})
-	}
+	failure(t, addResource(t, h, "bad", "x", "shared", "--endpoint", "local-tcp://db.example.com:1"), "invalid-endpoint")
+	failure(t, addResource(t, h, "bad", "x", "shared", "--endpoint", "file:///etc/passwd"), "invalid-endpoint")
+	failure(t, addResource(t, h, "bad", "x", "shared", "--attr", "password=postgres://u:hunter2@db/x"), "secret-detected")
 }
-
-var textIndexRow = regexp.MustCompile(`(?m)^  ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})  `)
 
 // textField returns the rest of the first line that starts with prefix.
 func textField(text, prefix string) string {

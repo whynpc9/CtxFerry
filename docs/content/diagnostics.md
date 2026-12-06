@@ -6,14 +6,14 @@ English · [简体中文](zh-CN/diagnostics.md)
 
 Start with local evidence, then choose only the network or provider check that
 matches the failed capability. A local record, a successful TCP connection, a
-provider login, and a successful Task are separate facts.
+provider login, and a successful command are separate facts.
 
 ## Read doctor without changing the Workspace
 
 From the checkout you want to diagnose, run:
 
 ```sh
-ctxferry doctor --format json
+ctxferry doctor --json
 ```
 
 `doctor` works offline and does not initialize a missing catalog, migrate a
@@ -30,7 +30,7 @@ these fields to choose a next step:
 | `cli` | This CLI is running | That any other capability works |
 | `catalog` | The local catalog was read, is absent, needs migration, or uses an unsupported schema | That the catalog is synchronized |
 | `directoryBinding` | Whether the current directory resolves through local binding evidence | That an explicit `--project` binds this directory |
-| `pathResolution` | Current directory, Git checkout, local checkout, and effective working-directory resolution | That a Task has run successfully |
+| `pathResolution` | Current directory, Git checkout, the local checkout, and how checkout resolution chose it | That a command has run successfully |
 | `gitAuth` | Historical sync state and safe local configuration hints | Live Git authentication; its status commonly remains `unknown` |
 | `providerAuth` | Each referenced provider profile, stored-session metadata, and scoped headless-session presence | Live provider authentication or entry retrievability |
 | `lastSync` | Recorded state, pending count when available, and last successful timestamp | Current remote reachability |
@@ -45,7 +45,7 @@ unknown rather than accepted as fresh. Git mechanism hints report only facts
 such as an SSH agent socket or metadata-token environment being configured;
 they do not print their values.
 
-For a different Project, `ctxferry doctor --project <uuid-or-slug> --format json`
+For a different Project, `ctxferry doctor --project <slug-or-uuid> --json`
 changes Project-specific evaluation, but `directoryBinding` still describes the
 actual current directory. This helps distinguish an explicit selection from a
 local checkout binding.
@@ -55,7 +55,7 @@ local checkout binding.
 After sync is configured, run:
 
 ```sh
-ctxferry sync status --format json
+ctxferry sync status --json
 ```
 
 This command reads local state without contacting the remote. Before
@@ -90,11 +90,11 @@ Use the narrowest check that supplies new evidence:
 
 | Need | Command | Side effect and result |
 | --- | --- | --- |
-| Recheck configured Git reachability and authenticated GitHub privacy | `ctxferry sync check --format json` | Network reads only; returns `check.gitReachable`, `check.privacy`, stable identity when available, and `failure` |
-| Fetch and publish shared changes | `ctxferry sync --format json` | A bounded sync round; local work is retained on failure |
-| Check one exact credential requirement | `ctxferry secret status <task> <requirement> --profile <name> --format json` | Validates mappings and checks this device's provider session and exact entry; returns no value |
-| Measure one Resource route | `ctxferry resource check <resource-uuid> --format json` | Opens one TCP connection and appends a device-local Observation |
-| Inspect the route without a connection | `ctxferry resource inspect <resource-uuid> --format json` | Reads configured intent, local route, and prior Observations only |
+| Recheck configured Git reachability and authenticated GitHub privacy | `ctxferry sync check --json` | Network reads only; returns `check.gitReachable`, `check.privacy`, stable identity when available, and `failure` |
+| Fetch and publish shared changes | `ctxferry sync --json` | A bounded sync round; local work is retained on failure |
+| Check the active Profile's secrets, or one | `ctxferry secret status [alias] --profile <name> --json` | Resolves each binding and checks this device's provider session and exact entry; returns no value |
+| Measure one Resource route | `ctxferry resource check <name> --json` | Opens one TCP connection and appends a device-local Observation |
+| Inspect the route without a connection | `ctxferry resource inspect <name> --json` | Reads configured intent, local route, and prior Observations only |
 
 For `sync check`, `gitReachable: true` and `privacy: "private"` are independent
 requirements. A successful SSH or HTTPS check alone does not prove privacy.
@@ -105,10 +105,12 @@ GitHub metadata access; do not initialize over an unverified destination.
 
 | Error or evidence | Meaning | Specific next check or action |
 | --- | --- | --- |
-| `not-initialized` or unavailable catalog on a new installation | No local Workspace exists at the selected data root | Verify `--data-dir` / `CTXFERRY_DATA_DIR`; run `ctxferry init` only for a genuinely new root |
+| `not-initialized` or unavailable catalog on a new installation | No local Workspace exists at the selected data root | Verify `CTXFERRY_DATA_DIR`; run `ctxferry init` only for a genuinely new root |
 | Catalog needs migration or has a newer schema | This viewer or CLI cannot safely use the current catalog version | Use a matching current CLI; do not delete or replace the catalog |
-| `project-unbound` or unavailable `directoryBinding` | No unique local binding matched | Run `project inspect --format json` for candidates, then `project bind . --project <slug>` deliberately |
-| Unavailable `pathResolution.workingDirectory` | The effective path is absent or cannot resolve here | Run `context explain --format json`; correct or unset the named device/checkout override as described in [Context](context.md) |
+| `project-unbound` or unavailable `directoryBinding` | No unique local binding matched | Run `project inspect --json` for candidates, then `project bind --project <slug>` deliberately |
+| `ambiguous-checkout` | An explicit `--project` has several checkouts on this device | Run the command from inside the intended checkout or worktree |
+| `ambiguous-profile` | Several Profiles' branch patterns match the current branch | Pass `--profile`, select one with `profile select`, or narrow the patterns |
+| `ambiguous-config` | Two Project tags set a key differently | Set the key at the project, profile or local scope |
 | `sync-disabled` | No sync destination is configured | Continue locally, or follow [Private sync](sync.md) |
 | `enabled` with no confirmed head | First publication has not completed | Review `sync preview`, then explicitly run `sync init --preview <id>` |
 | `pending` | Local work or an uncertain publication awaits reconciliation | Run `ctxferry sync`; retrying checks whether an accepted candidate already exists |
@@ -116,10 +118,13 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `auth-required` or `unlock-required` for sync | Git/helper access needs authentication or unlock | Restore this device's Git, SSH agent, credential helper, or GitHub metadata authentication, then run `sync check` |
 | `authentication-required` for a credential | This exact device/profile has no usable provider session | Follow the provider-specific login in [Credentials](credentials.md), then rerun `secret status` |
 | `secret-unavailable` | The exact backend item is missing, denied, or has no usable value | Verify the locator and provider permissions; do not substitute a similar item |
-| `binding-missing`, `binding-conflict`, or `incompatible` | The explicit Task/Profile/Resource/SecretBinding chain is absent or mismatched | Inspect the Task and `secret status` details; repair the named mapping in [Credentials](credentials.md) |
-| `resource-unreachable` or an unreachable Observation | The current route's latest TCP result is not usable | Inspect `route`, fix this device's endpoint/proxy/network, and rerun `resource check`; no local same-name Resource is substituted |
-| `platform-unsupported` | The Resource or Task conditions exclude this OS/architecture | Check the declared platform conditions on the actual Device; Windows and WSL are separate |
-| `execution-definition-changed` | An execution-relevant local or synced field changed | Run `task trust preview`, compare the named changes, and enable the exact new preview on this device |
+| `binding-missing` or `binding-conflict` | A template references a SecretBinding that is absent, or its record is in conflict | Bind the alias with `secret bind`, or resolve the conflict in Sync; see [Credentials](credentials.md) |
+| `invalid-template` | A Profile env placeholder is unknown or names a missing Resource field | Fix the template with `profile env set` |
+| `route-missing` or `route-ambiguous` | A rendered Resource has no endpoint, or several and no local route | Set this device's route with `resource route <name> <endpoint>` |
+| `device-tag-missing` | The Resource requires a device tag this device lacks | Check `resource inspect`; add the tag with `device tag add` only if the device really meets it. Windows and WSL are separate devices |
+| An unreachable Observation | The latest TCP check of the route failed | Fix this device's endpoint, proxy or network and rerun `resource check`; checks never block `exec` |
+| `execution-definition-changed` | A reviewed field of the Profile changed | Run `trust preview`, compare the named changes, and enable the exact new preview on this device |
+| `approval-required` | The command uses a confirm-each-run secret and no terminal can ask | A human runs `trust grant <token>`; then repeat the same command |
 | `conflict` | One or more records have preserved base/local/remote versions | Follow [Resolve a record conflict](recovery.md#resolve-a-record-conflict) |
 | `branch-exists` | First initialization found an existing sync branch | Inspect and validate that Workspace; to join it, use a fresh data root rather than overwriting the branch |
 | `missing-branch` | Routine sync or join cannot find the configured branch | Verify the repository and branch and restore access; routine sync and join never initialize a missing branch |

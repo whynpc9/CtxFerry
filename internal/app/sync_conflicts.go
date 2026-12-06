@@ -100,7 +100,9 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				}
 			}
 		}
-		if !bytes.Equal(remote[recordPath(o.id)], o.proposed) && baseRev != remoteRev {
+		// A proposal whose revision is already published (a deterministic
+		// migration another device published first) is not a conflict.
+		if !bytes.Equal(remote[recordPath(o.id)], o.proposed) && baseRev != remoteRev && r.Revision != remoteRev {
 			conflicts[o.id] = true
 			blocked[o.id] = "record-conflict"
 		}
@@ -191,10 +193,10 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			if r.Deleted {
 				continue
 			}
-			for _, dep := range invalidTaskDependencies(r, parsed) {
+			for _, dep := range invalidDependencies(r, parsed) {
 				for _, target := range []string{id, dep} {
 					if pending[target] && blocked[target] == "" {
-						blocked[target] = "invalid-task-dependency:" + dep
+						blocked[target] = "invalid-dependency:" + dep
 						changed = true
 					}
 				}
@@ -761,7 +763,7 @@ func installableRecords(ctx context.Context, c *sql.Conn, records map[string]rem
 			continue
 		}
 		var owner string
-		e := c.QueryRowContext(ctx, "SELECT p.id FROM projects p JOIN sync_outbox o ON o.id=p.id WHERE p.slug=? AND p.id<>?", r.Value.Slug, id).Scan(&owner)
+		e := c.QueryRowContext(ctx, "SELECT p.id FROM projects p JOIN sync_outbox o ON o.id=p.id WHERE p.slug=? AND p.id<>?", r.Project.Slug, id).Scan(&owner)
 		if e != nil && e != sql.ErrNoRows {
 			return nil, e
 		}

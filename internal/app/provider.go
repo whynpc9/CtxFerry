@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/provider"
@@ -172,4 +175,103 @@ func (a App) loginProvider(ctx context.Context, key provider.SessionKey) (Provid
 		return out, Fail("credential-storage-unavailable", "could not save the session in secure device credential storage")
 	}
 	return out, nil
+}
+
+// NamedProvider is one configured vault connection. Its non-secret defaults
+// are global configuration (provider.<name>); sessions stay on the device.
+type NamedProvider struct {
+	Provider    string `json:"provider"`
+	Method      string `json:"method"`
+	ProjectID   string `json:"projectId,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+type ProviderEntry struct {
+	Name string `json:"name"`
+	NamedProvider
+}
+
+type ProviderList struct {
+	Providers []ProviderEntry `json:"providers"`
+}
+
+func validateNamedProvider(name string, p NamedProvider) error {
+	if !resourceName.MatchString(name) || !resourceToken.MatchString(p.Provider) || !resourceToken.MatchString(p.Method) ||
+		p.ProjectID != "" && !fieldText(p.ProjectID) || p.Environment != "" && !fieldText(p.Environment) || (p.ProjectID == "") != (p.Environment == "") {
+		return Fail("invalid-provider", "a provider needs a lowercase name, a provider type, a method, and either both or neither of --backend-project and --environment")
+	}
+	return nil
+}
+
+// namedProviders reads every provider.<name> from global configuration.
+func namedProviders(ctx context.Context, q rowQuerier) (map[string]NamedProvider, error) {
+	var workspace string
+	if err := q.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
+		return nil, err
+	}
+	v, _, err := loadConfiguration(ctx, q, configID(workspace, Scope{"workspace", workspace}, ""))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]NamedProvider{}
+	for key, raw := range v.Values {
+		name, ok := strings.CutPrefix(key, "provider.")
+		if !ok {
+			continue
+		}
+		var p NamedProvider
+		if err := strictJSON(raw, &p); err != nil {
+			return nil, err
+		}
+		out[name] = p
+	}
+	return out, nil
+}
+
+func (a App) AddProvider(ctx context.Context, name string, p NamedProvider) (ProviderEntry, error) {
+	out := ProviderEntry{Name: name, NamedProvider: p}
+	if err := validateNamedProvider(name, p); err != nil {
+		return out, err
+	}
+	if a.Providers.Adapters != nil {
+		if _, _, err := a.providerAdapter(provider.Profile{Provider: p.Provider, Name: name, Method: p.Method}); err != nil {
+			return out, err
+		}
+	}
+	raw, _ := json.Marshal(p)
+	_, err := a.ChangeConfiguration(ctx, "", "", ConfigurationChange{Scope: ConfigScope{Kind: scopeGlobal}, Key: "provider." + name, Value: raw})
+	return out, err
+}
+
+func (a App) ListProviders(ctx context.Context) (ProviderList, error) {
+	out := ProviderList{Providers: []ProviderEntry{}}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	providers, err := namedProviders(ctx, db)
+	for name, p := range providers {
+		out.Providers = append(out.Providers, ProviderEntry{name, p})
+	}
+	slices.SortFunc(out.Providers, func(a, b ProviderEntry) int { return strings.Compare(a.Name, b.Name) })
+	return out, err
+}
+
+// LoginNamedProvider establishes this device's session for a named provider.
+func (a App) LoginNamedProvider(ctx context.Context, name string) (ProviderLoginResult, error) {
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return ProviderLoginResult{}, err
+	}
+	providers, err := namedProviders(ctx, db)
+	db.Close()
+	if err != nil {
+		return ProviderLoginResult{}, err
+	}
+	p, ok := providers[name]
+	if !ok {
+		return ProviderLoginResult{}, &Error{Code: "provider-not-found", Message: "no provider named " + name + "; add it with ctxferry provider add " + name}
+	}
+	return a.LoginProvider(ctx, provider.Profile{Provider: p.Provider, Name: name, Method: p.Method})
 }

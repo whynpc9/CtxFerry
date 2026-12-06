@@ -408,7 +408,7 @@ type snapshotExport struct {
 	conf            SyncConfig
 	files           map[string][]byte
 	ops             []string
-	projects, repos map[string]bool
+	projects        map[string]bool
 	deviceID, stamp string
 }
 
@@ -443,13 +443,10 @@ func (x *snapshotExport) add(id, kind string, scope Scope, payload any, doc *Con
 		env.Provenance.DeviceID = doc.DeviceID
 		env.Provenance.UpdatedAt = doc.UpdatedAt
 	} else {
-		b, err := json.Marshal(payload)
+		b, err := normalizedPayload(payload)
 		if err != nil {
 			return err
 		}
-		var normalized any
-		json.Unmarshal(b, &normalized)
-		b, _ = json.Marshal(normalized)
 		hash := digest(b)
 		var previousHash string
 		err = conn.QueryRowContext(ctx, "SELECT revision,operation_id,fingerprint,previous_revision FROM export_identities WHERE id=?", id).Scan(&env.Revision, &env.OperationID, &previousHash, &env.PreviousRevision)
@@ -490,6 +487,25 @@ func (x *snapshotExport) add(id, kind string, scope Scope, payload any, doc *Con
 	return x.addJSON(recordPath(id), env)
 }
 
+// normalizedPayload is a payload's canonical JSON: object keys sorted.
+func normalizedPayload(payload any) ([]byte, error) {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var normalized any
+	if err := json.Unmarshal(b, &normalized); err != nil {
+		return nil, err
+	}
+	return json.Marshal(normalized)
+}
+
+// payloadFingerprint identifies a table-backed record's exported payload.
+func payloadFingerprint(payload any) (string, error) {
+	b, err := normalizedPayload(payload)
+	return digest(b), err
+}
+
 // eachRecord visits the generic records rows of one kind. The callback must not
 // write while the cursor is open; stored envelopes already carry their revisions.
 func (x *snapshotExport) eachRecord(kind string, fn func(id, projectID, raw string, body sql.NullString) error) error {
@@ -499,12 +515,12 @@ func (x *snapshotExport) eachRecord(kind string, fn func(id, projectID, raw stri
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, pid, raw string
-		var body sql.NullString
+		var id, raw string
+		var pid, body sql.NullString
 		if err = rows.Scan(&id, &pid, &raw, &body); err != nil {
 			return err
 		}
-		if err = fn(id, pid, raw, body); err != nil {
+		if err = fn(id, pid.String, raw, body); err != nil {
 			return err
 		}
 	}
@@ -515,7 +531,7 @@ func (x *snapshotExport) eachRecord(kind string, fn func(id, projectID, raw stri
 }
 
 func exportConn(ctx context.Context, conn *sql.Conn, c SyncConfig) (map[string][]byte, []string, error) {
-	x := &snapshotExport{ctx: ctx, conn: conn, conf: c, files: map[string][]byte{}, ops: []string{}, projects: map[string]bool{}, repos: map[string]bool{}}
+	x := &snapshotExport{ctx: ctx, conn: conn, conf: c, files: map[string][]byte{}, ops: []string{}, projects: map[string]bool{}}
 	err := func() error {
 		var epoch string
 		if err := conn.QueryRowContext(ctx, "SELECT epoch FROM sync_state WHERE singleton=1").Scan(&epoch); err != nil {

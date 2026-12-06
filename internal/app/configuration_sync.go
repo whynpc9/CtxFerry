@@ -3,17 +3,25 @@ package app
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
-func validConfigurationScope(id, workspace string, scope Scope, profile string) bool {
+// validConfigurationScope checks a configuration record's identity against
+// its scope: the workspace, a tag, or a Project (optionally a Profile).
+func validConfigurationScope(id, workspace string, scope Scope, v configuration) bool {
+	providers := false
+	for key := range v.Values {
+		providers = providers || strings.HasPrefix(key, "provider.")
+	}
 	switch scope.Kind {
 	case "workspace":
-		return scope.ID == workspace && profile == "" && id == configID(workspace, scope, profile)
+		return scope.ID == workspace && v.Profile == "" && v.Tag == "" && id == configID(workspace, scope, "")
+	case "tag":
+		return v.Tag == scope.ID && tagToken.MatchString(scope.ID) && v.Profile == "" && !providers && id == configID(workspace, scope, "")
 	case "project":
-		return validUUID(scope.ID) && id == configID(workspace, scope, profile)
-	default:
-		return false
+		return validUUID(scope.ID) && v.Tag == "" && !providers && id == configID(workspace, scope, v.Profile)
 	}
+	return false
 }
 
 type configurationExport struct {
@@ -40,13 +48,16 @@ func exportConfigurations(ctx context.Context, c *sql.Conn, workspace string, pr
 			return nil, err
 		}
 		scope := Scope{"workspace", workspace}
+		if value.Tag != "" {
+			scope = Scope{"tag", value.Tag}
+		}
 		if project.Valid {
 			scope = Scope{"project", project.String}
 			if !projects[scope.ID] {
 				return nil, Fail("invalid-reference", "shared configuration is missing its Project")
 			}
 		}
-		if !validConfigurationScope(id, workspace, scope, value.Profile) {
+		if !validConfigurationScope(id, workspace, scope, value) {
 			return nil, Fail("invalid-reference", "shared configuration has an invalid identity or scope")
 		}
 		configs = append(configs, configurationExport{id, scope, value})

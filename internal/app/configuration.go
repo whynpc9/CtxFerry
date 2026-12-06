@@ -6,79 +6,46 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"path/filepath"
-	"sort"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
+// Configuration scopes in increasing precedence.
 const (
-	layerGlobal   = "global"
-	layerProject  = "project"
-	layerProfile  = "profile"
-	layerDevice   = "device"
-	layerCheckout = "checkout"
+	scopeGlobal  = "global"
+	scopeTag     = "tag"
+	scopeProject = "project"
+	scopeProfile = "profile"
+	scopeLocal   = "local"
 )
 
+// configuration is one configuration record: the global, a tag, the Project
+// or a Profile record (Profile set), or this device's local overrides.
 type configuration struct {
-	SecretMappings   []SecretMapping            `json:"secretMappings,omitempty"`
-	ResourceMappings []ResourceMapping          `json:"resourceMappings,omitempty"`
-	Profile          string                     `json:"profile,omitempty"`
-	Values           map[string]json.RawMessage `json:"values"`
-	UpdatedAt        string                     `json:"updatedAt"`
-	Revision         string                     `json:"revision"`
+	Profile        string                     `json:"profile,omitempty"`
+	Tag            string                     `json:"tag,omitempty"`
+	BranchPatterns []string                   `json:"branchPatterns,omitempty"`
+	Env            map[string]string          `json:"env,omitempty"`
+	Values         map[string]json.RawMessage `json:"values"`
+	UpdatedAt      string                     `json:"updatedAt"`
+	Revision       string                     `json:"revision"`
 }
 
-type ConfigOrigin struct {
-	Layer     string `json:"layer"`
-	Source    string `json:"source"`
-	ID        string `json:"id,omitempty"`
-	Storage   string `json:"storage"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
-	Revision  string `json:"revision,omitempty"`
-}
+const (
+	configValueLimit  = 16 * 1024
+	configRecordLimit = 64 * 1024
+)
 
-type EffectiveValue struct {
-	Field  string       `json:"field"`
-	Value  any          `json:"value"`
-	Origin ConfigOrigin `json:"origin"`
-}
-
-type SelectedProfile struct {
-	Name   string       `json:"name"`
-	ID     string       `json:"id"`
-	Origin ConfigOrigin `json:"origin"`
-}
-
-type CurrentCheckout struct {
-	Path   string       `json:"path"`
-	Origin ConfigOrigin `json:"origin"`
-}
-
-type ConfigurationExplanation struct {
-	Project    Project          `json:"project"`
-	DeviceID   string           `json:"deviceId"`
-	Checkout   *CurrentCheckout `json:"checkout"`
-	Profile    *SelectedProfile `json:"profile"`
-	Values     []EffectiveValue `json:"values"`
-	Source     string           `json:"source"`
-	UpdatedAt  string           `json:"updatedAt"`
-	ObservedAt *string          `json:"observedAt"`
-	Revision   *string          `json:"revision"`
-	Freshness  string           `json:"freshness"`
-}
-
-type configurationLocation struct {
-	project   Project
-	device    string
-	workspace string
-	checkout  *CurrentCheckout
-}
+var (
+	preferenceKey = regexp.MustCompile(`^(workflow|agent)\.[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$`)
+	envName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+)
 
 type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -92,37 +59,109 @@ func profileName(name string) bool {
 	return len(name) <= 63 && validSlug.MatchString(name)
 }
 
-func configValue(field string, raw json.RawMessage, local bool) (any, error) {
-	switch field {
-	case "parallelism", "timeoutSeconds":
-		var value *int
-		if json.Unmarshal(raw, &value) != nil || value == nil {
-			return nil, Fail("config-type-conflict", field+" requires a JSON integer")
-		}
-		maximum := 86400
-		if field == "parallelism" {
-			maximum = 1024
-		}
-		if *value < 1 || *value > maximum {
-			return nil, Fail("invalid-config", field+" is out of range")
-		}
-		return *value, nil
-	case "workingDirectory":
-		var value *string
-		if json.Unmarshal(raw, &value) != nil || value == nil {
-			return nil, Fail("config-type-conflict", field+" requires a JSON string")
-		}
-		if *value == "" || len(*value) > 4096 || strings.ContainsFunc(*value, unicode.IsControl) {
-			return nil, Fail("invalid-config-path", "workingDirectory must be a directory path")
-		}
-		if !(local && filepath.IsAbs(*value)) && (!fs.ValidPath(*value) || strings.ContainsAny(*value, `\:`)) {
-			return nil, Fail("invalid-config-path", "workingDirectory must be a checkout-relative slash path or a device-local absolute path")
-		}
-		return *value, nil
-	default:
-		return nil, Fail("unknown-config-field", "field is outside the ordinary configuration schema")
-	}
+// ConfigScope is a parsed --scope value.
+type ConfigScope struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
 }
+
+func (s ConfigScope) String() string {
+	if s.Name != "" {
+		return s.Kind + ":" + s.Name
+	}
+	return s.Kind
+}
+
+func ParseConfigScope(raw string) (ConfigScope, error) {
+	kind, name, named := strings.Cut(raw, ":")
+	switch kind {
+	case scopeGlobal, scopeProject, scopeLocal:
+		if !named {
+			return ConfigScope{Kind: kind}, nil
+		}
+	case scopeTag:
+		if named && tagToken.MatchString(name) && len(name) <= 63 {
+			return ConfigScope{kind, name}, nil
+		}
+	case scopeProfile:
+		if named && profileName(name) {
+			return ConfigScope{kind, name}, nil
+		}
+	}
+	return ConfigScope{}, Fail("usage", "choose --scope global, tag:<name>, project, profile:<name> or local")
+}
+
+// configKey validates a configuration key for a scope.
+func configKey(key string, scope string) error {
+	switch {
+	case preferenceKey.MatchString(key):
+		return nil
+	case strings.HasPrefix(key, "env."):
+		if name := strings.TrimPrefix(key, "env."); envName.MatchString(name) && !reservedEnv(name) {
+			return nil
+		}
+		return Fail("invalid-config", "env.<NAME> needs an environment variable name outside the CTXFERRY_ namespace")
+	case strings.HasPrefix(key, "provider."):
+		if !resourceName.MatchString(strings.TrimPrefix(key, "provider.")) {
+			return Fail("invalid-config", "provider.<name> needs a lowercase provider name")
+		}
+		if scope != scopeGlobal {
+			return Fail("invalid-config", "named providers are global configuration; use ctxferry provider add")
+		}
+		return nil
+	}
+	return Fail("unknown-config-field", "configuration keys are workflow.*, agent.* or env.*")
+}
+
+func reservedEnv(name string) bool { return strings.HasPrefix(strings.ToUpper(name), "CTXFERRY_") }
+
+// configValue validates one value for its key.
+func configValue(key string, raw json.RawMessage) error {
+	if len(raw) > configValueLimit {
+		return Fail("size-limit", "a configuration value is at most 16 KiB")
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil || v == nil {
+		return Fail("invalid-config", key+" requires a JSON value")
+	}
+	switch {
+	case strings.HasPrefix(key, "env."):
+		s, ok := v.(string)
+		if !ok || !plainText(s, configValueLimit) || strings.ContainsRune(s, '\n') {
+			return Fail("config-type-conflict", key+" requires a single-line string")
+		}
+	case strings.HasPrefix(key, "provider."):
+		var p NamedProvider
+		if strictJSON(raw, &p) != nil || validateNamedProvider(strings.TrimPrefix(key, "provider."), p) != nil {
+			return Fail("invalid-config", key+" is not a valid provider definition")
+		}
+	}
+	if secretInJSON(v) {
+		return Fail("secret-detected", key+" looks like it contains a secret; store secrets with secret bind")
+	}
+	return nil
+}
+
+func secretInJSON(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return secretLike(t)
+	case []any:
+		return slices.ContainsFunc(t, secretInJSON)
+	case map[string]any:
+		for _, item := range t {
+			if secretInJSON(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// legacyConfigFields were removed by ADR 0002. Records that still carry them
+// are read without them and republished in the new shape.
+var legacyConfigFields = []string{"resourceMappings", "secretMappings"}
+var legacyConfigValues = []string{"parallelism", "timeoutSeconds", "workingDirectory"}
 
 func decodeConfiguration(raw []byte, local bool) (configuration, error) {
 	var v configuration
@@ -131,67 +170,90 @@ func decodeConfiguration(raw []byte, local bool) (configuration, error) {
 		return v, err
 	}
 	for field := range fields {
-		switch field {
-		case "profile", "values", "updatedAt", "revision", "resourceMappings", "secretMappings":
+		switch {
+		case slices.Contains([]string{"profile", "tag", "branchPatterns", "env", "values", "updatedAt", "revision"}, field):
+		case slices.Contains(legacyConfigFields, field):
+			delete(fields, field)
 		default:
 			return v, Fail("unsupported-schema", "unknown configuration record field")
 		}
 	}
-	if err := strictJSON(raw, &v); err != nil {
-		return v, err
-	}
-	v.Values, err = configurationFields(fields["values"])
+	clean, err := json.Marshal(fields)
 	if err != nil {
 		return v, err
 	}
-	if !validUUID(v.Revision) || (fields["profile"] != nil && (local || !profileName(v.Profile))) {
+	if err := strictJSON(clean, &v); err != nil {
+		return v, err
+	}
+	if v.Values, err = configurationFields(fields["values"]); err != nil {
+		return v, err
+	}
+	for _, key := range legacyConfigValues {
+		delete(v.Values, key)
+	}
+	if !validUUID(v.Revision) || (fields["profile"] != nil && (local || !profileName(v.Profile))) ||
+		(fields["tag"] != nil && (local || v.Profile != "" || !tagToken.MatchString(v.Tag))) {
 		return v, Fail("invalid-config", "invalid configuration record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, v.UpdatedAt); err != nil {
 		return v, Fail("invalid-config", "invalid configuration timestamp")
 	}
-	if fields["resourceMappings"] != nil {
-		if local || v.Profile == "" || v.ResourceMappings == nil || len(v.ResourceMappings) > 512 {
-			return v, Fail("invalid-config", "Resource mappings require a shared Profile")
-		}
-		seen := map[[2]string]bool{}
-		for _, m := range v.ResourceMappings {
-			key := [2]string{m.TaskID, m.Slot}
-			if !validUUID(m.TaskID) || !validUUID(m.ResourceID) || !resourceToken.MatchString(m.Slot) || seen[key] {
-				return v, Fail("invalid-config", "Resource mappings require distinct Task slots and valid IDs")
-			}
-			seen[key] = true
-		}
+	if (v.BranchPatterns != nil || v.Env != nil) && v.Profile == "" {
+		return v, Fail("invalid-config", "branch patterns and env templates belong to a Profile")
 	}
-	if fields["secretMappings"] != nil {
-		if local || v.Profile == "" || v.SecretMappings == nil || len(v.SecretMappings) > 512 {
-			return v, Fail("invalid-config", "credential mappings require a shared Profile")
-		}
-		var entries []json.RawMessage
-		if err := json.Unmarshal(fields["secretMappings"], &entries); err != nil {
-			return v, Fail("invalid-config", "credential mappings must be an array")
-		}
-		seen := map[[2]string]bool{}
-		for i, m := range v.SecretMappings {
-			if err := exactSecretFields(entries[i], "taskId", "requirement", "bindingId"); err != nil {
-				return v, err
-			}
-			if !validUUID(m.TaskID) || !validUUID(m.BindingID) || !resourceToken.MatchString(m.Requirement) {
-				return v, Fail("invalid-config", "credential mappings require a Task UUID, requirement name and binding UUID")
-			}
-			key := [2]string{m.TaskID, m.Requirement}
-			if seen[key] {
-				return v, Fail("binding-conflict", "multiple bindings for the same Task requirement")
-			}
-			seen[key] = true
-		}
+	if err := validateProfileShape(v); err != nil {
+		return v, err
 	}
-	for field, value := range v.Values {
-		if _, err := configValue(field, value, local); err != nil {
+	// Which shared scope may hold provider.* is checked with the record scope.
+	scope := scopeGlobal
+	if local {
+		scope = scopeLocal
+	}
+	for key, value := range v.Values {
+		if err := configKey(key, scope); err != nil {
+			return v, err
+		}
+		if err := configValue(key, value); err != nil {
 			return v, err
 		}
 	}
 	return v, nil
+}
+
+func validateProfileShape(v configuration) error {
+	if len(v.BranchPatterns) > 16 {
+		return Fail("invalid-config", "a Profile has at most 16 branch patterns")
+	}
+	for i, pattern := range v.BranchPatterns {
+		if _, err := path.Match(pattern, ""); err != nil || pattern == "" || !plainText(pattern, 255) || slices.Contains(v.BranchPatterns[:i], pattern) {
+			return Fail("invalid-config", "branch patterns must be distinct valid glob patterns")
+		}
+	}
+	if len(v.Env) > 128 {
+		return Fail("invalid-config", "a Profile has at most 128 env entries")
+	}
+	for name, template := range v.Env {
+		if !envName.MatchString(name) || reservedEnv(name) {
+			return Fail("invalid-config", "Profile env names must be environment variable names outside the CTXFERRY_ namespace")
+		}
+		if len(template) > 4096 || !plainText(template, 4096) || strings.ContainsRune(template, '\n') {
+			return Fail("invalid-template", "a Profile env template is a single line of at most 4096 bytes")
+		}
+		parts, err := parseTemplate(template)
+		if err != nil {
+			return err
+		}
+		// Scan only the literal text: a placeholder in a URL's password slot
+		// is the intended way to compose a credentialed URL.
+		var literal strings.Builder
+		for _, p := range parts {
+			literal.WriteString(p.literal)
+		}
+		if secretLike(literal.String()) {
+			return Fail("secret-detected", "Profile env "+name+" looks like it contains a secret; use {{secret.<alias>}}")
+		}
+	}
+	return nil
 }
 
 // Decode object members before a map can silently collapse duplicate keys.
@@ -235,128 +297,197 @@ func readConfiguration(row *sql.Row, local bool) (configuration, bool, error) {
 	return value, true, err
 }
 
+func loadConfiguration(ctx context.Context, q rowQuerier, id string) (configuration, bool, error) {
+	return readConfiguration(q.QueryRowContext(ctx, "SELECT payload FROM configurations WHERE id=?", id), false)
+}
+
+func loadLocalConfiguration(ctx context.Context, q rowQuerier, device string) (configuration, bool, error) {
+	return readConfiguration(q.QueryRowContext(ctx, "SELECT payload FROM local_configurations WHERE device_id=?", device), true)
+}
+
+// configurationLocation is where configuration is resolved: the Project, this
+// device, and the checkout and Git branch the caller is in, when any.
+type configurationLocation struct {
+	project   Project
+	device    Device
+	workspace string
+	checkout  *checkoutLocation
+	branch    string
+}
+
 func configLocation(ctx context.Context, db *sql.DB, selector, cwd string) (configurationLocation, error) {
 	r, err := resolveProject(ctx, db, selector, cwd)
 	if err != nil {
 		return configurationLocation{}, err
 	}
-	return configurationAt(ctx, db, r)
+	return configurationAt(ctx, db, r, selector != "")
 }
 
-func configurationAt(ctx context.Context, db *sql.DB, r Resolution) (configurationLocation, error) {
-	loc := configurationLocation{project: *r.Project, device: r.Device.ID}
+// configurationAt completes a location for a resolved Project. A missing
+// checkout is not an error here; commands that need one require it.
+func configurationAt(ctx context.Context, db projectReader, r Resolution, explicit bool) (configurationLocation, error) {
+	loc := configurationLocation{project: *r.Project, device: r.Device}
 	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&loc.workspace); err != nil {
 		return loc, err
 	}
-	var subscribed int
-	err := db.QueryRowContext(ctx, "SELECT subscribed FROM project_subscriptions WHERE project_id=?", loc.project.ID).Scan(&subscribed)
-	if err == nil && subscribed == 0 {
-		return loc, Fail("not-subscribed", "subscribe to this Project to access its configuration")
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := requireSubscription(ctx, db, loc.project.ID); err != nil {
 		return loc, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT b.id,b.path,coalesce(b.git_common_dir,''),coalesce(m.subdirectory,''),coalesce(m.id,'')
-		FROM checkout_bindings b LEFT JOIN memberships m ON m.id=b.membership_id
-		WHERE b.device_id=? AND b.project_id=?`, loc.device, loc.project.ID)
-	if err != nil {
+	checkout, err := resolveCheckout(ctx, db, loc.project, r.Directory, explicit)
+	if err == nil {
+		loc.checkout = &checkout
+		loc.branch = gitBranch(ctx, checkout.Root)
+	} else if code := Classify(err).Code; code != "checkout-not-found" && code != "ambiguous-checkout" {
 		return loc, err
 	}
-	defer rows.Close()
-	var direct, worktree *CurrentCheckout
-	ambiguous := false
-	for rows.Next() {
-		var id, path, common, subdir, membership string
-		if err := rows.Scan(&id, &path, &common, &subdir, &membership); err != nil {
-			return loc, err
+	return loc, nil
+}
+
+func requireCheckout(ctx context.Context, db projectReader, loc configurationLocation, cwd string, explicit bool) (checkoutLocation, error) {
+	if loc.checkout != nil {
+		return *loc.checkout, nil
+	}
+	return resolveCheckout(ctx, db, loc.project, cwd, explicit)
+}
+
+// ConfigOrigin says which scope and record supplied a value.
+type ConfigOrigin struct {
+	Scope     string `json:"scope"`
+	ID        string `json:"id,omitempty"`
+	Storage   string `json:"storage"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+	Revision  string `json:"revision,omitempty"`
+}
+
+type EffectiveValue struct {
+	Key    string          `json:"key"`
+	Value  json.RawMessage `json:"value"`
+	Origin ConfigOrigin    `json:"origin"`
+	// Overridden lists lower scopes that also set the key (with --explain).
+	Overridden []ConfigOrigin `json:"overridden,omitempty"`
+}
+
+type configLayer struct {
+	origin ConfigOrigin
+	value  configuration
+}
+
+// configurationLayers reads every configuration record that applies to the
+// location, in increasing precedence. Tag layers are in tag order and share
+// one precedence level.
+func configurationLayers(ctx context.Context, q rowQuerier, loc configurationLocation, profile *SelectedProfile) ([]configLayer, error) {
+	type ref struct {
+		scope string
+		id    string
+	}
+	refs := []ref{{scopeGlobal, configID(loc.workspace, Scope{"workspace", loc.workspace}, "")}}
+	for _, tag := range loc.project.Tags {
+		refs = append(refs, ref{scopeTag + ":" + tag, configID(loc.workspace, Scope{"tag", tag}, "")})
+	}
+	if loc.project.ID != "" {
+		refs = append(refs, ref{scopeProject, configID(loc.workspace, Scope{"project", loc.project.ID}, "")})
+	}
+	if profile != nil {
+		refs = append(refs, ref{scopeProfile + ":" + profile.Name, profile.ID})
+	}
+	var out []configLayer
+	for _, r := range refs {
+		if err := requireNoConflict(ctx, q, r.id); err != nil {
+			return nil, err
 		}
-		if contains(path, r.Directory) && (direct == nil || len(path) > len(direct.Path)) {
-			direct = &CurrentCheckout{path, ConfigOrigin{Layer: layerCheckout, Source: "checkout-binding", ID: id, Storage: "local-only"}}
+		v, found, err := loadConfiguration(ctx, q, r.id)
+		if err != nil {
+			return nil, err
 		}
-		if common == "" || common != r.Git.CommonDir || subdir == "" {
+		if !found {
+			if strings.HasPrefix(r.scope, scopeProfile) {
+				return nil, Fail("profile-not-found", "Profile was not found in this Project")
+			}
 			continue
 		}
-		root := filepath.Join(r.Git.CheckoutRoot, filepath.FromSlash(subdir))
-		if contains(root, r.Directory) {
-			if worktree == nil || len(root) > len(worktree.Path) {
-				worktree = &CurrentCheckout{root, ConfigOrigin{Layer: layerCheckout, Source: "git-common-dir", ID: membership, Storage: "local-only"}}
-				ambiguous = false
-			} else if root == worktree.Path && membership != worktree.Origin.ID {
-				ambiguous = true
-			}
-		}
+		out = append(out, configLayer{ConfigOrigin{r.scope, r.id, "shared", v.UpdatedAt, v.Revision}, v})
 	}
-	if direct != nil {
-		loc.checkout = direct
-	} else if ambiguous {
-		return loc, Fail("ambiguous-checkout", "multiple checkout candidates match the current directory")
-	} else {
-		loc.checkout = worktree
-	}
-	return loc, rows.Err()
-}
-
-func requireCheckout(loc configurationLocation) (string, error) {
-	if loc.checkout == nil {
-		return "", Fail("checkout-required", "run from a local checkout of this Project")
-	}
-	return loc.checkout.Path, nil
-}
-
-func selectedProfile(ctx context.Context, q rowQuerier, loc configurationLocation) (*SelectedProfile, error) {
-	if loc.checkout == nil {
-		return nil, nil
-	}
-	p := SelectedProfile{Origin: ConfigOrigin{Layer: layerCheckout, Source: "profile-selection", Storage: "local-only"}}
-	err := q.QueryRowContext(ctx, `SELECT profile,selected_at FROM profile_selections WHERE device_id=? AND project_id=? AND checkout=?`,
-		loc.device, loc.project.ID, loc.checkout.Path).Scan(&p.Name, &p.Origin.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	v, found, err := loadLocalConfiguration(ctx, q, loc.device.ID)
 	if err != nil {
 		return nil, err
 	}
-	p.ID = configID(loc.workspace, Scope{"project", loc.project.ID}, p.Name)
-	return &p, nil
+	if found {
+		out = append(out, configLayer{ConfigOrigin{scopeLocal, loc.device.ID, "local-only", v.UpdatedAt, v.Revision}, v})
+	}
+	return out, nil
 }
 
-func chooseProfile(ctx context.Context, q rowQuerier, loc configurationLocation, name string) (*SelectedProfile, error) {
-	if name == "" {
-		return selectedProfile(ctx, q, loc)
+// effectiveValues merges layers. Two tags that set a key differently, with
+// nothing above them deciding, make the key ambiguous.
+func effectiveValues(layers []configLayer, explain bool) (map[string]EffectiveValue, error) {
+	out := map[string]EffectiveValue{}
+	tagValues := map[string]EffectiveValue{}
+	ambiguous := map[string][]string{}
+	for _, layer := range layers {
+		tag := strings.HasPrefix(layer.origin.Scope, scopeTag+":")
+		keys := make([]string, 0, len(layer.value.Values))
+		for key := range layer.value.Values {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			raw := layer.value.Values[key]
+			if strings.HasPrefix(key, "provider.") {
+				continue
+			}
+			value := EffectiveValue{Key: key, Value: raw, Origin: layer.origin}
+			if previous, ok := out[key]; ok {
+				if explain {
+					value.Overridden = append(slices.Clone(previous.Overridden), previous.Origin)
+				}
+				if tag {
+					if other, ok := tagValues[key]; ok && !jsonEqual(other.Value, raw) {
+						ambiguous[key] = append(ambiguous[key], other.Origin.Scope, layer.origin.Scope)
+					}
+				}
+			}
+			if tag {
+				tagValues[key] = value
+			} else {
+				delete(ambiguous, key)
+			}
+			out[key] = value
+		}
 	}
-	if !profileName(name) {
-		return nil, Fail("invalid-profile", "Profile name must be a slug of up to 63 characters")
+	if len(ambiguous) > 0 {
+		keys := make([]string, 0, len(ambiguous))
+		for key := range ambiguous {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		return out, &Error{Code: "ambiguous-config", Message: "Project tags set " + strings.Join(keys, ", ") +
+			" differently; set the key at project, profile or local scope", Details: ambiguous}
 	}
-	return &SelectedProfile{
-		Name: name, ID: configID(loc.workspace, Scope{"project", loc.project.ID}, name),
-		Origin: ConfigOrigin{Layer: layerProfile, Source: "explicit", Storage: "local-only"},
-	}, nil
+	return out, nil
 }
 
-// defaultProfile names the Profile that credential and Resource resolution
-// falls back to when none is given or selected.
-const defaultProfile = "default"
-
-// executionProfile chooses the Profile for commands that resolve credentials
-// or Resource slots. Without an explicit or selected Profile it falls back to
-// the Project's Profile named default, when one exists. The fallback is by
-// name, so adding another Profile never changes which one is used.
-func executionProfile(ctx context.Context, q rowQuerier, loc configurationLocation, name string) (*SelectedProfile, error) {
-	p, err := chooseProfile(ctx, q, loc, name)
-	if err != nil || p != nil {
-		return p, err
+func jsonEqual(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return bytes.Equal(a, b)
 	}
-	id := configID(loc.workspace, Scope{"project", loc.project.ID}, defaultProfile)
-	var exists bool
-	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM configurations WHERE id=?)", id).Scan(&exists); err != nil || !exists {
-		return nil, err
-	}
-	return &SelectedProfile{Name: defaultProfile, ID: id,
-		Origin: ConfigOrigin{Layer: layerProfile, Source: "default", Storage: "local-only"}}, nil
+	p, _ := json.Marshal(x)
+	q, _ := json.Marshal(y)
+	return bytes.Equal(p, q)
 }
 
-func (a App) ExplainConfiguration(ctx context.Context, selector, cwd, name string) (ConfigurationExplanation, error) {
-	out := ConfigurationExplanation{Source: "local-store", Freshness: "unknown", Values: []EffectiveValue{}}
+// ConfigurationExplanation is config explain: the effective configuration
+// for the current Project, checkout and Profile.
+type ConfigurationExplanation struct {
+	Project  Project           `json:"project"`
+	DeviceID string            `json:"deviceId"`
+	Checkout *checkoutLocation `json:"checkout"`
+	Profile  *SelectedProfile  `json:"profile"`
+	Values   []EffectiveValue  `json:"values"`
+}
+
+func (a App) ExplainConfiguration(ctx context.Context, selector, cwd, profile string, explain bool) (ConfigurationExplanation, error) {
+	out := ConfigurationExplanation{Values: []EffectiveValue{}}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err
@@ -366,133 +497,181 @@ func (a App) ExplainConfiguration(ctx context.Context, selector, cwd, name strin
 	if err != nil {
 		return out, err
 	}
-	return explainConfigurationAt(ctx, db, loc, name)
+	return explainConfigurationAt(ctx, db, loc, profile, explain)
 }
 
-func explainConfigurationAt(ctx context.Context, db *sql.DB, loc configurationLocation, name string) (ConfigurationExplanation, error) {
-	out := ConfigurationExplanation{Source: "local-store", Freshness: "unknown", Values: []EffectiveValue{}}
+func explainConfigurationAt(ctx context.Context, db *sql.DB, loc configurationLocation, profile string, explain bool) (ConfigurationExplanation, error) {
+	out := ConfigurationExplanation{Project: loc.project, DeviceID: loc.device.ID, Checkout: loc.checkout, Values: []EffectiveValue{}}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, err
 	}
 	defer tx.Rollback()
-	out.Project, out.DeviceID, out.Checkout, out.UpdatedAt = loc.project, loc.device, loc.checkout, loc.project.CreatedAt
-	out.Profile, err = chooseProfile(ctx, tx, loc, name)
+	if out.Profile, err = resolveProfile(ctx, tx, loc, profile); err != nil {
+		return out, err
+	}
+	layers, err := configurationLayers(ctx, tx, loc, out.Profile)
 	if err != nil {
 		return out, err
 	}
+	values, err := effectiveValues(layers, explain)
+	for _, v := range values {
+		out.Values = append(out.Values, v)
+	}
+	slices.SortFunc(out.Values, func(a, b EffectiveValue) int { return strings.Compare(a.Key, b.Key) })
+	return out, err
+}
 
-	values := map[string]EffectiveValue{}
-	latest, _ := time.Parse(time.RFC3339Nano, out.UpdatedAt)
-	updateTimestamp := func(stamp string) {
-		if candidate, err := time.Parse(time.RFC3339Nano, stamp); err == nil && candidate.After(latest) {
-			latest, out.UpdatedAt = candidate, stamp
-		}
-	}
-	apply := func(v configuration, origin ConfigOrigin) error {
-		origin.UpdatedAt, origin.Revision = v.UpdatedAt, v.Revision
-		updateTimestamp(v.UpdatedAt)
-		for field, raw := range v.Values {
-			value, err := configValue(field, raw, origin.Storage == "local-only")
-			if err != nil {
-				return err
-			}
-			values[field] = EffectiveValue{field, value, origin}
-		}
-		return nil
-	}
-	if out.Profile != nil {
-		updateTimestamp(out.Profile.Origin.UpdatedAt)
-	}
-	if err := readConfigurationLayers(ctx, tx, loc, out.Profile, apply); err != nil {
+// ConfigurationChange sets (Value non-nil) or unsets one key in one scope.
+type ConfigurationChange struct {
+	Scope ConfigScope
+	Key   string
+	Value json.RawMessage
+}
+
+type ConfigurationReceipt struct {
+	Scope   string `json:"scope"`
+	Storage string `json:"storage"`
+	ID      string `json:"id,omitempty"`
+	Key     string `json:"key"`
+	Changed bool   `json:"changed"`
+}
+
+func (a App) ChangeConfiguration(ctx context.Context, selector, cwd string, change ConfigurationChange) (ConfigurationReceipt, error) {
+	out := ConfigurationReceipt{Scope: change.Scope.String(), Key: change.Key, Storage: "shared"}
+	if err := configKey(change.Key, change.Scope.Kind); err != nil {
 		return out, err
 	}
-	if entry, ok := values["workingDirectory"]; ok {
-		path, err := configuredDirectory(loc, entry)
+	if change.Value != nil {
+		if err := configValue(change.Key, change.Value); err != nil {
+			return out, err
+		}
+	}
+	local := change.Scope.Kind == scopeLocal
+	if local {
+		out.Storage = "local-only"
+	} else {
+		release, err := a.syncOwner(ctx)
 		if err != nil {
 			return out, err
 		}
-		entry.Value = path
-		values[entry.Field] = entry
+		defer release()
 	}
-	for _, value := range values {
-		out.Values = append(out.Values, value)
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
 	}
-	sort.Slice(out.Values, func(i, j int) bool { return out.Values[i].Field < out.Values[j].Field })
-	return out, nil
-}
-
-// readConfigurationLayers visits configured layers in increasing precedence.
-func readConfigurationLayers(ctx context.Context, q rowQuerier, loc configurationLocation, profile *SelectedProfile, apply func(configuration, ConfigOrigin) error) error {
-	project := Scope{"project", loc.project.ID}
-	shared := []struct{ layer, id string }{
-		{layerGlobal, configID(loc.workspace, Scope{"workspace", loc.workspace}, "")},
-		{layerProject, configID(loc.workspace, project, "")},
-	}
-	if profile != nil {
-		shared = append(shared, struct{ layer, id string }{layerProfile, profile.ID})
-	}
-	for _, layer := range shared {
-		if err := requireNoConflict(ctx, q, layer.id); err != nil {
-			return err
-		}
-		v, found, err := readConfiguration(q.QueryRowContext(ctx, "SELECT payload FROM configurations WHERE id=?", layer.id), false)
+	defer db.Close()
+	var projectID string
+	if change.Scope.Kind == scopeProject || change.Scope.Kind == scopeProfile {
+		loc, err := configLocation(ctx, db, selector, cwd)
 		if err != nil {
-			return err
+			return out, err
 		}
-		if !found {
-			if layer.layer == layerProfile {
-				return Fail("profile-not-found", "Profile was not found in this Project")
+		projectID = loc.project.ID
+	}
+	apply := func(v *configuration) bool {
+		if change.Value == nil {
+			if _, ok := v.Values[change.Key]; !ok {
+				return false
 			}
-			continue
+			delete(v.Values, change.Key)
+		} else {
+			var compact bytes.Buffer
+			_ = json.Compact(&compact, change.Value)
+			if bytes.Equal(v.Values[change.Key], compact.Bytes()) {
+				return false
+			}
+			v.Values[change.Key] = compact.Bytes()
 		}
-		if err := apply(v, ConfigOrigin{Layer: layer.layer, Source: "configuration", ID: layer.id, Storage: "shared"}); err != nil {
-			return err
-		}
+		v.UpdatedAt, v.Revision = now(), uuid.NewString()
+		return true
 	}
-	return applyLocalConfiguration(ctx, q, loc, apply)
-}
-
-func applyLocalConfiguration(ctx context.Context, q rowQuerier, loc configurationLocation, apply func(configuration, ConfigOrigin) error) error {
-	scopes := []struct{ layer, checkout, id string }{{layerDevice, "", loc.device}}
-	if loc.checkout != nil {
-		scopes = append(scopes, struct{ layer, checkout, id string }{layerCheckout, loc.checkout.Path, loc.checkout.Origin.ID})
-	}
-	for _, scope := range scopes {
-		v, found, err := readConfiguration(q.QueryRowContext(ctx, `SELECT payload FROM local_configurations WHERE device_id=? AND project_id=? AND checkout=?`,
-			loc.device, loc.project.ID, scope.checkout), true)
-		if err != nil {
-			return err
-		}
-		if found {
-			if err := apply(v, ConfigOrigin{Layer: scope.layer, Source: "configuration", ID: scope.id, Storage: "local-only"}); err != nil {
+	if local {
+		err = store.Write(ctx, db, func(c *sql.Conn) error {
+			device, err := readDevice(ctx, c)
+			if err != nil {
 				return err
 			}
+			out.ID = device.ID
+			v, _, err := loadLocalConfiguration(ctx, c, device.ID)
+			if err != nil || !apply(&v) {
+				return err
+			}
+			out.Changed = true
+			if err := checkRecordSize(v); err != nil {
+				return err
+			}
+			raw, _ := json.Marshal(v)
+			_, err = c.ExecContext(ctx, `INSERT INTO local_configurations VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET payload=excluded.payload`, device.ID, string(raw))
+			return err
+		})
+		return out, err
+	}
+	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+		var workspace string
+		if err := c.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
+			return false, err
 		}
+		var scope Scope
+		profile := ""
+		switch change.Scope.Kind {
+		case scopeGlobal:
+			scope = Scope{"workspace", workspace}
+		case scopeTag:
+			scope = Scope{"tag", change.Scope.Name}
+		case scopeProject:
+			scope = Scope{"project", projectID}
+		case scopeProfile:
+			scope, profile = Scope{"project", projectID}, change.Scope.Name
+		}
+		out.ID = configID(workspace, scope, profile)
+		if err := requireNoConflict(ctx, c, out.ID); err != nil {
+			return false, err
+		}
+		v, exists, err := loadConfiguration(ctx, c, out.ID)
+		if err != nil {
+			return false, err
+		}
+		if profile != "" && !exists {
+			return false, Fail("profile-not-found", "create the Profile with ctxferry profile create "+profile+" first")
+		}
+		if !exists && change.Value == nil {
+			return false, nil
+		}
+		v.Profile = profile
+		if scope.Kind == "tag" {
+			v.Tag = scope.ID
+		}
+		if !apply(&v) {
+			return false, nil
+		}
+		if err := checkRecordSize(v); err != nil {
+			return false, err
+		}
+		out.Changed = true
+		return true, saveConfiguration(ctx, c, out.ID, scope, v)
+	})
+	return out, err
+}
+
+func checkRecordSize(v configuration) error {
+	raw, _ := json.Marshal(v)
+	if len(raw) > configRecordLimit {
+		return Fail("size-limit", "a configuration record is at most 64 KiB")
 	}
 	return nil
 }
 
-func configuredDirectory(loc configurationLocation, entry EffectiveValue) (string, error) {
-	path := entry.Value.(string)
-	local := entry.Origin.Storage == "local-only"
-	if !filepath.IsAbs(path) {
-		root, err := requireCheckout(loc)
-		if err != nil {
-			return "", err
-		}
-		rel, err := filepath.Localize(path)
-		if err != nil {
-			return "", Fail("invalid-config-path", "workingDirectory is not valid on this device")
-		}
-		path = filepath.Join(root, rel)
+func saveConfiguration(ctx context.Context, c *sql.Conn, id string, scope Scope, v configuration) error {
+	if v.Values == nil {
+		v.Values = map[string]json.RawMessage{}
 	}
-	resolved, err := canonical(path)
+	raw, err := json.Marshal(v)
 	if err != nil {
-		return "", Fail("invalid-config-path", "effective workingDirectory must exist and be a directory on this device")
+		return err
 	}
-	if !local && !contains(loc.checkout.Path, resolved) {
-		return "", Fail("invalid-config-path", "shared workingDirectory must resolve within the checkout")
-	}
-	return resolved, nil
+	_, err = c.ExecContext(ctx, `INSERT INTO configurations VALUES(?,?,?)
+		ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`, id, scopeProjectID(scope), string(raw))
+	return err
 }

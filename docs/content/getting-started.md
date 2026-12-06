@@ -6,8 +6,8 @@ English · [简体中文](zh-CN/getting-started.md)
 
 This guide creates a usable local workspace with no account, network
 connection, desktop application, or credential provider. Git is optional for a
-directory binding; it is needed for Repository discovery, Tasks tied to a
-Repository membership, and Git synchronization.
+directory binding; it is needed for worktree resolution, remotes and Git
+synchronization.
 
 ## Install the CLI from source
 
@@ -31,7 +31,7 @@ the executable is available.
 Run:
 
 ```sh
-ctxferry init --format json
+ctxferry init --json
 ```
 
 A successful result has `ok: true` and `data.workspace`, `data.device`, and
@@ -48,41 +48,56 @@ Change to an existing project directory, then run:
 
 ```sh
 cd /path/to/your/checkout
-ctxferry project bind . --slug my-project --format json
+ctxferry project bind --slug my-project --summary "What this Project is" --json
 ctxferry project list
-ctxferry project inspect --format json
+ctxferry project inspect --json
 ```
 
-Replace `my-project` with a unique lowercase slug, or omit `--slug` to derive
-one from the directory name. The bind result contains `data.project` and
-`data.binding`, including the canonical local path. For a Git checkout it also
-contains the Repository and membership IDs used by Tasks.
-
-The result is observable in two places:
+`project bind` binds the current directory, or the path you pass. Replace
+`my-project` with a unique lowercase slug, or omit `--slug` to derive one from
+the directory name. The result contains `data.project` and `data.binding`,
+including the canonical local path. For a Git checkout, the Project records the
+checkout's remotes and the subdirectory it occupies in the repository.
 
 - `project list` prints the Project slug and stable UUID.
-- `project inspect` prints the resolved Project, local bindings, resolution
-  source, current directory, Git checkout information when available, and this
-  Device's identity.
+- `project inspect` prints the Project, its local checkouts, how the current
+  directory resolved, Git information when available, links and this Device's
+  identity.
 
 The directory may be a Git checkout, a worktree, or a non-Git directory. Binding
 writes to the CtxFerry application data root, not to the bound directory.
-Repeating the same bind preserves the Project identity. A second directory with
-the same default name receives a distinct slug rather than being merged
-implicitly.
+Repeating the same bind preserves the Project identity.
 
-Without a selector, inspection uses the longest bound ancestor of the current
-directory. To bind another local checkout to the same logical Project, run:
+Commands resolve the Project from the working directory. A directory inside a
+bound checkout selects it, and so does any worktree of the same Git clone,
+without binding it again. In a monorepo with several Projects, the one with the
+longest matching subdirectory wins. To bind a separate clone of the same
+Project, run:
 
 ```sh
-ctxferry project bind /path/to/another-checkout --project my-project
-ctxferry project inspect my-project --format json
+ctxferry project bind /path/to/another-clone --project my-project
 ```
 
-An explicit `--project` selects a Project but does not assert that the current
-directory belongs to it. Remote URLs can produce candidates, never an automatic
-binding. If resolution is ambiguous, CtxFerry returns `project-unbound` and
-lists the candidates instead of guessing.
+Outside a checkout, `--project <slug-or-uuid>` selects a Project explicitly.
+When it has exactly one checkout on this device, commands use that checkout;
+with several, they fail with `ambiguous-checkout` and list the paths. A
+directory CtxFerry cannot resolve fails with `project-unbound`, and remote
+matches are reported as candidates, never bound automatically.
+
+## Describe the Project
+
+```sh
+ctxferry project summary "Public API for the Atlas product"
+ctxferry project tag add dotnet backend
+ctxferry project link add atlas-web --purpose "Frontend used for end-to-end checks"
+ctxferry project remote add git@gitlab.internal:platform/atlas-api.git
+```
+
+The summary leads `context show` for agents. Tags select `tag:<name>`
+[documents and configuration](context.md). Links name related Projects; each
+link reports its local checkout path, `not-checked-out` or `not-subscribed` on
+every device. Remotes accept any credential-free Git URL, including self-hosted
+servers.
 
 ## Choose and protect the data directory
 
@@ -94,14 +109,14 @@ By default, the application data root is:
 
 Windows and WSL are separate execution environments and need separate
 installations. To isolate a test installation or simulate another device, set
-`CTXFERRY_DATA_DIR`, or pass an explicit root:
+`CTXFERRY_DATA_DIR`:
 
 ```sh
-ctxferry --data-dir /path/to/isolated-ctxferry init --format json
-ctxferry --data-dir /path/to/isolated-ctxferry project list --format json
+CTXFERRY_DATA_DIR=/path/to/isolated-ctxferry ctxferry init --json
+CTXFERRY_DATA_DIR=/path/to/isolated-ctxferry ctxferry project list --json
 ```
 
-`--data-dir` takes precedence over the environment variable. Keep the root on a
+Keep the root on a
 local filesystem and outside every bound source directory. The active catalog
 is `workspaces/default/catalog.sqlite` beneath the root; it uses WAL mode and
 is not a file to copy between running devices or place in a sync folder.
@@ -110,7 +125,7 @@ catalog is not replaced automatically.
 
 ## Use the machine-readable contract
 
-Query and management commands accept `--format json`. Standard output contains
+Every command accepts `--json`. Standard output then contains
 exactly one object, including for help and failures:
 
 ```json
@@ -119,19 +134,19 @@ exactly one object, including for help and failures:
 
 Failures have `ok: false`, `data: null`, and an `error` with a stable `code` and
 human-readable `message`; optional `details` add structured evidence.
-Diagnostics go to standard error. Exit code 0 means success, 2 means a usage
-error, and 1 means an application or storage error. Task execution uses JSONL
-instead; see [Resources and Tasks](tasks-and-resources.md#run-a-local-task).
+The message also goes to standard error. Exit code 0 means success, 2 means a
+usage error, and 1 means an application or storage error. `exec --json` writes
+a JSONL stream instead; see
+[Profiles, Resources and exec](profiles-and-resources.md#run-a-command).
 
 ## Next steps
 
 - [Follow the coding-agent tutorial](tutorial.md) to connect an agent, private
-  Context and a credentialed Task on two devices in five steps.
-- [Write a Context document](context.md) and choose whether it stays local or
-  becomes eligible for private sync.
+  Context and a Profile environment on two devices.
+- [Write a Context document](context.md) and choose its scope.
 - [Check this device with doctor](diagnostics.md) when a binding or path does
   not resolve as expected.
 - [Connect private sync](sync.md) only when you are ready to review and publish
   shared plaintext records.
-- [Open the native desktop](desktop.md) to inspect this checkout, preview a
-  configuration change or review records waiting to sync.
+- [Open the native desktop](desktop.md) to inspect this checkout, change its
+  configuration or review records waiting to sync.

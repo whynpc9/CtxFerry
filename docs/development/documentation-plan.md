@@ -2,18 +2,18 @@
 
 The product landing page links to the guide at `/CtxFerry/docs/`. The guide
 serves a developer connecting coding agents to private project context and
-credentialed Tasks on one or more devices. Human-facing examples use readable
+Profile environments on one or more devices. Human-facing examples use readable
 output; the installed Skill uses JSON for agent tool calls.
 
 | Navigation group | Page under `docs/content/` | What the reader should be able to do |
 | --- | --- | --- |
 | Start here | [index.md](../content/index.md) | Choose the next guide from a goal. |
 | Start here | [getting-started.md](../content/getting-started.md) | Install the CLI from source, bind a checkout and inspect the result offline. |
-| Start here | [tutorial.md](../content/tutorial.md) | Connect coding agents on two devices to private Context and a standalone credentialed Task in five steps. |
+| Start here | [tutorial.md](../content/tutorial.md) | Connect coding agents on two devices to private Context and run a command with a vault secret. |
 | Start here | [desktop.md](../content/desktop.md) | Open Home, review Configuration, find Catalog tools and trace the sync queue. |
-| Work in a project | [context.md](../content/context.md) | Write and retrieve a note, choose its storage and disclosure, and explain Profile overrides. |
-| Work in a project | [tasks-and-resources.md](../content/tasks-and-resources.md) | Describe a resource, check reachability and run a local Task. |
-| Work in a project | [credentials.md](../content/credentials.md) | Bind a credential requirement, inspect provider state and review execution trust. |
+| Work in a project | [context.md](../content/context.md) | Write and retrieve named documents and scoped configuration, and explain overrides. |
+| Work in a project | [profiles-and-resources.md](../content/profiles-and-resources.md) | Describe and route Resources, define Profiles and run commands with `exec`. |
+| Work in a project | [credentials.md](../content/credentials.md) | Add a provider, bind a vault entry, inspect provider state and review execution trust. |
 | Work in a project | [skills-and-artifacts.md](../content/skills-and-artifacts.md) | Preview a Skill installation and register or retrieve an artifact. |
 | Work across devices | [sync.md](../content/sync.md) | Review plaintext scope, publish to a private repository and join from a second device. |
 | Work across devices | [recovery.md](../content/recovery.md) | Inspect a conflict, choose a resolution and distinguish local recovery from shared restore. |
@@ -37,7 +37,10 @@ describes the intended audience. The [context read workflow](https://github.com/
 [execution trust](https://github.com/whynpc9/CtxFerry/issues/16),
 [Skill installation](https://github.com/whynpc9/CtxFerry/issues/19) and
 [artifact sharing](https://github.com/whynpc9/CtxFerry/issues/24) explain
-why the guides call out disclosure, local trust and explicit publication.
+why the guides call out plaintext publication, local trust and explicit
+publication. [ADR 0002](../adr/0002-profile-environments-and-topology.md)
+replaced Tasks, disclosure modes and layered configuration with Profiles,
+named documents and scopes.
 
 The illustrated desktop guide follows the redesign merged in `2b43bdd`. Its
 Home, Configuration preview, Catalog and Queue images are exact copies of

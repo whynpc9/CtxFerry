@@ -557,12 +557,12 @@ func scopeBar(c *ui.Context, items []scopeItem, trailing func()) ui.Element {
 	})
 }
 
-// scopeLabel turns "FROM TASK · SLOT" into "From Task · slot".
+// scopeLabel turns "FROM PROJECT · CHECKOUT" into "From Project · Checkout".
 func scopeLabel(s string) string {
 	words := strings.Fields(strings.ToLower(s))
 	for i, w := range words {
 		switch w {
-		case "task", "project", "checkout", "profile", "resource", "skill":
+		case "project", "checkout", "profile", "resource", "skill":
 			words[i] = strings.ToUpper(w[:1]) + w[1:]
 		}
 	}

@@ -87,8 +87,8 @@ func (d *desktop) fleetPage(c *ui.Context) {
 				d.loadFleet(f.project, id)
 			})
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "Stage").TextColor(tk.Muted)
-				ui.Text(c, valueOr(f.data.Selected.Stage, "—")).Bold()
+				ui.Text(c, "Tags").TextColor(tk.Muted)
+				ui.Text(c, valueOr(strings.Join(f.data.Selected.Tags, ", "), "—")).Bold()
 			})
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
 				ui.Text(c, "Execution environments").TextColor(tk.Muted)
@@ -163,8 +163,7 @@ func (d *desktop) fleetTable(c *ui.Context) {
 		cardHeader(c, icServer, "Route and observations", resource.Identity+" · "+resource.Purpose, nil)
 		kvGrid(c, []kvRow{
 			{k: "Configured endpoint", v: valueOr(strings.Join(resource.Endpoints, " · "), "No shared endpoint"), mono: true},
-			{k: "Applicability", v: valueOr(strings.Join(resource.Platforms, " · "), "All platforms")},
-			{k: "Required network", v: valueOr(resource.Network, "Any network")},
+			{k: "Requires device tags", v: valueOr(strings.Join(resource.RequiresTags, " · "), "Any device")},
 		})
 		if env.Local {
 			detail(c, "Local route", routeLabel(f.data.Route))
@@ -183,7 +182,7 @@ func (d *desktop) fleetTable(c *ui.Context) {
 			} else if env.Local && f.data.Probe != nil && o.Scope != f.data.Probe.Scope {
 				qualifier = " · previous route"
 			}
-			labelValue(c, timeLabel(o.ObservedAt)+" · "+o.Tool+qualifier, observationLabel(&o)+" · "+o.Scope.Target+observationNetwork(o))
+			labelValue(c, timeLabel(o.ObservedAt)+" · "+o.Tool+qualifier, observationLabel(&o)+" · "+o.Scope.Target)
 		}
 	})
 }
@@ -269,13 +268,6 @@ func observationLabel(o *app.Observation) string {
 		label = "Proxy " + label
 	}
 	return label
-}
-
-func observationNetwork(o app.Observation) string {
-	if o.Scope.Network == "" {
-		return ""
-	}
-	return " · " + o.Scope.Network
 }
 
 func probeTargetLabel(scope app.ObservationScope) string {

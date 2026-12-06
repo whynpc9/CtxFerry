@@ -17,7 +17,7 @@ import (
 func startSyncProcess(t *testing.T, h *testcli.Harness, args ...string) (<-chan testcli.Result, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := h.Command(ctx, append(args, "--format=json")...)
+	cmd := h.Command(ctx, append(args, "--json")...)
 	var out, diagnostics bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &diagnostics
 	if err := cmd.Start(); err != nil {
@@ -63,9 +63,9 @@ func initializedSync(t *testing.T) (*testcli.Harness, string, map[string]any) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
-	doc := obj(t, putDoc(t, h, "shared", "baseline", "shared", "full").Success(t), "document")
+	doc := obj(t, putDoc(t, h, "shared", "baseline").Success(t), "document")
 	enableSync(t, h)
-	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--format=json").Success(t)
+	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--json").Success(t)
 	return h, remote, doc
 }
 
@@ -77,7 +77,7 @@ func TestSyncServeIsSingleOwnerAndExplicitSyncWaits(t *testing.T) {
 	owner.ExtraEnv = append(append([]string{}, h.ExtraEnv...), "CTXFERRY_TEST_FETCH_GATE="+gate, "CTXFERRY_TEST_FETCH_LOG="+log)
 	_, stop := startSyncProcess(t, &owner, "sync", "serve")
 	waitForFile(t, gate+".entered")
-	failure(t, h.Run(t, "sync", "serve", "--format=json"), "sync-busy")
+	failure(t, h.Run(t, "sync", "serve", "--json"), "sync-busy")
 
 	waiter := *h
 	waiter.ExtraEnv = append(append([]string{}, h.ExtraEnv...), "CTXFERRY_TEST_FETCH_LOG="+log)
@@ -102,7 +102,7 @@ func TestSyncServeIsSingleOwnerAndExplicitSyncWaits(t *testing.T) {
 		t.Fatalf("expected one fetch, got %q (%v)", contents, err)
 	}
 	stop()
-	h.Run(t, "sync", "--format=json").Success(t)
+	h.Run(t, "sync", "--json").Success(t)
 }
 
 func TestSyncServeCoalescesLocalEdits(t *testing.T) {
@@ -121,8 +121,8 @@ func TestSyncServeCoalescesLocalEdits(t *testing.T) {
 		return git(t, h, "--git-dir", remote, "rev-parse", "ctxferry-v1") != base
 	})
 	peer := joinDevice(t, h, true)
-	peer.Run(t, "project", "bind", peer.Dir, "--project", "checkout", "--format=json").Success(t)
-	got := obj(t, peer.Run(t, "context", "get", doc["id"].(string), "--format=json").Success(t), "document")
+	peer.Run(t, "project", "bind", peer.Dir, "--project", "checkout", "--json").Success(t)
+	got := obj(t, peer.Run(t, "context", "get", doc["id"].(string), "--json").Success(t), "document")
 	if got["revision"] != doc["revision"] || got["body"] != "third change" {
 		t.Fatal("automatic sync published an intermediate edit", got)
 	}
@@ -141,21 +141,21 @@ func TestSyncServeRecoversInterruptedPublication(t *testing.T) {
 	waitForFile(t, gate+".entered")
 	head := git(t, h, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 	stop()
-	pending := h.Run(t, "sync", "status", "--format=json").Success(t)
+	pending := h.Run(t, "sync", "status", "--json").Success(t)
 	if string(pending.Data["state"]) != `"pending"` || string(pending.Data["pending"]) != "1" {
 		t.Fatal("publication journal was lost", pending)
 	}
 	startSyncProcess(t, h, "sync", "serve")
 	waitForSync(t, "automatic publication reconciliation after restart", func() bool {
-		status := h.Run(t, "sync", "status", "--format=json").Success(t)
+		status := h.Run(t, "sync", "status", "--json").Success(t)
 		return string(status.Data["state"]) == `"synced"` && string(status.Data["pending"]) == "0"
 	})
 	if git(t, h, "--git-dir", remote, "rev-parse", "ctxferry-v1") != head {
 		t.Fatal("restart duplicated the accepted publication")
 	}
 	peer := joinDevice(t, h, true)
-	peer.Run(t, "project", "bind", peer.Dir, "--project", "checkout", "--format=json").Success(t)
-	peerDoc := obj(t, peer.Run(t, "context", "get", doc["id"].(string), "--format=json").Success(t), "document")
+	peer.Run(t, "project", "bind", peer.Dir, "--project", "checkout", "--json").Success(t)
+	peerDoc := obj(t, peer.Run(t, "context", "get", doc["id"].(string), "--json").Success(t), "document")
 	if peerDoc["revision"] != queued["revision"] {
 		t.Fatal("peer did not see recovered publication", peerDoc)
 	}
@@ -163,13 +163,13 @@ func TestSyncServeRecoversInterruptedPublication(t *testing.T) {
 
 func TestSyncInstallServiceWithoutManager(t *testing.T) {
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	// The other platforms use system tools that may be available even when PATH
 	// is isolated. Never register a real service from this scenario.
 	if runtime.GOOS != "linux" {
 		t.Skip("missing-systemctl scenario is Linux-specific")
 	}
-	r := h.Run(t, "sync", "install-service", "--format=json").Success(t)
+	r := h.Run(t, "sync", "install-service", "--json").Success(t)
 	if string(r.Data["available"]) != "false" || string(r.Data["installed"]) != "false" ||
 		!strings.Contains(string(r.Data["message"]), "foreground") {
 		t.Fatal(r)

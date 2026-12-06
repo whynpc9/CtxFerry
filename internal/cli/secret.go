@@ -2,138 +2,99 @@ package cli
 
 import (
 	"context"
-	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/whynpc9/CtxFerry/internal/app"
-	"github.com/whynpc9/CtxFerry/internal/provider"
 )
 
-const secretBindHelp = `Map a Task's credential requirement to a SecretBinding in a Profile.
+const secretBindHelp = `Create or update a SecretBinding: an alias for one provider entry.
 
-Reuse an existing binding with --binding <uuid>, or describe a new one. For a
-new binding, --alias defaults to the requirement name, --path to / and --key to
-the requirement's delivery variable. --like <alias-or-uuid> copies the provider,
-provider profile, method, backend project, environment and path from a binding
-the Project can see; flags given explicitly override the copied values.
+--from names the entry as a URI under a named provider (ctxferry provider add):
+  infisical://<provider>/<path>#<KEY>
+  bitwarden://<provider>/<entry-id>
+--resource attaches the secret to a Resource; it is then addressed as
+<resource>:<alias> and inherited by the Resource's children.
+--confirm-each-run requires approval for every run that delivers it.
 
-Without --profile the checkout's selected Profile is used, then the Project's
-Profile named default. When neither exists and the Project has no Profiles,
-bind creates the default Profile.
+Reference a binding from a Profile env template, e.g.
+  ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}'`
 
-Examples:
-  ctxferry secret bind agent openai --provider infisical --provider-profile default \
-    --method universal-auth --backend-project <id> --environment dev
-  ctxferry secret bind agent anthropic --like openai`
+const importEnvHelp = `Create provider entries from env file fields and bind each one.
 
-func secretCommands(ctx context.Context, invoke func(func(app.App) (any, error)) func(*cobra.Command, []string) error, project *string) (*cobra.Command, *cobra.Command) {
-	secret := &cobra.Command{Use: "secret", Short: "Manage credential references and check availability"}
-	list := &cobra.Command{Use: "list", Short: "List the Project's SecretBinding metadata without contacting a provider", Args: cobra.NoArgs}
-	list.RunE = invoke(func(a app.App) (any, error) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, err
-		}
-		return a.ListSecrets(ctx, *project, cwd)
-	})
+Each selected field becomes an entry keyed by the field name under --from (a
+provider URI without #key) and a SecretBinding whose alias is the field name
+as a slug. --set-env also maps each field in the active Profile's env. Values
+never leave the provider transfer.
 
-	status := &cobra.Command{Use: "status <task> <requirement>", Short: "Check one explicitly mapped credential on this device", Args: cobra.ExactArgs(2)}
-	var statusProfiles []string
-	status.Flags().StringArrayVar(&statusProfiles, "profile", nil, "Profile (defaults to this checkout's selected Profile, then the Profile named default)")
+Entries are created only when absent. --recover <field> verifies an existing
+entry against the source field and binds it instead; a failed batch lists the
+fields it already created.`
+
+func secretCommands(ctx context.Context, invoke invoker, project *string) (*cobra.Command, *cobra.Command) {
+	secret := &cobra.Command{Use: "secret", Short: "Bind provider entries and check their availability"}
+	list := &cobra.Command{Use: "list", Short: "List SecretBindings without contacting a provider", Args: cobra.NoArgs,
+		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.ListSecrets(ctx, *project, cwd) })}
+	var statusProfile string
+	status := &cobra.Command{Use: "status [alias]", Short: "Check the active Profile's secrets (or one) on this device", Args: cobra.MaximumNArgs(1)}
+	status.Flags().StringVar(&statusProfile, "profile", "", "Profile (default: the active Profile)")
 	status.RunE = func(cmd *cobra.Command, args []string) error {
-		return invoke(func(a app.App) (any, error) {
-			profile, err := explicitProfile(statusProfiles)
-			if err != nil {
-				return nil, err
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			ref := ""
+			if len(args) > 0 {
+				ref = args[0]
 			}
-			cwd, err := os.Getwd()
-			if err != nil {
-				return nil, err
-			}
-			target := app.SecretTarget{Profile: profile, Task: args[0], Requirement: args[1]}
-			return a.StatusSecret(ctx, *project, cwd, target)
+			return a.StatusSecret(ctx, *project, cwd, statusProfile, ref)
 		})(cmd, args)
 	}
-
-	bind := &cobra.Command{Use: "bind <task> <requirement>", Short: "Create and map a SecretBinding or reuse one by UUID", Long: secretBindHelp, Args: cobra.ExactArgs(2)}
-	var change app.SecretBindingChange
-	var bindProfiles, bindingIDs []string
-	flags := bind.Flags()
-	flags.StringArrayVar(&bindProfiles, "profile", nil, "Profile (defaults to this checkout's selected Profile, then the Profile named default)")
-	flags.StringArrayVar(&bindingIDs, "binding", nil, "Existing shared SecretBinding UUID")
-	flags.StringVar(&change.Like, "like", "", "Copy provider and backend namespace from this binding (alias or UUID)")
-	flags.StringVar(&change.Alias, "alias", "", "New binding's logical alias (defaults to the requirement name)")
-	flags.StringVar(&change.ProviderProfile.Provider, "provider", "", "Provider adapter name")
-	flags.StringVar(&change.ProviderProfile.Name, "provider-profile", "", "Provider profile name")
-	flags.StringVar(&change.ProviderProfile.Method, "method", "", "Provider authentication method")
-	flags.StringVar(&change.Locator.EntryID, "entry-id", "", "Exact stable backend entry ID")
-	flags.StringVar(&change.Locator.ProjectID, "backend-project", "", "Backend project ID for a named entry")
-	flags.StringVar(&change.Locator.Environment, "environment", "", "Backend environment for a named entry")
-	flags.StringVar(&change.Locator.Path, "path", "", "Backend path for a named entry (defaults to /)")
-	flags.StringVar(&change.Locator.Key, "key", "", "Exact backend key for a named entry (defaults to the requirement's variable)")
+	var in app.SecretBindInput
+	bind := &cobra.Command{Use: "bind <alias>", Short: "Bind an alias to a provider entry", Long: secretBindHelp, Args: cobra.ExactArgs(1)}
+	bind.Flags().StringVar(&in.From, "from", "", "Provider entry URI")
+	bind.Flags().StringVar(&in.Resource, "resource", "", "Resource the secret belongs to")
+	bind.Flags().StringVar(&in.Purpose, "purpose", "", "What the secret is for")
+	bind.Flags().BoolVar(&in.ConfirmEachRun, "confirm-each-run", false, "Require approval for every run that delivers it")
 	bind.RunE = func(cmd *cobra.Command, args []string) error {
-		return invoke(func(a app.App) (any, error) {
-			profile, err := explicitProfile(bindProfiles)
-			if err != nil {
-				return nil, err
-			}
-			change.BindingID, err = explicitProfile(bindingIDs)
-			if err != nil {
-				return nil, app.Fail("usage", "pass exactly one nonempty --binding UUID when reusing a binding")
-			}
-			if change.BindingID != "" {
-				for _, name := range []string{"like", "alias", "provider", "provider-profile", "method", "entry-id", "backend-project", "environment", "path", "key"} {
-					if flags.Changed(name) {
-						return nil, app.Fail("usage", "pass either --binding or new binding metadata")
-					}
-				}
-			}
-			change.SecretTarget = app.SecretTarget{Profile: profile, Task: args[0], Requirement: args[1]}
-			cwd, err := os.Getwd()
-			if err != nil {
-				return nil, err
-			}
-			return a.BindSecret(ctx, *project, cwd, change)
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			in.Alias = args[0]
+			return a.BindSecret(ctx, *project, cwd, in)
 		})(cmd, args)
 	}
-	unmap := &cobra.Command{Use: "unmap <task> <requirement>", Short: "Remove an explicit credential mapping from a Profile", Args: cobra.ExactArgs(2)}
-	var unmapProfiles []string
-	unmap.Flags().StringArrayVar(&unmapProfiles, "profile", nil, "Profile (defaults to this checkout's selected Profile, then the Profile named default)")
-	unmap.RunE = func(cmd *cobra.Command, args []string) error {
-		return invoke(func(a app.App) (any, error) {
-			profile, err := explicitProfile(unmapProfiles)
-			if err != nil {
-				return nil, err
-			}
-			cwd, err := os.Getwd()
-			if err != nil {
-				return nil, err
-			}
-			target := app.SecretTarget{Profile: profile, Task: args[0], Requirement: args[1]}
-			return a.UnmapSecret(ctx, *project, cwd, target)
+	var imp app.EnvImport
+	importEnv := &cobra.Command{Use: "import-env <file>", Short: "Create provider entries from env file fields and bind them", Long: importEnvHelp, Args: cobra.ExactArgs(1)}
+	importEnv.Flags().BoolVar(&imp.ScanOnly, "scan-only", false, "Only list the file's field names")
+	importEnv.Flags().StringVar(&imp.From, "from", "", "Provider location URI without #key")
+	importEnv.Flags().StringVar(&imp.Resource, "resource", "", "Resource the secrets belong to")
+	importEnv.Flags().StringArrayVar(&imp.Fields, "field", nil, "Field to import (repeatable; default: every field)")
+	importEnv.Flags().StringArrayVar(&imp.Recover, "recover", nil, "Field whose existing entry to verify and bind (repeatable)")
+	importEnv.Flags().BoolVar(&imp.ConfirmEachRun, "confirm-each-run", false, "Require approval for every run that delivers them")
+	importEnv.Flags().BoolVar(&imp.SetEnv, "set-env", false, "Also map each field in the active Profile's env")
+	importEnv.RunE = func(cmd *cobra.Command, args []string) error {
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			return a.ImportEnv(ctx, *project, cwd, args[0], imp)
 		})(cmd, args)
 	}
-	secret.AddCommand(list, status, bind, unmap)
+	secret.AddCommand(list, status, bind, importEnv)
 
-	providers := &cobra.Command{Use: "provider", Short: "Manage device-local provider authentication"}
-	var p provider.Profile
-	login := &cobra.Command{Use: "login <provider>", Short: "Authenticate a provider profile on this device", Args: cobra.ExactArgs(1)}
-	login.Flags().StringVar(&p.Name, "provider-profile", "", "Provider profile name")
-	login.Flags().StringVar(&p.Method, "method", "", "Provider authentication method")
+	providers := &cobra.Command{Use: "provider", Short: "Configure named providers and authenticate them on this device"}
+	var p app.NamedProvider
+	add := &cobra.Command{Use: "add <name>", Short: "Add or update a named provider (shared, non-secret settings)", Args: cobra.ExactArgs(1)}
+	add.Flags().StringVar(&p.Provider, "provider", "", "Provider adapter: infisical or bitwarden")
+	add.Flags().StringVar(&p.Method, "method", "", "Authentication method")
+	add.Flags().StringVar(&p.ProjectID, "backend-project", "", "Backend project ID")
+	add.Flags().StringVar(&p.Environment, "environment", "", "Backend environment")
+	add.RunE = func(cmd *cobra.Command, args []string) error {
+		return invoke(func(a app.App) (any, error) { return a.AddProvider(ctx, args[0], p) })(cmd, args)
+	}
+	login := &cobra.Command{Use: "login <name>", Short: "Authenticate a named provider on this device", Args: cobra.ExactArgs(1)}
 	login.RunE = func(cmd *cobra.Command, args []string) error {
 		return invoke(func(a app.App) (any, error) {
 			if *project != "" {
 				return nil, app.Fail("usage", "provider login applies to this workspace and device")
 			}
-			p.Provider = args[0]
-			return a.LoginProvider(ctx, p)
+			return a.LoginNamedProvider(ctx, args[0])
 		})(cmd, args)
 	}
-	providers.AddCommand(login)
-	for _, command := range []*cobra.Command{bind, login} {
-		command.SetFlagErrorFunc(func(*cobra.Command, error) error {
-			return app.Fail("usage", "invalid flags; see command help for supported metadata fields")
-		})
-	}
+	plist := &cobra.Command{Use: "list", Short: "List named providers", Args: cobra.NoArgs,
+		RunE: invoke(func(a app.App) (any, error) { return a.ListProviders(ctx) })}
+	providers.AddCommand(add, login, plist)
 	return secret, providers
 }

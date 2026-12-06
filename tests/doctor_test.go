@@ -21,7 +21,7 @@ import (
 
 func doctor(t *testing.T, h *testcli.Harness, args ...string) app.DoctorReport {
 	t.Helper()
-	result := h.Run(t, append([]string{"doctor", "--format=json"}, args...)...)
+	result := h.Run(t, append([]string{"doctor", "--json"}, args...)...)
 	result.Success(t) // Includes exactly one JSON object and no stderr.
 	if strings.Contains(result.Stdout, "doctor-sentinel") || strings.Contains(result.Stdout, "credential-sentinel") {
 		t.Fatal("doctor disclosed a credential, backend locator, or unrelated environment value")
@@ -45,12 +45,12 @@ func TestDoctorHealthyAndStaleSync(t *testing.T) {
 		t.Fatalf("configured but never synced: %+v", before.LastSync)
 	}
 
-	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--format=json").Success(t)
+	h.Run(t, "sync", "init", "--preview", previewSync(t, h), "--json").Success(t)
 	fresh := doctor(t, h)
 	if fresh.CLI.Status != "available" || fresh.Catalog.Status != "available" ||
 		fresh.DirectoryBinding.Status != "available" || fresh.DirectoryBinding.Source != "path-binding" ||
 		fresh.PathResolution.Status != "available" || fresh.PathResolution.GitCheckout == "" ||
-		fresh.PathResolution.WorkingDirectory.Status != "available" || fresh.Dependencies[0].Status != "available" ||
+		fresh.PathResolution.CheckoutResolution.Status != "available" || fresh.Dependencies[0].Status != "available" ||
 		fresh.LastSync.Status != "available" || fresh.LastSync.LastSyncAt == nil || fresh.LastSync.State != "synced" ||
 		fresh.GitAuth.Status != "unknown" || fresh.GitAuth.LastSyncState != "synced" {
 		t.Fatalf("healthy local and historical checks: %+v", fresh)
@@ -72,11 +72,6 @@ func TestDoctorHealthyAndStaleSync(t *testing.T) {
 		t.Fatalf("stale sync should coexist with locally available capabilities: %+v", stale)
 	}
 
-	setConfig(t, h, "project", "workingDirectory", `"missing"`)
-	paths := doctor(t, h).PathResolution
-	if paths.Status != "available" || paths.WorkingDirectory.Status != "unavailable" {
-		t.Fatalf("current and configured path checks must remain independent: %+v", paths)
-	}
 }
 
 func TestDoctorUnboundAndUninitialized(t *testing.T) {
@@ -89,9 +84,10 @@ func TestDoctorUnboundAndUninitialized(t *testing.T) {
 	if _, err := os.Stat(h.DataDir); !os.IsNotExist(err) {
 		t.Fatal("doctor initialized a data directory")
 	}
-	h.Run(t, "init", "--format=json").Success(t)
-	h.Run(t, "project", "bind", ".", "--format=json").Success(t)
-	// An explicitly selected Project must not count as a directory binding.
+	h.Run(t, "init", "--json").Success(t)
+	h.Run(t, "project", "bind", ".", "--json").Success(t)
+	// An explicitly selected Project must not count as a directory binding,
+	// though its only checkout still resolves.
 	h.Dir = t.TempDir()
 	gitPath, err := exec.LookPath("git")
 	if err != nil {
@@ -100,7 +96,7 @@ func TestDoctorUnboundAndUninitialized(t *testing.T) {
 	h.GitPath = filepath.Dir(gitPath)
 	r := doctor(t, h, "--project=checkout")
 	if r.DirectoryBinding.Status != "unavailable" || r.PathResolution.Status != "available" ||
-		r.PathResolution.WorkingDirectory.Status != "unavailable" || r.LastSync.State != "disabled" {
+		r.PathResolution.CheckoutResolution.Status != "available" || r.LastSync.State != "disabled" {
 		t.Fatalf("unbound directory with explicit Project: %+v", r)
 	}
 }
@@ -109,17 +105,11 @@ func TestDoctorMissingProviderLoginAndHeadlessInjection(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	h, _ := syncHarness(t, &metadata)
-	identity := h.Run(t, "init", "--format=json").Success(t)
+	identity := h.Run(t, "init", "--json").Success(t)
 	git(t, h, "init")
-	mid := obj(t, bind(t, h, "--project=checkout"), "binding")["membershipId"].(string)
-	h.Run(t, "profile", "create", "dev", "--format=json").Success(t)
-	task := addTask(t, h, "check", mid, "unused", "shared", "--resource-slot="+dbSlot, "--credential-requirement="+dbCredential).Success(t)
-	taskID := resourceString(t, task, "id")
-	resource := addResource(t, h, "db", "Integration service", "shared").Success(t)
-	resourceID := resourceString(t, resource, "id")
-	h.Run(t, "profile", "map-resource", "dev", taskID, "db", resourceID, "--format=json").Success(t)
-	h.Run(t, "secret", "bind", taskID, "login", "--profile=dev", "--alias=db",
-		"--provider=infisical", "--provider-profile=team", "--method=universal-auth", "--entry-id=doctor-sentinel-locator", "--format=json").Success(t)
+	bind(t, h, "--slug=checkout")
+	h.Run(t, "provider", "add", "team", "--provider=infisical", "--method=universal-auth", "--backend-project=doctor", "--environment=dev", "--json").Success(t)
+	h.Run(t, "secret", "bind", "db", "--from", "infisical://team/#DOCTOR_SENTINEL", "--json").Success(t)
 
 	// Explicit nonexistent Unix bus in the harness, including on hosts with a desktop session.
 	h.ExtraEnv = []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=" + filepath.Join(h.Home, "absent-bus"),
@@ -161,7 +151,7 @@ func TestDoctorResourceIdentityAndReadOnlyCatalog(t *testing.T) {
 	if len(facts) != 1 || facts[0].TCPReachability != "unknown" || facts[0].ServiceIdentity != "unknown" {
 		t.Fatalf("doctor must not probe a listening port: %+v", facts)
 	}
-	h.Run(t, "resource", "check", id, "--format=json").Success(t)
+	h.Run(t, "resource", "check", id, "--json").Success(t)
 	path := store.Path(h.DataDir)
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -197,7 +187,7 @@ func TestDoctorBackgroundSyncServiceStates(t *testing.T) {
 		t.Skip("uses an isolated systemd user-manager fixture")
 	}
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	check := func(status string) {
 		t.Helper()
 		if got := doctor(t, h).BackgroundSync; got.Status != status {
@@ -229,7 +219,7 @@ esac
 		t.Fatalf("doctor wrote service configuration: %v %v", files, err)
 	}
 
-	installed := h.Run(t, "sync", "install-service", "--format=json").Success(t)
+	installed := h.Run(t, "sync", "install-service", "--json").Success(t)
 	if string(installed.Data["manager"]) != `"systemd"` ||
 		string(installed.Data["installed"]) != "true" || string(installed.Data["running"]) != "true" {
 		t.Fatal(installed)

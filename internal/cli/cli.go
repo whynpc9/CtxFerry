@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -30,9 +29,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // Services are the device-local seams behind the CLI.
 type Services struct {
 	Providers provider.Services
-	// Trust is the pre-execution decision for credentialed runs. Nil uses the
-	// device-local trust records in the data directory.
-	Trust app.ExecutionTrust
+	// Confirm answers an interactive confirm-each-run prompt. Nil prompts on
+	// the terminal when stdin and stderr are terminals, and otherwise leaves
+	// approval to a trust grant.
+	Confirm func(app.ExecConfirmation) bool
 	// parseOnly checks arguments and flags without running the command.
 	parseOnly bool
 }
@@ -53,8 +53,11 @@ func RunWithProviders(ctx context.Context, args []string, stdout, stderr io.Writ
 	return RunWithServices(ctx, args, stdout, stderr, Services{Providers: providers})
 }
 
+// invoker runs one command body against the App for the selected data root.
+type invoker = func(func(app.App) (any, error)) func(*cobra.Command, []string) error
+
 func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Writer, services Services) int {
-	format := "text"
+	jsonOutput := false
 	dataDir := ""
 	projectSelector := ""
 	var result any
@@ -65,16 +68,14 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	root.SetErr(stderr)
 	root.SetArgs(args)
 	root.PersistentFlags().StringVar(&projectSelector, "project", "", "Explicit Project UUID or slug")
-	root.PersistentFlags().StringVar(&format, "format", "text", "Output format: text, json for queries, or jsonl for run and exec")
-	root.PersistentFlags().StringVar(&dataDir, "data-dir", "", "Application data root (or CTXFERRY_DATA_DIR)")
+	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Machine-readable output: a JSON envelope, or a JSONL stream for exec")
+	root.PersistentFlags().StringVar(&dataDir, "data-dir", "", "Application data root (defaults to CTXFERRY_DATA_DIR)")
+	_ = root.PersistentFlags().MarkHidden("data-dir")
 	invoke := func(fn func(app.App) (any, error)) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, _ []string) error {
 			ran = true
 			if cmd.Flags().Changed("project") && projectSelector == "" {
 				return app.Fail("usage", "project must not be empty")
-			}
-			if format != "text" && format != "json" && !((cmd.Name() == "run" || cmd.Name() == "exec") && format == "jsonl") {
-				return app.Fail("usage", "format must be text or json")
 			}
 			if services.parseOnly {
 				return nil
@@ -86,90 +87,30 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 				}
 				dir = "" // Doctor can still report checks unrelated to the catalog.
 			}
-			trust := services.Trust
-			if trust == nil {
-				trust = app.LocalTrust(dir)
-			}
-			result, e = fn(app.App{DataDir: dir, Providers: services.Providers, Trust: trust})
+			result, e = fn(app.App{DataDir: dir, Providers: services.Providers})
 			return e
 		}
 	}
 	initCmd := &cobra.Command{Use: "init", Short: "Initialize a local workspace without login", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) { return a.Init(ctx) })}
-	project := &cobra.Command{Use: "project", Short: "Manage local Projects"}
-	slug := ""
-	repository := ""
-	remotes := []string{}
-	bind := &cobra.Command{Use: "bind <path>", Short: "Bind a directory to a Project", Args: cobra.ExactArgs(1)}
-	bind.Flags().StringVar(&repository, "repository", "", "Existing Repository UUID")
-	bind.Flags().StringArrayVar(&remotes, "remote", nil, "Explicitly accept a GitHub remote alias")
-	bind.Flags().StringVar(&slug, "slug", "", "Explicit unique Project slug")
-	bind.RunE = func(cmd *cobra.Command, argv []string) error {
-		if cmd.Flags().Changed("slug") && slug == "" {
-			return app.Fail("usage", "slug must not be empty")
-		}
-		return invoke(func(a app.App) (any, error) {
-			return a.BindProjectWith(ctx, argv[0], slug, projectSelector, repository, remotes)
-		})(cmd, argv)
-	}
-	var allProjects bool
-	list := &cobra.Command{Use: "list", Short: "List local Projects", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) { return a.ListProjectsAll(ctx, allProjects) })}
-	list.Flags().BoolVar(&allProjects, "all", false, "Include unsubscribed Projects")
-	inspect := &cobra.Command{Use: "inspect [uuid-or-slug]", Short: "Inspect a Project or the current directory", Args: cobra.MaximumNArgs(1)}
-	inspect.RunE = func(cmd *cobra.Command, argv []string) error {
-		return invoke(func(a app.App) (any, error) {
-			selector := projectSelector
-			if len(argv) > 0 {
-				if projectSelector != "" && projectSelector != argv[0] {
-					return nil, app.Fail("usage", "conflicting Project selectors")
-				}
-				selector = argv[0]
-			}
-			cwd, e := os.Getwd()
-			if e != nil {
-				return nil, e
-			}
-			return a.InspectProject(ctx, selector, cwd)
-		})(cmd, argv)
-	}
-	remote := &cobra.Command{Use: "remote", Short: "Manage explicitly accepted Repository aliases"}
-	addRemote := &cobra.Command{Use: "add <repository-uuid> <url>", Args: cobra.ExactArgs(2)}
-	addRemote.RunE = func(cmd *cobra.Command, argv []string) error {
-		return invoke(func(a app.App) (any, error) { return a.AddRemote(ctx, argv[0], argv[1]) })(cmd, argv)
-	}
-	remote.AddCommand(addRemote)
-	for _, enabled := range []bool{true, false} {
-		name := "unsubscribe"
-		if enabled {
-			name = "subscribe"
-		}
-		command := &cobra.Command{Use: name + " <project>", Args: cobra.ExactArgs(1)}
-		command.RunE = func(cmd *cobra.Command, args []string) error {
-			return invoke(func(a app.App) (any, error) { return a.Subscribe(ctx, args[0], enabled) })(cmd, args)
-		}
-		project.AddCommand(command)
-	}
-	project.AddCommand(bind, list, inspect, remote)
 	config, profile := configurationCommands(ctx, invoke, &projectSelector)
 	secrets, providerCommands := secretCommands(ctx, invoke, &projectSelector)
-	var taskExit int
-	taskRan := false
-	onExit := func(code int) { taskExit, taskRan = code, true }
-	runTask := runCommand(ctx, invoke, &projectSelector, &format, onExit)
-	execTask := execCommand(ctx, invoke, &projectSelector, &format, onExit)
-	root.AddCommand(doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands, runTask, execTask, taskCommand(ctx, invoke, &projectSelector), initCmd, project, config, profile, contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector), syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
-	root.AddCommand(onboardingCommand(ctx, invoke, &projectSelector))
+	var execExit int
+	execRan := false
+	onExit := func(code int) { execExit, execRan = code, true }
+	execute := execCommand(ctx, invoke, &projectSelector, &jsonOutput, services.Confirm, onExit)
+	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
+		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), config, profile,
+		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
+		syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
-	// Detect format before parsing so usage errors also obey the JSON contract.
-	requestedFormat := ""
-	for i, arg := range args {
+	// Detect --json before parsing so usage errors also obey the JSON contract.
+	requestedJSON := false
+	for _, arg := range args {
 		if arg == "--" {
 			break
 		}
-		if value, ok := strings.CutPrefix(arg, "--format="); ok {
-			requestedFormat = value
-		}
-		if arg == "--format" && i+1 < len(args) {
-			requestedFormat = args[i+1]
+		if arg == "--json" || arg == "--json=true" {
+			requestedJSON = true
 		}
 	}
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
@@ -189,11 +130,12 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	rejectUnknownSubcommands(root, root.RunE)
 	root.SetContext(ctx)
 	command, err := root.ExecuteC()
-	if taskRan {
-		return taskExit
+	if execRan {
+		return execExit
 	}
+	asJSON := requestedJSON || jsonOutput
 	if err == nil {
-		result, err = budgetContext(result, format)
+		result, err = budgetContext(result, asJSON)
 	}
 	code := 0
 	var failure *app.Error
@@ -206,12 +148,11 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 		if failure.Code == "usage" {
 			code = 2
 		}
-		executing := command == runTask || command == execTask
-		if executing {
+		if command == execute {
 			f := *failure
 			f.Origin = "control-plane"
 			failure = &f
-			if requestedFormat == "jsonl" || format == "jsonl" {
+			if asJSON {
 				truncated := false
 				var executionError *streamFailure
 				if errors.As(err, &executionError) {
@@ -220,16 +161,14 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 				if len(f.Message) > 1024 {
 					f.Message = app.CompactText(f.Message)
 				}
-				event := taskEvent{Type: "result", Origin: f.Origin, Truncated: &truncated, Error: &f}
-				if wire, _ := json.Marshal(event); len(wire)+1 > taskEventLimit {
+				event := execEvent{Type: "result", Origin: f.Origin, Truncated: &truncated, Error: &f}
+				if wire, _ := json.Marshal(event); len(wire)+1 > execEventLimit {
 					f.Details = nil
 				}
-				stream := taskStream{out: stdout}
+				stream := execStream{out: stdout}
 				stream.emit(event)
 				return code
 			}
-		}
-		if executing && requestedFormat != "json" && format != "json" {
 			fmt.Fprintf(stderr, "%s (%s): %s\n", failure.Code, failure.Origin, failure.Message)
 			if paths, ok := failure.Details.([]string); ok {
 				for _, path := range paths {
@@ -240,7 +179,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 			fmt.Fprintln(stderr, failure.Message)
 		}
 	}
-	if requestedFormat == "json" || format == "json" {
+	if asJSON {
 		if err != nil {
 			result = nil
 		}
@@ -260,6 +199,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	return code
 }
+
 func render(w io.Writer, result any) error {
 	var err error
 	switch r := result.(type) {
@@ -287,57 +227,28 @@ func render(w io.Writer, result any) error {
 	case app.InitResult:
 		_, err = fmt.Fprintf(w, "Workspace %s\nDevice %s (%s/%s)\n", r.Workspace.ID, r.Device.ID, r.Device.OS, r.Device.Arch)
 	case app.BindResult:
-		_, err = fmt.Fprintf(w, "%s (%s)\nCheckout: %s\n", r.Project.Slug, r.Project.ID, r.Binding.Path)
-		if err == nil && r.Binding.RepositoryID != "" {
-			_, err = fmt.Fprintf(w, "Repository: %s\nMembership: %s\n", r.Binding.RepositoryID, r.Binding.MembershipID)
-		}
+		return renderBind(w, r)
 	case app.ListResult:
-		if len(r.Projects) == 0 {
-			_, err = fmt.Fprintln(w, "No Projects bound.")
-		}
-		for _, p := range r.Projects {
-			if _, err = fmt.Fprintf(w, "%s\t%s\n", p.Slug, p.ID); err != nil {
-				return err
-			}
-		}
+		return renderProjectList(w, r)
 	case app.InspectResult:
-		_, err = fmt.Fprintf(w, "%s (%s)\n", r.Project.Slug, r.Project.ID)
-		if err == nil && r.Resolution != nil {
-			_, err = fmt.Fprintf(w, "Source: %s\nDirectory: %s\nCurrent checkout: %s\nWorktree Git directory: %s\nCommon directory: %s\nGit: %s\nDevice: %s (%s/%s)\n", r.Resolution.Source, r.Resolution.Directory, r.Resolution.Git.CheckoutRoot, r.Resolution.Git.GitDir, r.Resolution.Git.CommonDir, r.Resolution.Git.Status, r.Resolution.Device.ID, r.Resolution.Device.OS, r.Resolution.Device.Arch)
-		}
-		if err != nil {
-			return err
-		}
-		for _, b := range r.Bindings {
-			if _, err = fmt.Fprintf(w, "Checkout: %s\nRepository: %s\nMembership: %s\n", b.Path, b.RepositoryID, b.MembershipID); err != nil {
-				return err
-			}
-		}
+		return renderInspect(w, r)
+	case app.Project:
+		var p textPage
+		renderProject(&p, r)
+		return p.flush(w)
 	case app.ConflictDetail:
-		b, e := json.MarshalIndent(r, "", "  ")
-		if e != nil {
-			return e
-		}
-		_, err = fmt.Fprintln(w, string(b))
+		return renderJSON(w, r)
 	case platform.SyncService:
 		_, err = fmt.Fprintln(w, r.Message)
 	case app.SyncResult, app.WorkspaceBackupResult, app.WorkspaceRestoreResult:
-		b, e := json.MarshalIndent(r, "", "  ")
-		if e != nil {
-			return e
-		}
-		_, err = fmt.Fprintln(w, string(b))
-	case app.OnboardingState:
-		return renderOnboarding(w, r)
+		return renderJSON(w, r)
 	case app.ContextResult:
 		return renderContext(w, r)
-	case app.Task:
-		return renderTask(w, r)
-	case app.TaskList:
-		return renderTaskList(w, r)
-	case app.Resource:
+	case app.ContextReceipt:
+		return renderContextReceipt(w, r)
+	case app.ResourceReceipt:
 		var p textPage
-		renderResource(&p, r)
+		renderResource(&p, r.Resource, nil)
 		return p.flush(w)
 	case app.ResourceList:
 		return renderResourceList(w, r)
@@ -345,31 +256,54 @@ func render(w io.Writer, result any) error {
 		return renderResourceDetail(w, r)
 	case app.Observation:
 		return renderObservation(w, r)
-	case app.ResourceMapping:
-		return renderResourceMapping(w, r)
 	case app.SecretList:
 		return renderSecretList(w, r)
-	case app.SecretStatus:
+	case app.SecretStatusReport:
 		return renderSecretStatus(w, r)
 	case app.SecretBindResult:
 		return renderSecretBind(w, r)
 	case app.ProviderLoginResult:
 		return renderProviderLogin(w, r)
+	case app.ProviderEntry:
+		return renderProviders(w, app.ProviderList{Providers: []app.ProviderEntry{r}})
+	case app.ProviderList:
+		return renderProviders(w, r)
 	case app.ExecutionReview:
 		return renderExecutionReview(w, r)
-	case app.EnvScan, app.EnvImportPlan, app.EnvImportReceipt, app.ArtifactManifest, app.ArtifactList, app.ArtifactFetch, app.ArtifactSharePreview, app.NoteScan, app.NoteImportReceipt, app.ConfigurationExplanation, app.ConfigurationReceipt, app.ProfileSelection:
-		b, e := json.MarshalIndent(r, "", "  ")
-		if e != nil {
-			return e
-		}
-		_, err = fmt.Fprintln(w, string(b))
+	case app.LeaseReceipt:
+		return renderLease(w, r)
+	case app.DeviceList:
+		return renderDevices(w, r)
+	case app.ProfileList:
+		return renderProfiles(w, r)
+	case app.ProfileReceipt:
+		var p textPage
+		renderProfile(&p, r.Profile)
+		return p.flush(w)
+	case app.ProfileSelection:
+		return renderProfileSelection(w, r)
+	case app.ConfigurationExplanation:
+		return renderConfiguration(w, r)
+	case app.ConfigurationReceipt:
+		_, err = fmt.Fprintf(w, "%s at %s scope (%s): %s\n", r.Key, r.Scope, r.Storage, map[bool]string{true: "changed", false: "unchanged"}[r.Changed])
+	case app.EnvImportReceipt, app.ArtifactManifest, app.ArtifactList, app.ArtifactFetch, app.ArtifactSharePreview, app.ContextImportReceipt:
+		return renderJSON(w, r)
 	case map[string]any:
 		if help, ok := r["help"]; ok {
 			_, err = fmt.Fprint(w, help)
+		} else if p, ok := r["project"].(app.Project); ok {
+			_, err = fmt.Fprintf(w, "%s (%s) subscribed: %v\n", p.Slug, p.ID, r["subscribed"])
 		}
-	case map[string]string:
-		_, err = fmt.Fprintf(w, "Repository: %s\nRemote alias: %s\n", r["repositoryId"], r["remote"])
 	}
+	return err
+}
+
+func renderJSON(w io.Writer, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(w, string(b))
 	return err
 }
 

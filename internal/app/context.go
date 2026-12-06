@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -24,10 +24,14 @@ type Scope struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 }
+
 type Policy struct {
 	Storage         string `json:"storage"`
 	AgentDisclosure string `json:"agentDisclosure"`
 }
+
+// ContextDoc is the local metadata of one document. Everything in it is
+// agent-visible: secrets belong in SecretBindings.
 type ContextDoc struct {
 	Deleted          bool    `json:"deleted,omitempty"`
 	SchemaVersion    int     `json:"schemaVersion"`
@@ -39,419 +43,567 @@ type ContextDoc struct {
 	PreviousRevision string  `json:"previousRevision"`
 	OperationID      string  `json:"operationId"`
 	DeviceID         string  `json:"deviceId"`
+	Name             string  `json:"name"`
 	Title            string  `json:"title"`
-	Purpose          string  `json:"purpose"`
-	Source           string  `json:"source"`
 	UpdatedAt        string  `json:"updatedAt"`
-	ObservedAt       *string `json:"observedAt"`
-	ValidUntil       string  `json:"validUntil,omitempty"`
-	Freshness        string  `json:"freshness"`
 	Policy           Policy  `json:"policy"`
 	Summary          *string `json:"summary,omitempty"`
 	Body             *string `json:"body,omitempty"`
 }
-type PutContext struct {
-	ID, IfRevision, Title, Purpose, Source, Summary, Body, Storage, Disclosure, ValidUntil string
-}
-type ContextResult struct {
-	Project     Project           `json:"project"`
-	Source      string            `json:"source"`
-	UpdatedAt   string            `json:"updatedAt"`
-	ObservedAt  *string           `json:"observedAt"`
-	Revision    *string           `json:"revision"`
-	Freshness   string            `json:"freshness"`
-	LastSyncAt  *string           `json:"lastSyncAt"`
-	Document    *ContextDoc       `json:"document,omitempty"`
-	Documents   []ContextDoc      `json:"documents"`
-	Resources   []ResourcePurpose `json:"resources,omitempty"`
-	Tasks       []TaskEntry       `json:"tasks,omitempty"`
-	Summary     *string           `json:"summary"`
-	Environment *Environment      `json:"environment,omitempty"`
-	Profile     *SelectedProfile  `json:"profile,omitempty"`
-	resolution  *Resolution
-	Truncated   bool   `json:"truncated"`
-	NextCursor  string `json:"nextCursor,omitempty"`
-}
-type Environment struct {
-	DeviceID string `json:"deviceId"`
-	OS       string `json:"os"`
-	Arch     string `json:"arch"`
-	CWD      string `json:"cwd"`
+
+// ScopeName is the user-facing name of a record scope: global, tag:<name> or project.
+func ScopeName(s Scope) string {
+	switch s.Kind {
+	case "workspace":
+		return scopeGlobal
+	case "tag":
+		return "tag:" + s.ID
+	}
+	return s.Kind
 }
 
-// project inspect and context operations use the same resolution seam.
-func (a App) contextProject(ctx context.Context, selector, cwd string) (ContextResult, error) {
-	p, e := a.InspectProject(ctx, selector, cwd)
-	return ContextResult{Project: p.Project, Source: "local-store", UpdatedAt: p.Project.CreatedAt, Freshness: "unknown", resolution: p.Resolution}, e
-}
+// validPolicy accepts the disclosure values written before ADR 0002; every
+// document is now read as full.
 func validPolicy(p Policy) bool {
-	return (p.Storage == "local-only" || p.Storage == "shared") && (p.AgentDisclosure == "full" || p.AgentDisclosure == "summary" || p.AgentDisclosure == "reference" || p.AgentDisclosure == "local-tool")
+	return (p.Storage == "local-only" || p.Storage == "shared") && slices.Contains([]string{"full", "summary", "reference", "local-tool"}, p.AgentDisclosure)
 }
 
-// projectDoc is the sole disclosure projection. Never derive summaries from bodies.
-func projectDoc(d ContextDoc, body bool) (ContextDoc, error) {
-	if d.SchemaVersion != 1 {
-		return ContextDoc{}, Fail("unsupported-schema", "unsupported context record schema")
-	}
-	if !validPolicy(d.Policy) {
-		return ContextDoc{}, Fail("invalid-policy", "unknown context policy; refusing disclosure")
-	}
-	if d.Policy.AgentDisclosure != "full" || !body {
-		d.Body = nil
-	}
-	if d.Policy.AgentDisclosure == "reference" || d.Policy.AgentDisclosure == "local-tool" {
-		d.Summary = nil
-	}
-	d.Freshness = "unknown"
-	if d.ValidUntil != "" {
-		expiry, e := time.Parse(time.RFC3339, d.ValidUntil)
-		if e != nil {
-			return ContextDoc{}, Fail("invalid-record", "invalid freshness timestamp")
-		}
-		if time.Now().After(expiry) {
-			d.Freshness = "stale"
-		}
-	}
-	return d, nil
-}
-func (a App) PutContext(ctx context.Context, selector, cwd string, in PutContext) (ContextResult, error) {
-
-	release, lockErr := a.syncOwner(ctx)
-	if lockErr != nil {
-		return ContextResult{}, lockErr
-	}
-	defer release()
-	r, e := a.contextProject(ctx, selector, cwd)
-	if e != nil {
-		return r, e
-	}
-	if strings.TrimSpace(in.Title) == "" || strings.TrimSpace(in.Purpose) == "" || strings.TrimSpace(in.Source) == "" {
-		return r, Fail("invalid-document", "title, purpose and source are required")
-	}
-	if !validPolicy(Policy{in.Storage, in.Disclosure}) {
-		return r, Fail("invalid-policy", "choose storage local-only/shared and disclosure full/summary/reference/local-tool")
-	}
-	if !utf8.ValidString(in.Body) || !utf8.ValidString(in.Title+in.Purpose+in.Source+in.Summary) {
-		return r, Fail("invalid-document", "document must be UTF-8")
-	}
-	if len(in.Body) > BodyLimit {
-		return r, Fail("size-limit", fmt.Sprintf("Markdown body exceeds %d bytes", BodyLimit))
-	}
-	if in.ValidUntil != "" {
-		if _, e = time.Parse(time.RFC3339, in.ValidUntil); e != nil {
-			return r, Fail("invalid-document", "valid-until must be RFC3339")
-		}
-	}
-	if (in.ID == "") != (in.IfRevision == "") {
-		return r, Fail("usage", "replacement requires document UUID and --if-revision; creation accepts neither")
-	}
-	if in.ID != "" {
-		if _, e = uuid.Parse(in.ID); e != nil {
-			return r, Fail("usage", "document ID must be a UUID")
-		}
-	}
-	db, e := store.Open(ctx, a.DataDir, false)
-	if e != nil {
-		return r, e
-	}
-	defer db.Close()
-	e = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
-		var doc ContextDoc
-		shared, err := writeContext(ctx, c, r.Project.ID, in, &doc)
-		if err != nil {
-			return false, err
-		}
-		r.Document = &doc
-		r.UpdatedAt = doc.UpdatedAt
-		return shared, nil
-	})
-	return r, e
+type Environment struct {
+	DeviceID string           `json:"deviceId"`
+	Name     string           `json:"name,omitempty"`
+	OS       string           `json:"os"`
+	Arch     string           `json:"arch"`
+	Tags     []string         `json:"tags"`
+	CWD      string           `json:"cwd"`
+	Branch   string           `json:"branch,omitempty"`
+	Profile  *SelectedProfile `json:"profile,omitempty"`
 }
 
-// writeContext persists a validated document and projects a metadata-only
-// receipt. It reports whether the old or new version is shared, so a write that
-// stays local-only does not touch the sync outbox.
-func writeContext(ctx context.Context, c *sql.Conn, projectID string, in PutContext, receipt *ContextDoc) (shared bool, err error) {
-	shared = in.Storage == "shared"
-	id := in.ID
-	previous := ""
-	if id != "" {
-		var raw string
-		err := c.QueryRowContext(ctx, "SELECT metadata FROM records WHERE id=? AND project_id=? AND kind='context'", id, projectID).Scan(&raw)
+// Topology is the Project's local checkouts and its links to other Projects.
+type Topology struct {
+	Checkouts []string     `json:"checkouts"`
+	Links     []LinkStatus `json:"links"`
+}
+
+// Preference is one effective workflow.* or agent.* value.
+type Preference struct {
+	EffectiveValue
+	// PeerDevices lists devices that have a tag the preference requires and
+	// this device lacks.
+	RequiresDeviceTag string   `json:"requiresDeviceTag,omitempty"`
+	PeerDevices       []string `json:"peerDevices,omitempty"`
+}
+
+type ProfileEntry struct {
+	Name           string   `json:"name"`
+	BranchPatterns []string `json:"branchPatterns,omitempty"`
+	Resources      []string `json:"resources,omitempty"`
+	Secrets        []string `json:"secrets,omitempty"`
+}
+
+// ContextEntry is a bounded document index entry.
+type ContextEntry struct {
+	Name    string  `json:"name"`
+	Scope   string  `json:"scope"`
+	Title   string  `json:"title"`
+	Summary *string `json:"summary,omitempty"`
+	Local   bool    `json:"local,omitempty"`
+	key     string
+}
+
+type ContextResult struct {
+	Project     Project         `json:"project"`
+	Environment *Environment    `json:"environment,omitempty"`
+	Topology    *Topology       `json:"topology,omitempty"`
+	Preferences []Preference    `json:"preferences,omitempty"`
+	Profiles    []ProfileEntry  `json:"profiles,omitempty"`
+	Resources   []ResourceEntry `json:"resources,omitempty"`
+	Documents   []ContextEntry  `json:"documents"`
+	Document    *ContextDoc     `json:"document,omitempty"`
+	LastSyncAt  *string         `json:"lastSyncAt,omitempty"`
+	Truncated   bool            `json:"truncated"`
+	NextCursor  string          `json:"nextCursor,omitempty"`
+	resourceKey []string
+}
+
+// ParseContextScope reads a context --scope: global, tag:<name> or project.
+func ParseContextScope(raw string) (ConfigScope, error) {
+	if raw == "" {
+		return ConfigScope{Kind: scopeProject}, nil
+	}
+	s, err := ParseConfigScope(raw)
+	if err != nil || s.Kind == scopeProfile || s.Kind == scopeLocal {
+		return s, Fail("usage", "choose --scope global, tag:<name> or project")
+	}
+	return s, nil
+}
+
+// contextScope resolves a parsed scope to a record scope. Only the project
+// scope needs a resolved Project.
+func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, s ConfigScope) (Scope, Project, string, error) {
+	var workspace string
+	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, Fail("document-not-found", "document not found in this project")
+			return Scope{}, Project{}, "", store.ErrNotInitialized
 		}
-		if err != nil {
-			return false, err
-		}
-		var old ContextDoc
-		if err = decodeContext(raw, &old); err != nil {
-			return false, err
-		}
-		if _, err = projectDoc(old, false); err != nil {
-			return false, err
-		}
-		if old.Deleted {
-			return false, Fail("record-deleted", "use context restore to restore a tombstone")
-		}
-		if err = requireNoConflict(ctx, c, id); err != nil {
-			return false, err
-		}
-		shared = shared || old.Policy.Storage == "shared"
-		previous = old.Revision
-		if previous != in.IfRevision {
-			return false, Fail("revision-conflict", "document changed; read its current revision before replacing")
-		}
-	} else {
-		var err error
-		id, err = newID()
-		if err != nil {
-			return false, err
-		}
+		return Scope{}, Project{}, "", err
 	}
-	revision, err := newID()
+	switch s.Kind {
+	case scopeGlobal:
+		return Scope{"workspace", workspace}, Project{}, workspace, nil
+	case scopeTag:
+		return Scope{"tag", s.Name}, Project{}, workspace, nil
+	}
+	r, err := resolveProject(ctx, db, selector, cwd)
 	if err != nil {
-		return false, err
-	}
-	operation, err := newID()
-	if err != nil {
-		return false, err
-	}
-	d := ContextDoc{SchemaVersion: 1, ID: id, Kind: "context", Scope: Scope{"project", projectID}, Revision: revision, PreviousRevision: previous, OperationID: operation, Title: in.Title, Purpose: in.Purpose, Source: in.Source, UpdatedAt: now(), ValidUntil: in.ValidUntil, Freshness: "unknown", Policy: Policy{in.Storage, in.Disclosure}, Summary: &in.Summary}
-	if err = c.QueryRowContext(ctx, "SELECT id FROM workspace WHERE singleton=1").Scan(&d.WorkspaceID); err != nil {
-		return false, err
-	}
-	if err = c.QueryRowContext(ctx, "SELECT id FROM device WHERE singleton=1").Scan(&d.DeviceID); err != nil {
-		return false, err
-	}
-	raw, err := json.Marshal(d)
-	if err != nil {
-		return false, err
-	}
-	if len(raw) > MetadataLimit {
-		return false, Fail("size-limit", fmt.Sprintf("structured context record exceeds %d bytes (excluding Markdown body)", MetadataLimit))
-	}
-	if in.Purpose == "project-summary" {
-		var count int
-		if err = c.QueryRowContext(ctx, `SELECT count(*) FROM records WHERE project_id=? AND kind='context' AND id<>? AND coalesce(json_extract(metadata,'$.deleted'),0)=0 AND json_extract(metadata,'$.purpose')='project-summary'`, projectID, id).Scan(&count); err != nil {
-			return false, err
-		}
-		if count > 0 {
-			return false, Fail("summary-conflict", "project already has a project-summary document")
-		}
-	}
-	if _, err = c.ExecContext(ctx, `INSERT INTO records VALUES(?,?,'context',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata`, id, projectID, string(raw)); err != nil {
-		return false, err
-	}
-	if _, err = c.ExecContext(ctx, `INSERT INTO context_bodies VALUES(?,?) ON CONFLICT(record_id) DO UPDATE SET body=excluded.body`, id, in.Body); err != nil {
-		return false, err
-	}
-	d.Body = &in.Body
-	visible, err := projectDoc(d, true)
-	if err != nil {
-		return false, err
-	}
-	if err = indexDoc(ctx, c, d); err != nil {
-		return false, err
-	}
-	// Receipts contain metadata only, even for full disclosure.
-	visible.Body = nil
-	visible.Summary = nil
-	*receipt = visible
-	return shared, nil
-}
-
-func (a App) QueryContext(ctx context.Context, selector, cwd, mode, arg, cursor string) (ContextResult, error) {
-	r, e := a.contextProject(ctx, selector, cwd)
-	if e != nil {
-		return r, e
-	}
-	db, e := store.Open(ctx, a.DataDir, false)
-	if e != nil {
-		return r, e
-	}
-	defer db.Close()
-	var stamp string
-	if err := db.QueryRowContext(ctx, "SELECT last_sync_at FROM sync_state").Scan(&stamp); err != nil && err != sql.ErrNoRows {
-		return r, err
-	}
-	if stamp != "" {
-		r.LastSyncAt = &stamp
+		return Scope{}, Project{}, workspace, err
 	}
 	if err := requireSubscription(ctx, db, r.Project.ID); err != nil {
-		return r, err
+		return Scope{}, Project{}, workspace, err
 	}
-	if mode == "show" {
-		var did string
-		if e = db.QueryRowContext(ctx, "SELECT id FROM device WHERE singleton=1").Scan(&did); e != nil {
-			return r, e
-		}
-		r.Environment = &Environment{did, runtime.GOOS, runtime.GOARCH, cwd}
-		loc, err := configurationAt(ctx, db, *r.resolution)
-		if err != nil {
-			return r, err
-		}
-		r.Profile, err = selectedProfile(ctx, db, loc)
-		if err != nil {
-			return r, err
-		}
-	}
-	if mode == "get" && !validUUID(arg) {
-		if arg, e = contextRef(ctx, db, r.Project.ID, arg); e != nil {
-			return r, e
-		}
-	}
-	bodyColumn := "''"
-	if mode == "get" {
-		bodyColumn = "b.body"
-	}
-	query := `SELECT r.kind,r.metadata,` + bodyColumn + ` FROM records r LEFT JOIN context_bodies b ON b.record_id=r.id WHERE r.project_id=? AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0`
-	if mode == "show" {
-		query += " AND (r.kind IN ('resource','task') OR (r.kind='context' AND b.record_id IS NOT NULL))"
-	} else if mode == "get" {
-		query += " AND r.kind='context' AND b.record_id IS NOT NULL"
-	}
-	args := []any{r.Project.ID}
-	switch mode {
-	case "get":
-		query += " AND r.id=?"
-		args = append(args, arg)
-	case "show":
-	case "search":
-		if len(arg) > 1024 || strings.TrimSpace(arg) == "" {
-			return r, Fail("usage", "search requires 1 to 1024 bytes of keywords")
-		}
-		terms := strings.Fields(arg)
-		fts := make([]string, 0, len(terms))
-		for _, term := range terms {
-			fts = append(fts, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
-		}
-		query += ` AND ((r.kind='context' AND b.record_id IS NOT NULL AND r.id IN
-			(SELECT id FROM context_fts WHERE context_fts MATCH ? AND project_id=?)) OR (r.kind='task'`
-		args = append(args, strings.Join(fts, " AND "), r.Project.ID)
-		for _, term := range terms {
-			query += ` AND instr(json_extract(r.metadata,'$.payload.name'),?)>0`
-			args = append(args, strings.ToLower(term))
-		}
-		query += "))"
-	default:
-		return r, Fail("usage", "unknown context query")
-	}
-	if mode != "get" {
-		query += " AND r.id>?"
-		args = append(args, cursor)
-	}
-	query += " ORDER BY r.id LIMIT 101"
-	rows, e := db.QueryContext(ctx, query, args...)
-	if e != nil {
-		return r, e
-	}
-	defer rows.Close()
-	r.Documents = []ContextDoc{}
-	lastID := ""
-	for rows.Next() {
-		if len(r.Documents)+len(r.Resources)+len(r.Tasks) == 100 {
-			r.Truncated = true
-			r.NextCursor = lastID
-			break
-		}
-		var kind, raw, body string
-		if e = rows.Scan(&kind, &raw, &body); e != nil {
-			return r, e
-		}
-		if kind == "task" {
-			record, err := decodeRecord([]byte(raw))
-			if err != nil {
-				return r, err
-			}
-			r.Tasks = append(r.Tasks, TaskEntry{ID: record.ID, Name: record.Task.Name, Purpose: shortText(record.Task.Purpose, 160)})
-			lastID = record.ID
-			continue
-		}
-		if kind == "resource" {
-			record, err := resourceRecord([]byte(raw))
-			if err != nil {
-				return r, err
-			}
-			r.Resources = append(r.Resources, ResourcePurpose{
-				ID: record.ID, Identity: shortText(record.Resource.Identity, 160), Purpose: shortText(record.Resource.Purpose, 160),
-			})
-			lastID = record.ID
-			continue
-		}
-		var d ContextDoc
-		if e = decodeContext(raw, &d); e != nil {
-			return r, e
-		}
-		d.Body = &body
-		d, e = projectDoc(d, mode == "get")
-		if e != nil {
-			return r, e
-		}
-		if mode == "get" {
-			r.Document = &d
-			r.Documents = nil
-			r.UpdatedAt = d.UpdatedAt
-			continue
-		}
-		// Index entries are bounded metadata; get retrieves full approved fields.
-		d.Title = shortText(d.Title, 160)
-		d.Purpose = shortText(d.Purpose, 160)
-		d.Source = shortText(d.Source, 160)
-		if d.Summary != nil {
-			s := shortText(*d.Summary, 512)
-			d.Summary = &s
-		}
-		r.Documents = append(r.Documents, d)
-		lastID = d.ID
-	}
-	if e = rows.Err(); e != nil {
-		return r, e
-	}
-	rows.Close()
-	if mode == "get" && r.Document == nil {
-		return r, Fail("document-not-found", "document not found in this project")
-	}
-	if mode == "show" {
-		var raw string
-		e = db.QueryRowContext(ctx, `SELECT metadata FROM records WHERE project_id=? AND kind='context' AND coalesce(json_extract(metadata,'$.deleted'),0)=0 AND json_extract(metadata,'$.purpose')='project-summary'`, r.Project.ID).Scan(&raw)
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return r, e
-		}
-		if e == nil {
-			var d ContextDoc
-			if e = decodeContext(raw, &d); e != nil {
-				return r, e
-			}
-			d, e = projectDoc(d, false)
-			if e != nil {
-				return r, e
-			}
-			if d.Summary != nil {
-				s := shortText(*d.Summary, 512)
-				r.Summary = &s
-			}
-		}
-	}
-	return r, nil
+	return Scope{"project", r.Project.ID}, *r.Project, workspace, nil
 }
 
-// contextRef resolves a document title that names exactly one live document.
-func contextRef(ctx context.Context, db rowQuerier, projectID, title string) (string, error) {
-	var id sql.NullString
-	var n int
-	err := db.QueryRowContext(ctx, `SELECT min(r.id),count(*) FROM records r JOIN context_bodies b ON b.record_id=r.id
-		WHERE r.project_id=? AND r.kind='context' AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0
-		AND json_extract(r.metadata,'$.title')=?`, projectID, title).Scan(&id, &n)
-	switch {
-	case err != nil:
-		return "", err
-	case n == 0:
-		return "", Fail("document-not-found", "document not found in this project")
-	case n > 1:
-		return "", Fail("ambiguous-document", "multiple documents have this title; use the UUID from context show")
+// ContextInput is context put: an upsert by name within one scope. Nil Title
+// or Summary keeps the current value (the name and no summary on creation).
+type ContextInput struct {
+	Name       string
+	Scope      ConfigScope
+	Local      bool
+	Title      *string
+	Summary    *string
+	Body       string
+	IfRevision string
+}
+
+type ContextReceipt struct {
+	Document ContextDoc `json:"document"`
+	Created  bool       `json:"created"`
+	Changed  bool       `json:"changed"`
+}
+
+func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInput) (ContextReceipt, error) {
+	var out ContextReceipt
+	if !validDocName(in.Name) {
+		return out, Fail("invalid-document", "document name must be a lowercase slug of at most 63 characters")
 	}
-	return id.String, nil
+	if in.Title != nil && (strings.TrimSpace(*in.Title) == "" || !plainText(*in.Title, 1024) || strings.ContainsRune(*in.Title, '\n')) {
+		return out, Fail("invalid-document", "title must be one line of plain text of at most 1024 bytes")
+	}
+	if in.Summary != nil && !plainText(*in.Summary, 4096) {
+		return out, Fail("invalid-document", "summary must be plain text of at most 4096 bytes")
+	}
+	if !utf8.ValidString(in.Body) {
+		return out, Fail("invalid-document", "document must be UTF-8")
+	}
+	if len(in.Body) > BodyLimit {
+		return out, Fail("size-limit", fmt.Sprintf("Markdown body exceeds %d bytes", BodyLimit))
+	}
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	scope, _, workspace, err := contextScope(ctx, db, a, selector, cwd, in.Scope)
+	if err != nil {
+		return out, err
+	}
+	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+		storage := "shared"
+		if in.Local {
+			storage = "local-only"
+		}
+		existing, body, err := findContext(ctx, c, scope, in.Name)
+		if err != nil && Classify(err).Code != "document-not-found" {
+			return false, err
+		}
+		d := ContextDoc{SchemaVersion: 1, Kind: "context", WorkspaceID: workspace, Scope: scope, Name: in.Name,
+			Title: in.Name, Policy: Policy{storage, "full"}, Summary: in.Summary}
+		if in.Title != nil {
+			d.Title = *in.Title
+		}
+		shared := !in.Local
+		if existing != nil {
+			if err := requireNoConflict(ctx, c, existing.ID); err != nil {
+				return false, err
+			}
+			if in.IfRevision != "" && in.IfRevision != existing.Revision {
+				return false, &Error{Code: "revision-conflict", Message: "document changed; read its current revision before replacing",
+					Details: map[string]string{"revision": existing.Revision}}
+			}
+			if in.Title == nil {
+				d.Title = existing.Title
+			}
+			if in.Summary == nil {
+				d.Summary = existing.Summary
+			}
+			same := d.Title == existing.Title && body == in.Body && existing.Policy.Storage == storage &&
+				(d.Summary == nil) == (existing.Summary == nil) && (d.Summary == nil || *d.Summary == *existing.Summary)
+			if same {
+				out.Document = *existing
+				return false, nil
+			}
+			d.ID, d.PreviousRevision = existing.ID, existing.Revision
+			shared = shared || existing.Policy.Storage == "shared"
+		} else {
+			if in.IfRevision != "" {
+				return false, Fail("document-not-found", "no document "+in.Name+" exists in this scope")
+			}
+			d.ID, out.Created = uuid.NewString(), true
+		}
+		d.Revision, d.OperationID, d.UpdatedAt = uuid.NewString(), uuid.NewString(), now()
+		if err := c.QueryRowContext(ctx, "SELECT id FROM device WHERE singleton=1").Scan(&d.DeviceID); err != nil {
+			return false, err
+		}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			return false, err
+		}
+		if len(raw) > MetadataLimit {
+			return false, Fail("size-limit", "document metadata exceeds 256 KiB")
+		}
+		if _, err = c.ExecContext(ctx, `INSERT INTO records VALUES(?,?,'context',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata`, d.ID, scopeProjectID(scope), string(raw)); err != nil {
+			return false, err
+		}
+		if _, err = c.ExecContext(ctx, `INSERT INTO context_bodies VALUES(?,?) ON CONFLICT(record_id) DO UPDATE SET body=excluded.body`, d.ID, in.Body); err != nil {
+			return false, err
+		}
+		d.Body = &in.Body
+		if err := indexDoc(ctx, c, d); err != nil {
+			return false, err
+		}
+		d.Body = nil
+		out.Document, out.Changed = d, true
+		return shared, nil
+	})
+	return out, err
+}
+
+// findContext returns the live document with this name in exactly this scope.
+// A document UUID is accepted in place of the name.
+func findContext(ctx context.Context, q projectReader, scope Scope, name string) (*ContextDoc, string, error) {
+	column := "json_extract(r.metadata,'$.name')"
+	if _, err := uuid.Parse(name); err == nil {
+		column = "r.id"
+	}
+	rows, err := q.QueryContext(ctx, `SELECT r.metadata,coalesce(b.body,'') FROM records r LEFT JOIN context_bodies b ON b.record_id=r.id
+		WHERE r.kind='context' AND json_extract(r.metadata,'$.scope.kind')=? AND json_extract(r.metadata,'$.scope.id')=?
+		AND `+column+`=? AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0 AND `+live("r.id"), scope.Kind, scope.ID, name)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var found []ContextDoc
+	var body string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw, &body); err != nil {
+			return nil, "", err
+		}
+		var d ContextDoc
+		if err := decodeContext(raw, &d); err != nil {
+			return nil, "", err
+		}
+		found = append(found, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	switch len(found) {
+	case 0:
+		return nil, "", Fail("document-not-found", "no document "+name+" in scope "+ScopeName(scope))
+	case 1:
+		return &found[0], body, nil
+	}
+	return nil, "", Fail("ambiguous-document", "several documents are named "+name+" in scope "+ScopeName(scope)+"; synced copies collided, rename one")
+}
+
+// visibleScopes are the scopes a Project's agent reads, most specific first.
+func visibleScopes(workspace string, p Project) []Scope {
+	scopes := []Scope{}
+	if p.ID != "" {
+		scopes = append(scopes, Scope{"project", p.ID})
+	}
+	for _, tag := range p.Tags {
+		scopes = append(scopes, Scope{"tag", tag})
+	}
+	return append(scopes, Scope{"workspace", workspace})
+}
+
+func scopeKey(s Scope) string { return s.Kind + ":" + s.ID }
+
+// contextLocation resolves the Project whose context an agent reads. Outside
+// any Project only global documents are visible.
+type contextLocation struct {
+	workspace  string
+	project    Project
+	resolution *Resolution
+}
+
+func (a App) openContext(ctx context.Context, selector, cwd string) (*sql.DB, contextLocation, error) {
+	var loc contextLocation
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return nil, loc, err
+	}
+	fail := func(err error) (*sql.DB, contextLocation, error) {
+		db.Close()
+		return nil, loc, err
+	}
+	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&loc.workspace); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fail(store.ErrNotInitialized)
+		}
+		return fail(err)
+	}
+	r, err := resolveProject(ctx, db, selector, cwd)
+	loc.resolution = &r
+	if err != nil {
+		return fail(err)
+	}
+	if err := requireSubscription(ctx, db, r.Project.ID); err != nil {
+		return fail(err)
+	}
+	loc.project = *r.Project
+	return db, loc, nil
+}
+
+// GetContext reads one document by name: from the given scope, or the most
+// specific visible scope that has it.
+func (a App) GetContext(ctx context.Context, selector, cwd, name, scope string) (ContextResult, error) {
+	out := ContextResult{Documents: nil}
+	db, loc, err := a.openContext(ctx, selector, cwd)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	out.Project = loc.project
+	scopes := visibleScopes(loc.workspace, loc.project)
+	if scope != "" {
+		parsed, err := ParseContextScope(scope)
+		if err != nil {
+			return out, err
+		}
+		switch parsed.Kind {
+		case scopeGlobal:
+			scopes = []Scope{{"workspace", loc.workspace}}
+		case scopeTag:
+			scopes = []Scope{{"tag", parsed.Name}}
+		default:
+			scopes = scopes[:1]
+		}
+	}
+	lookup := func(sc Scope) (*ContextDoc, error) {
+		d, body, err := findContext(ctx, db, sc, name)
+		if err != nil && Classify(err).Code == "document-not-found" {
+			return nil, nil
+		}
+		if d != nil {
+			d.Body = &body
+		}
+		return d, err
+	}
+	var tagged []*ContextDoc
+	for _, sc := range scopes {
+		d, err := lookup(sc)
+		if err != nil {
+			return out, err
+		}
+		if d == nil {
+			continue
+		}
+		if sc.Kind != "tag" {
+			if len(tagged) == 0 {
+				out.Document = d
+				return out, nil
+			}
+			break
+		}
+		tagged = append(tagged, d)
+	}
+	switch len(tagged) {
+	case 0:
+		return out, Fail("document-not-found", "no document "+name+" is visible here")
+	case 1:
+		out.Document = tagged[0]
+		return out, nil
+	}
+	names := []string{}
+	for _, d := range tagged {
+		names = append(names, ScopeName(d.Scope))
+	}
+	return out, &Error{Code: "ambiguous-document", Message: "several Project tags have a document named " + name + "; pass --scope",
+		Details: map[string]any{"scopes": names}}
+}
+
+// SearchContext finds documents in every visible scope by full-text search.
+func (a App) SearchContext(ctx context.Context, selector, cwd, query, cursor string) (ContextResult, error) {
+	out := ContextResult{Documents: []ContextEntry{}}
+	if len(query) > 1024 || strings.TrimSpace(query) == "" {
+		return out, Fail("usage", "search requires 1 to 1024 bytes of keywords")
+	}
+	db, loc, err := a.openContext(ctx, selector, cwd)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	out.Project = loc.project
+	terms := strings.Fields(query)
+	fts := make([]string, 0, len(terms))
+	for _, term := range terms {
+		fts = append(fts, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
+	}
+	scopes := visibleScopes(loc.workspace, loc.project)
+	keys := make([]any, 0, len(scopes)+1)
+	keys = append(keys, strings.Join(fts, " AND "))
+	for _, s := range scopes {
+		keys = append(keys, scopeKey(s))
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id FROM context_fts WHERE context_fts MATCH ? AND scope IN (?`+strings.Repeat(",?", len(scopes)-1)+`)`, keys...)
+	if err != nil {
+		return out, err
+	}
+	ids, err := scanStrings(rows)
+	if err != nil {
+		return out, err
+	}
+	if len(ids) == 0 {
+		return out, nil // contextEntries reads a nil filter as every document
+	}
+	entries, err := contextEntries(ctx, db, scopes, ids)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range entries {
+		if e.key <= cursor {
+			continue
+		}
+		if len(out.Documents) == 100 {
+			out.Truncated, out.NextCursor = true, out.Documents[99].key
+			break
+		}
+		out.Documents = append(out.Documents, e)
+	}
+	return out, nil
+}
+
+func scanStrings(rows *sql.Rows) ([]string, error) {
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// contextEntries lists live documents in the scopes, optionally only the
+// given IDs, as index entries ordered by their page key.
+func contextEntries(ctx context.Context, q projectReader, scopes []Scope, only []string) ([]ContextEntry, error) {
+	rank := map[string]int{}
+	for i, s := range scopes {
+		rank[scopeKey(s)] = i
+	}
+	rows, err := q.QueryContext(ctx, `SELECT r.metadata FROM records r JOIN context_bodies b ON b.record_id=r.id
+		WHERE r.kind='context' AND coalesce(json_extract(r.metadata,'$.deleted'),0)=0 AND `+live("r.id"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ContextEntry{}
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var d ContextDoc
+		if err := decodeContext(raw, &d); err != nil {
+			return nil, err
+		}
+		r, visible := rank[scopeKey(d.Scope)]
+		if !visible || only != nil && !slices.Contains(only, d.ID) {
+			continue
+		}
+		e := ContextEntry{Name: d.Name, Scope: ScopeName(d.Scope), Title: shortText(d.Title, 160), Local: d.Policy.Storage == "local-only",
+			key: fmt.Sprintf("d/%02d/%s/%s", r, d.Name, d.ID)}
+		if d.Summary != nil {
+			s := shortText(*d.Summary, 512)
+			e.Summary = &s
+		}
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b ContextEntry) int { return strings.Compare(a.key, b.key) })
+	return out, rows.Err()
+}
+
+// DeleteContext removes a document by name. A published document is deleted
+// with a synced tombstone; an unpublished one is removed locally.
+func (a App) DeleteContext(ctx context.Context, selector, cwd, name, scope, ifRevision string) (ContextReceipt, error) {
+	var out ContextReceipt
+	parsed, err := ParseContextScope(scope)
+	if err != nil {
+		return out, err
+	}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	s, _, _, err := contextScope(ctx, db, a, selector, cwd, parsed)
+	if err != nil {
+		db.Close()
+		return out, err
+	}
+	d, _, err := findContext(ctx, db, s, name)
+	if err != nil {
+		db.Close()
+		return out, err
+	}
+	if ifRevision != "" && ifRevision != d.Revision {
+		db.Close()
+		return out, Fail("revision-conflict", "document changed; read its current revision before deleting")
+	}
+	var published bool
+	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sync_baselines WHERE path=?)", recordPath(d.ID)).Scan(&published)
+	if err != nil {
+		db.Close()
+		return out, err
+	}
+	out.Document, out.Changed = *d, true
+	out.Document.Deleted = true
+	if published {
+		db.Close()
+		_, err = a.ChangeDeletion(ctx, d.ID, d.Revision, "")
+		return out, err
+	}
+	defer db.Close()
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+		for _, stmt := range []string{"DELETE FROM context_fts WHERE id=?", "DELETE FROM context_bodies WHERE record_id=?",
+			"DELETE FROM sync_outbox WHERE id=?", "DELETE FROM records WHERE id=?"} {
+			if _, err := c.ExecContext(ctx, stmt, d.ID); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	})
+	return out, err
+}
+
+// RestoreContext restores a deleted published document from history.
+func (a App) RestoreContext(ctx context.Context, id, revision, commit string) (SyncResult, error) {
+	return a.ChangeDeletion(ctx, id, revision, commit)
 }
 
 func shortText(s string, n int) string {
@@ -475,6 +627,9 @@ func decodeContext(raw string, d *ContextDoc) error {
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return Fail("invalid-record", "context record is not a single object")
 	}
+	if d.SchemaVersion != 1 || !validPolicy(d.Policy) {
+		return Fail("unsupported-schema", "unsupported context record schema or policy")
+	}
 	return nil
 }
 
@@ -485,7 +640,220 @@ func requireSubscription(ctx context.Context, db rowQuerier, projectID string) e
 		return nil
 	}
 	if err == nil && subscribed == 0 {
-		return Fail("not-subscribed", "subscribe to this Project to query its context")
+		return Fail("not-subscribed", "subscribe to this Project to use its context")
 	}
 	return err
+}
+
+// indexDoc refreshes a document's full-text entry. Documents of Projects this
+// device unsubscribed from are not indexed.
+func indexDoc(ctx context.Context, c *sql.Conn, d ContextDoc) error {
+	if _, err := c.ExecContext(ctx, "DELETE FROM context_fts WHERE id=?", d.ID); err != nil {
+		return err
+	}
+	if d.Deleted {
+		return nil
+	}
+	if d.Scope.Kind == "project" {
+		if err := requireSubscription(ctx, c, d.Scope.ID); err != nil {
+			if Classify(err).Code == "not-subscribed" {
+				return nil
+			}
+			return err
+		}
+	}
+	content := d.Name + " " + d.Title
+	if d.Summary != nil {
+		content += " " + *d.Summary
+	}
+	if d.Body != nil {
+		content += " " + *d.Body
+	}
+	_, err := c.ExecContext(ctx, "INSERT INTO context_fts VALUES(?,?,?)", d.ID, scopeKey(d.Scope), content)
+	return err
+}
+
+func reindex(ctx context.Context, c *sql.Conn) error {
+	if _, err := c.ExecContext(ctx, "DELETE FROM context_fts"); err != nil {
+		return err
+	}
+	rows, err := c.QueryContext(ctx, "SELECT r.metadata,b.body FROM records r JOIN context_bodies b ON b.record_id=r.id WHERE r.kind='context'")
+	if err != nil {
+		return err
+	}
+	docs := []ContextDoc{}
+	for rows.Next() {
+		var raw, body string
+		if err = rows.Scan(&raw, &body); err != nil {
+			rows.Close()
+			return err
+		}
+		var d ContextDoc
+		if err = decodeContext(raw, &d); err != nil {
+			rows.Close()
+			return err
+		}
+		d.Body = &body
+		docs = append(docs, d)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, d := range docs {
+		if err = indexDoc(ctx, c, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ShowContext is the agent landing page. The first page carries the Project,
+// environment, topology, preferences and Profiles; every page carries a
+// slice of the document and Resource indexes.
+func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor string, explain bool) (ContextResult, error) {
+	out := ContextResult{Documents: []ContextEntry{}}
+	db, loc, err := a.openContext(ctx, selector, cwd)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	out.Project = loc.project
+	var stamp string
+	if err := db.QueryRowContext(ctx, "SELECT last_sync_at FROM sync_state").Scan(&stamp); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, err
+	}
+	if stamp != "" {
+		out.LastSyncAt = &stamp
+	}
+	cfg, err := configurationAt(ctx, db, *loc.resolution, selector != "")
+	if err != nil {
+		return out, err
+	}
+	deviceTags := currentDeviceTags(cfg.device)
+	if cursor == "" {
+		env := &Environment{DeviceID: cfg.device.ID, Name: cfg.device.Name, OS: runtime.GOOS, Arch: runtime.GOARCH,
+			Tags: deviceTags, CWD: cwd, Branch: cfg.branch}
+		out.Environment = env
+		selected, profileErr := resolveProfile(ctx, db, cfg, profile)
+		if profileErr != nil && profile != "" {
+			return out, profileErr
+		}
+		env.Profile = selected
+		topology := &Topology{Checkouts: []string{}}
+		checkouts, err := projectCheckouts(ctx, db, cfg.device.ID, loc.project.ID)
+		if err != nil {
+			return out, err
+		}
+		for _, b := range checkouts {
+			topology.Checkouts = append(topology.Checkouts, b.Path)
+		}
+		if topology.Links, err = projectTopology(ctx, db, cfg.device.ID, loc.project); err != nil {
+			return out, err
+		}
+		out.Topology = topology
+		if out.Preferences, err = contextPreferences(ctx, db, cfg, selected, deviceTags, explain); err != nil {
+			return out, err
+		}
+		profiles, err := projectProfiles(ctx, db, loc.workspace, loc.project.ID)
+		if err != nil {
+			return out, err
+		}
+		for _, p := range profiles {
+			out.Profiles = append(out.Profiles, ProfileEntry{p.Name, p.BranchPatterns, p.Resources, p.Secrets})
+		}
+	}
+	entries, err := contextEntries(ctx, db, visibleScopes(loc.workspace, loc.project), nil)
+	if err != nil {
+		return out, err
+	}
+	resources, err := projectResources(ctx, db, loc.project.ID)
+	if err != nil {
+		return out, err
+	}
+	// Documents ("d/...") page before Resources ("r/...").
+	for _, e := range entries {
+		if e.key <= cursor {
+			continue
+		}
+		if len(out.Documents) == 100 {
+			out.Truncated = true
+			break
+		}
+		out.Documents = append(out.Documents, e)
+	}
+	for _, r := range resources {
+		key := "r/" + r.Identity + "/" + r.ID
+		if key <= cursor || out.Truncated {
+			continue
+		}
+		if len(out.Documents)+len(out.Resources) == 100 {
+			out.Truncated = true
+			break
+		}
+		v, err := viewResource(ctx, db, cfg.device.ID, deviceTags, resources, r)
+		if err != nil {
+			return out, err
+		}
+		entry := ResourceEntry{Identity: r.Identity, Tags: r.Tags, RouteStatus: v.route.Status, Purpose: shortText(r.Purpose, 160)}
+		if v.parent != nil {
+			entry.Parent = v.parent.Identity
+		}
+		out.Resources = append(out.Resources, entry)
+		out.resourceKey = append(out.resourceKey, key)
+	}
+	if out.Truncated {
+		out.NextCursor = out.lastKey()
+	}
+	return out, nil
+}
+
+// lastKey is the page key of the last index entry on the page.
+func (r ContextResult) lastKey() string {
+	if len(r.Resources) > 0 {
+		return r.resourceKey[len(r.Resources)-1]
+	}
+	if len(r.Documents) > 0 {
+		return r.Documents[len(r.Documents)-1].key
+	}
+	return ""
+}
+
+// contextPreferences lists effective workflow.* and agent.* values. A value
+// that names requiresDeviceTag absent here lists the peers that have it.
+func contextPreferences(ctx context.Context, db *sql.DB, loc configurationLocation, profile *SelectedProfile, deviceTags []string, explain bool) ([]Preference, error) {
+	layers, err := configurationLayers(ctx, db, loc, profile)
+	if err != nil {
+		return nil, err
+	}
+	values, err := effectiveValues(layers, explain)
+	if err != nil {
+		return nil, err
+	}
+	peers, err := readDeviceSummaries(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	out := []Preference{}
+	for key, v := range values {
+		if !strings.HasPrefix(key, "workflow.") && !strings.HasPrefix(key, "agent.") {
+			continue
+		}
+		p := Preference{EffectiveValue: v}
+		var gate struct {
+			RequiresDeviceTag string `json:"requiresDeviceTag"`
+		}
+		if json.Unmarshal(v.Value, &gate) == nil && gate.RequiresDeviceTag != "" && !slices.Contains(deviceTags, gate.RequiresDeviceTag) {
+			p.RequiresDeviceTag = gate.RequiresDeviceTag
+			for _, d := range peers {
+				if d.ID != loc.device.ID && slices.Contains(DeviceTags(Device{OS: d.OS, Arch: d.Arch, Tags: d.Tags}), gate.RequiresDeviceTag) {
+					p.PeerDevices = append(p.PeerDevices, d.Name)
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	slices.SortFunc(out, func(a, b Preference) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
 }

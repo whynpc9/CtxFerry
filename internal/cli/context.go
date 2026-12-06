@@ -13,51 +13,36 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-func contextCommand(ctx context.Context, invoke func(func(app.App) (any, error)) func(*cobra.Command, []string) error, selector *string) *cobra.Command {
-	group := &cobra.Command{Use: "context", Short: "Read and explicitly write project context"}
-	run := func(cmd *cobra.Command, args []string, fn func(app.App, string) (any, error)) error {
-		return invoke(func(a app.App) (any, error) {
-			cwd, e := os.Getwd()
-			if e != nil {
-				return nil, e
-			}
-			return fn(a, cwd)
-		})(cmd, args)
-	}
-	group.RunE = func(cmd *cobra.Command, _ []string) error {
-		return invoke(func(app.App) (any, error) { return map[string]any{"help": cmd.UsageString()}, nil })(cmd, nil)
-	}
-	var input app.PutContext
-	file := ""
-	body := ""
-	summaryFile := ""
-	put := &cobra.Command{Use: "put [document-uuid]", Short: "Create or replace a document; title, purpose and source are agent-visible", Long: putHelp, Args: cobra.MaximumNArgs(1)}
-	put.Flags().StringVar(&input.IfRevision, "if-revision", "", "Required current revision for replacement")
-	put.Flags().StringVar(&input.Title, "title", "", "Agent-visible title")
-	put.Flags().StringVar(&input.Purpose, "purpose", "", "Purpose; project-summary designates the Project summary")
-	put.Flags().StringVar(&input.Source, "source", "", "Agent-visible source description (never inferred from file path)")
-	put.Flags().StringVar(&input.Summary, "summary", "", "Explicit agent-approved summary")
-	put.Flags().StringVar(&summaryFile, "summary-file", "", "UTF-8 summary file (alternative to --summary)")
-	put.Flags().StringVar(&input.Storage, "storage", "", "local-only or shared (new documents default to local-only)")
-	put.Flags().StringVar(&input.Disclosure, "disclosure", "", "full, summary, reference or local-tool (new documents default to full)")
-	put.Flags().StringVar(&input.ValidUntil, "valid-until", "", "Optional freshness expiry, RFC3339")
-	put.Flags().StringVar(&file, "body-file", "", "UTF-8 Markdown file; - reads stdin")
-	put.Flags().StringVar(&body, "body", "", "Inline UTF-8 Markdown body (alternative to --body-file)")
+const putHelp = `Create or replace a context document addressed by name.
+
+A name is unique within its scope: project (the default), tag:<name> or
+global. --body gives the Markdown inline, --file reads it from a file (- reads
+stdin). --title and --summary are optional and agent-visible; a replacement
+keeps the title and summary unless they are passed again. --local keeps the
+document on this device instead of synchronizing it. Everything in a document
+is agent-visible: keep secrets in SecretBindings.`
+
+func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
+	group := &cobra.Command{Use: "context", Short: "Read and write Project context"}
+	var scope, title, summary, body, file, ifRevision string
+	var local bool
+	put := &cobra.Command{Use: "put <name>", Short: "Create or replace a named document", Long: putHelp, Args: cobra.ExactArgs(1)}
+	put.Flags().StringVar(&scope, "scope", "", "project (default), tag:<name> or global")
+	put.Flags().BoolVar(&local, "local", false, "Keep the document on this device")
+	put.Flags().StringVar(&title, "title", "", "Agent-visible title")
+	put.Flags().StringVar(&summary, "summary", "", "Agent-visible one-paragraph summary")
+	put.Flags().StringVar(&body, "body", "", "Inline UTF-8 Markdown body")
+	put.Flags().StringVar(&file, "file", "", "UTF-8 Markdown file; - reads stdin")
+	put.Flags().StringVar(&ifRevision, "if-revision", "", "Replace only at this current revision")
 	put.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			inline, bodyFile := cmd.Flags().Changed("body"), cmd.Flags().Changed("body-file")
-			if inline == bodyFile || bodyFile && file == "" {
-				return nil, app.Fail("usage", "pass one of --body or --body-file")
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			inline, fromFile := cmd.Flags().Changed("body"), cmd.Flags().Changed("file")
+			if inline == fromFile || fromFile && file == "" {
+				return nil, app.Fail("usage", "pass one of --body or --file")
 			}
-			if len(args) == 0 {
-				for _, d := range []struct {
-					value          *string
-					flag, fallback string
-				}{{&input.Purpose, "purpose", "note"}, {&input.Source, "source", "ctxferry CLI"}, {&input.Storage, "storage", "local-only"}, {&input.Disclosure, "disclosure", "full"}} {
-					if !cmd.Flags().Changed(d.flag) {
-						*d.value = d.fallback
-					}
-				}
+			sc, err := app.ParseContextScope(scope)
+			if err != nil {
+				return nil, err
 			}
 			var reader io.Reader = cmd.InOrStdin()
 			if inline {
@@ -80,51 +65,40 @@ func contextCommand(ctx context.Context, invoke func(func(app.App) (any, error))
 			if !utf8.Valid(b) {
 				return nil, app.Fail("invalid-document", "body must be UTF-8")
 			}
-			if cmd.Flags().Changed("summary-file") {
-				if cmd.Flags().Changed("summary") {
-					return nil, app.Fail("usage", "use --summary or --summary-file")
-				}
-				f, e := os.Open(summaryFile)
-				if e != nil {
-					return nil, app.Fail("invalid-document", "cannot open summary file")
-				}
-				defer f.Close()
-				summary, e := io.ReadAll(io.LimitReader(f, app.MetadataLimit+1))
-				if e != nil {
-					return nil, app.Fail("invalid-document", "cannot read summary")
-				}
-				if len(summary) > app.MetadataLimit {
-					return nil, app.Fail("size-limit", "structured context record exceeds 262144 bytes")
-				}
-				input.Summary = string(summary)
+			in := app.ContextInput{Name: args[0], Scope: sc, Local: local, Body: string(b), IfRevision: ifRevision}
+			if cmd.Flags().Changed("title") {
+				in.Title = &title
 			}
-			input.Body = string(b)
-			if len(args) > 0 {
-				input.ID = args[0]
+			if cmd.Flags().Changed("summary") {
+				in.Summary = &summary
 			}
-			return a.PutContext(ctx, *selector, cwd, input)
-		})
+			return a.PutContext(ctx, *selector, cwd, in)
+		})(cmd, args)
 	}
-	cursor := ""
-	show := &cobra.Command{Use: "show", Short: "Project summary, execution environment and document, Resource and Task index (8 KiB)", Args: cobra.NoArgs}
-	show.Flags().StringVar(&cursor, "cursor", "", "Continue the index after this UUID")
-	show.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			return a.QueryContext(ctx, *selector, cwd, "show", "", cursor)
-		})
-	}
-	get := &cobra.Command{Use: "get <document-uuid-or-title>", Short: "Retrieve a document through its disclosure policy", Args: cobra.ExactArgs(1)}
+	var cursor, profile string
+	var explain bool
+	show := &cobra.Command{Use: "show", Short: "Landing page: Project, environment, topology, Profiles, preferences, Resources and documents (8 KiB)", Args: cobra.NoArgs}
+	show.Flags().StringVar(&profile, "profile", "", "Show this Profile as active")
+	show.Flags().StringVar(&cursor, "cursor", "", "Continue the indexes after this cursor")
+	show.Flags().BoolVar(&explain, "explain", false, "Show every scope that sets each preference")
+	show.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
+		return a.ShowContext(ctx, *selector, cwd, profile, cursor, explain)
+	})
+	var getScope string
+	get := &cobra.Command{Use: "get <name>", Short: "Read a document by name (project, then tag, then global scope)", Args: cobra.ExactArgs(1)}
+	get.Flags().StringVar(&getScope, "scope", "", "Read from this scope only")
 	get.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			return a.QueryContext(ctx, *selector, cwd, "get", args[0], "")
-		})
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			return a.GetContext(ctx, *selector, cwd, args[0], getScope)
+		})(cmd, args)
 	}
-	search := &cobra.Command{Use: "search <keywords>", Short: "Literal keyword search over agent-visible content (up to 100 results)", Args: cobra.ExactArgs(1)}
-	search.Flags().StringVar(&cursor, "cursor", "", "Continue the results after this UUID")
+	var searchCursor string
+	search := &cobra.Command{Use: "search <query>", Short: "Keyword search over visible documents", Args: cobra.ExactArgs(1)}
+	search.Flags().StringVar(&searchCursor, "cursor", "", "Continue the results after this cursor")
 	search.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			return a.QueryContext(ctx, *selector, cwd, "search", args[0], cursor)
-		})
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			return a.SearchContext(ctx, *selector, cwd, args[0], searchCursor)
+		})(cmd, args)
 	}
 	for _, cmd := range []*cobra.Command{show, get, search} {
 		var wait bool
@@ -139,57 +113,58 @@ func contextCommand(ctx context.Context, invoke func(func(app.App) (any, error))
 			return original(cmd, args)
 		}
 	}
-	for _, action := range []string{"delete", "restore"} {
-		var revision, commit string
-		cmd := &cobra.Command{Use: action + " <document-uuid>", Args: cobra.ExactArgs(1)}
-		cmd.Flags().StringVar(&revision, "if-revision", "", "Required current revision")
-		if action == "restore" {
-			cmd.Flags().StringVar(&commit, "from-commit", "", "Required ancestor commit SHA")
-		}
-		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			return invoke(func(a app.App) (any, error) {
-				if action == "restore" && commit == "" {
-					return nil, app.Fail("usage", "restore requires --from-commit")
-				}
-				return a.ChangeDeletion(ctx, args[0], revision, commit)
-			})(cmd, args)
-		}
-		group.AddCommand(cmd)
+	var deleteScope, deleteRevision string
+	remove := &cobra.Command{Use: "delete <name>", Short: "Delete a document by name", Args: cobra.ExactArgs(1)}
+	remove.Flags().StringVar(&deleteScope, "scope", "", "Scope of the document (default: as context get resolves it)")
+	remove.Flags().StringVar(&deleteRevision, "if-revision", "", "Delete only at this current revision")
+	remove.RunE = func(cmd *cobra.Command, args []string) error {
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			return a.DeleteContext(ctx, *selector, cwd, args[0], deleteScope, deleteRevision)
+		})(cmd, args)
 	}
-	var profiles []string
-	explain := &cobra.Command{Use: "explain", Short: "Show effective ordinary configuration and each field's origin", Args: cobra.NoArgs}
-	explain.Flags().StringArrayVar(&profiles, "profile", nil, "Explicit Profile for this invocation")
-	explain.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			name, err := explicitProfile(profiles)
+	var restoreRevision, commit string
+	restore := &cobra.Command{Use: "restore <document-uuid>", Short: "Restore a synchronized deletion from history", Args: cobra.ExactArgs(1)}
+	restore.Flags().StringVar(&restoreRevision, "if-revision", "", "Required current revision")
+	restore.Flags().StringVar(&commit, "from-commit", "", "Required ancestor commit SHA")
+	restore.RunE = func(cmd *cobra.Command, args []string) error {
+		return invoke(func(a app.App) (any, error) {
+			if commit == "" {
+				return nil, app.Fail("usage", "restore requires --from-commit")
+			}
+			return a.RestoreContext(ctx, args[0], restoreRevision, commit)
+		})(cmd, args)
+	}
+	var in app.ContextImport
+	var importScope string
+	imp := &cobra.Command{Use: "import <file>", Short: "Import a Markdown note as a document after a credential scan", Args: cobra.ExactArgs(1)}
+	imp.Flags().BoolVar(&in.ScanOnly, "scan", false, "Only report credential-like findings")
+	imp.Flags().StringVar(&in.Name, "name", "", "Document name (default: from the file name)")
+	imp.Flags().StringVar(&importScope, "scope", "", "project (default), tag:<name> or global")
+	imp.Flags().BoolVar(&in.Local, "local", false, "Keep the document on this device")
+	imp.Flags().StringVar(&in.Title, "title", "", "Agent-visible title")
+	imp.Flags().StringArrayVar(&in.AcceptFields, "accept-field", nil, "Import although this credential-like field is present (repeatable)")
+	imp.RunE = func(cmd *cobra.Command, args []string) error {
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			sc, err := app.ParseContextScope(importScope)
 			if err != nil {
 				return nil, err
 			}
-			return a.ExplainConfiguration(ctx, *selector, cwd, name)
-		})
+			in.Scope = sc
+			return a.ImportContext(ctx, *selector, cwd, args[0], in)
+		})(cmd, args)
 	}
-	group.AddCommand(put, show, get, search, explain)
+	group.AddCommand(put, show, get, search, remove, restore, imp)
 	return group
 }
 
-const putHelp = `Create or replace a context document.
-
-A new document needs only --title and a body (--body, --body-file or
---body-file - for stdin). The other fields default to --purpose note,
---source "ctxferry CLI", --storage local-only and --disclosure full. Pass
---storage shared to synchronize the document to other devices.
-
-Replacing a document (put <document-uuid> --if-revision <revision>) replaces
-every field, so pass the purpose, source, storage and disclosure explicitly.`
-
 // Budget the actual envelope/text representation, never serialized fragments.
-func budgetContext(result any, format string) (any, error) {
+func budgetContext(result any, asJSON bool) (any, error) {
 	r, ok := result.(app.ContextResult)
-	if !ok || r.Environment == nil {
+	if !ok || r.Document != nil {
 		return result, nil
 	}
-	fitted, err := app.FitContextPage(r, app.ContextShowBudget, func(r app.ContextResult) (int, error) {
-		if format == "json" {
+	return app.FitContextPage(r, app.ContextShowBudget, func(r app.ContextResult) (int, error) {
+		if asJSON {
 			b, err := json.Marshal(envelope{1, true, r, nil})
 			return len(b) + 1, err
 		}
@@ -197,8 +172,4 @@ func budgetContext(result any, format string) (any, error) {
 		err := render(&buf, r)
 		return buf.Len(), err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return fitted, nil
 }
