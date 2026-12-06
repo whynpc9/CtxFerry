@@ -399,7 +399,7 @@ func (p *projectPage) topologyCard(c *ui.Context, project app.DesktopProject) {
 		if len(project.Remotes) == 0 {
 			rows = append(rows, kvRow{k: "Remotes", v: "None"})
 		}
-		if project.Subdir != "" {
+		if project.Subdir != "" && project.Subdir != "." {
 			rows = append(rows, kvRow{k: "Repository subdirectory", v: project.Subdir, mono: true})
 		}
 		kvGrid(c, rows)
