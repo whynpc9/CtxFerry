@@ -28,6 +28,9 @@ type recordKind struct {
 	dependencies func(r remoteRecord) []string
 	// uniqueKey names a workspace-wide uniqueness constraint r participates in.
 	uniqueKey func(r remoteRecord) string
+	// heldDuplicates lets a published snapshot already hold several records
+	// with one uniqueKey; sync still holds new pending ones that collide.
+	heldDuplicates bool
 	// install writes the local projection of r.
 	install func(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error
 	// exportIdentity tracks the exported revision in export_identities.
@@ -401,6 +404,14 @@ var resourceKind = recordKind{
 var secretBindingRecordKind = recordKind{
 	name:  secretBindingKind,
 	table: "records",
+	// An alias is addressed per Resource (or standalone) within a Project, so
+	// two devices that bind one alias concurrently publish only the first.
+	// Converted legacy aliases can already share one; findBinding reports
+	// those as binding-conflict, so a snapshot holding them stays valid.
+	uniqueKey: func(r remoteRecord) string {
+		return "secret-binding:" + r.Scope.ID + ":" + r.SecretBinding.ResourceID + ":" + r.SecretBinding.Alias
+	},
+	heldDuplicates: true,
 	decode: func(r *remoteRecord, payload json.RawMessage, fields map[string]json.RawMessage) error {
 		for field, keys := range map[string][]string{
 			"scope":      {"kind", "id"},

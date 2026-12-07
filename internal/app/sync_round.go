@@ -183,7 +183,7 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 		if err := kind.validate(r, check); err != nil {
 			return w, nil, err
 		}
-		if key := uniquenessKey(r); key != "" && !r.Deleted {
+		if key := uniquenessKey(r); key != "" && !r.Deleted && !kind.heldDuplicates {
 			if unique[key] {
 				return invalid()
 			}

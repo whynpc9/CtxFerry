@@ -243,7 +243,7 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			}
 			if prior := keys[key]; prior != "" {
 				for _, x := range []string{id, prior} {
-					if pending[x] && blocked[x] == "" {
+					if pending[x] && blocked[x] == "" && !publishedDuplicate(remote, x, key) {
 						blocked[x] = "uniqueness:" + key
 						changed = true
 					}
@@ -856,4 +856,20 @@ func retainDeferredRecords(ctx context.Context, c *sql.Conn, files map[string][]
 		}
 	}
 	return nil
+}
+
+// publishedDuplicate reports whether record id is already published live under
+// key by a kind whose snapshots may hold duplicates. Editing such a record
+// adds no new collision, so it is not held.
+func publishedDuplicate(remote map[string][]byte, id, key string) bool {
+	b, ok := remote[recordPath(id)]
+	if !ok {
+		return false
+	}
+	r, err := decodeRecord(b)
+	if err != nil || r.Deleted {
+		return false
+	}
+	k, ok := lookupKind(r.Kind)
+	return ok && k.heldDuplicates && uniquenessKey(r) == key
 }

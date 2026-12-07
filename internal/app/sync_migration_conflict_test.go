@@ -3,8 +3,11 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // Two devices that migrate one published record get the same revision, but
@@ -65,5 +68,83 @@ func TestConcurrentDocumentCreationsDoNotPublishDuplicates(t *testing.T) {
 	}
 	if named != 1 {
 		t.Fatalf("published %d documents named runbook", named)
+	}
+}
+
+func TestConcurrentSecretBindingsDoNotPublishDuplicates(t *testing.T) {
+	ctx := t.Context()
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	if _, err := first.AddProvider(ctx, "vault", NamedProvider{Provider: "infisical", Method: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("publish provider: %+v %v", r, err)
+	}
+	second := joinWorkspace(t, remote)
+	for _, a := range []App{first, second} {
+		in := SecretBindInput{Alias: "api", From: "infisical://vault/team/dev#API_KEY"}
+		if _, err := a.BindSecret(ctx, "shared", "", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("first sync: %+v %v", r, err)
+	}
+	r, err := second.Sync(ctx)
+	if err != nil || r.State != "pending" || r.Pending != 1 {
+		t.Fatalf("second sync must hold its binding: %+v %v", r, err)
+	}
+	bound := 0
+	for path, b := range remote.commits[remote.heads["main"]].files {
+		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == secretBindingKind && rec.SecretBinding.Alias == "api" {
+			bound++
+		}
+	}
+	if bound != 1 {
+		t.Fatalf("published %d bindings for the alias api", bound)
+	}
+}
+
+// Converted legacy aliases can already share one alias in a published
+// snapshot. That snapshot stays valid, and editing one of them adds no new
+// collision, so the edit is not held.
+func TestPublishedDuplicateBindingsStayEditable(t *testing.T) {
+	ctx := t.Context()
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	if _, err := first.AddProvider(ctx, "vault", NamedProvider{Provider: "infisical", Method: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := first.BindSecret(ctx, "shared", "", SecretBindInput{Alias: "api", From: "infisical://vault/team/dev#API_KEY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("publish binding: %+v %v", r, err)
+	}
+	head := remote.heads["main"]
+	files := maps.Clone(remote.commits[head].files)
+	var duplicate map[string]any
+	if err := json.Unmarshal(files[recordPath(bound.Binding.ID)], &duplicate); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	duplicate["id"], duplicate["revision"], duplicate["operationId"] = id, uuid.NewString(), uuid.NewString()
+	raw, _ := json.Marshal(duplicate)
+	files[recordPath(id)] = raw
+	staged, err := remote.Stage(ctx, files, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.heads["main"] = staged
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("a snapshot with duplicate legacy aliases: %+v %v", r, err)
+	}
+	if _, err := first.BindSecret(ctx, "shared", "", SecretBindInput{Alias: "api", From: "infisical://vault/team/dev#OTHER_KEY"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" || r.Pending != 0 {
+		t.Fatalf("editing a published duplicate must publish: %+v %v", r, err)
 	}
 }

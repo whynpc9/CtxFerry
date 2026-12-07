@@ -71,7 +71,7 @@ ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
 
 `"deleted": true` 会改为解决为删除。解决结果保持共享。安全相关引用、用途、Profile 环境模板、敏感级别和 Skill pin 始终需要显式选择；时钟和 Git 文本合并不会决定胜者。
 
-不相关记录会继续同步。通过 Project、Resource、凭据、配置或 Skill 依赖关联的待处理记录构成发布单元，因此发生冲突的成员可能阻止其依赖记录。同步状态中的 `data.blocked` 会指出记录和原因。Project slug 或 Project 摘要唯一性冲突、同一作用域中已发布的 Context 文档名称，或同一 Project 中已发布的 Resource 名称，同样会保留不兼容的待处理投影，同时不违反本地 catalog 约束。重命名待处理记录即可发布。
+不相关记录会继续同步。通过 Project、Resource、凭据、配置或 Skill 依赖关联的待处理记录构成发布单元，因此发生冲突的成员可能阻止其依赖记录。同步状态中的 `data.blocked` 会指出记录和原因。Project slug 或 Project 摘要唯一性冲突、同一作用域中已发布的 Context 文档名称，同一 Project 中已发布的 Resource 名称，或同一 Project 中同一 Resource（或独立凭据）上已绑定的 SecretBinding 别名，同样会保留不兼容的待处理投影，同时不违反本地 catalog 约束。重命名待处理记录即可发布。
 
 ## 删除或恢复一篇共享文档
 
