@@ -211,8 +211,11 @@ type legacyResource struct {
 
 // convert folds kind and stage into tags, the network and a single platform
 // into required device tags, and host:port into tcp:// (local-tcp:// for a
-// loopback endpoint).
-func (old legacyResource) convert(id string, shared bool) ResourceSpec {
+// loopback endpoint). Required tags must all match, so a list of several
+// platforms (any one of them was enough) or a platform that is no valid tag
+// cannot be represented; convert then reports false instead of dropping the
+// restriction.
+func (old legacyResource) convert(id string, shared bool) (ResourceSpec, bool) {
 	spec := ResourceSpec{Identity: legacyResourceName(old.Identity, id), Purpose: old.Purpose, Endpoints: []string{},
 		Tags: sortedSet([]string{legacySlug(old.Kind), legacySlug(old.Stage)}), Attributes: map[string]string{}}
 	if !plainText(spec.Purpose, 1024) {
@@ -231,13 +234,15 @@ func (old legacyResource) convert(id string, shared bool) ResourceSpec {
 	if old.Network != "" {
 		requires = append(requires, legacySlug(old.Network))
 	}
-	if len(old.Platforms) == 1 && capabilityTag.MatchString(old.Platforms[0]) {
-		requires = append(requires, old.Platforms[0])
+	if platforms := sortedSet(old.Platforms); len(platforms) == 1 && capabilityTag.MatchString(platforms[0]) {
+		requires = append(requires, platforms[0])
+	} else if len(platforms) > 0 {
+		return spec, false
 	}
 	if len(requires) > 0 {
 		spec.RequiresTags = sortedSet(requires)
 	}
-	return spec
+	return spec, true
 }
 
 func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
@@ -261,7 +266,11 @@ func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
 		return err
 	}
 	// Synced Resources were validated as shared; conversion keeps them valid.
-	*spec = old.convert(id, true)
+	converted, ok := old.convert(id, true)
+	if !ok {
+		return Fail("migration-required", "Resource "+old.Identity+" is limited to several platforms, which Profile environments cannot express; narrow it to one platform with the CtxFerry version that published it, then sync")
+	}
+	*spec = converted
 	return nil
 }
 
@@ -390,7 +399,9 @@ func migrateProjects(ctx context.Context, c *sql.Conn) error {
 		slices.Sort(valid)
 		valid = slices.Compact(valid)
 		if len(valid) > 32 {
-			valid = valid[:32]
+			// The new limit would drop remotes that identify the Project.
+			rows.Close()
+			return store.ErrMigrationRequired
 		}
 		raw, _ := json.Marshal(valid)
 		u.remotes, u.subdir = string(raw), "."
@@ -501,7 +512,11 @@ func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, er
 				if json.Unmarshal(wire.Payload, &old) != nil || old.Kind == "" && old.Stage == "" {
 					continue
 				}
-				payload = old.convert(r.id, env.Policy.Storage == "shared")
+				spec, ok := old.convert(r.id, env.Policy.Storage == "shared")
+				if !ok {
+					return nil, store.ErrMigrationRequired
+				}
+				payload = spec
 			} else {
 				var spec SecretBindingSpec
 				if decodeSecretBinding(r.id, wire.Payload, &spec) != nil {

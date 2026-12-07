@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -335,5 +336,70 @@ func TestV15RefusesMembershipsWithDifferentSubdirectories(t *testing.T) {
 	}
 	if !errors.Is(err, store.ErrMigrationRequired) {
 		t.Fatalf("memberships at src and the root: %v", err)
+	}
+}
+
+func TestV15RefusesMoreRemotesThanAProjectHolds(t *testing.T) {
+	subdirs := make([]string, 33)
+	for i := range subdirs {
+		subdirs[i] = "src"
+	}
+	db, err := store.Open(t.Context(), v14Memberships(t, subdirs[:32]...), false)
+	if err != nil {
+		t.Fatalf("32 remotes: %v", err)
+	}
+	db.Close()
+	db, err = store.Open(t.Context(), v14Memberships(t, subdirs...), false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("33 remotes: %v", err)
+	}
+}
+
+// A legacy Resource allowed on any of several platforms; required tags must
+// all match, so the upgrade cannot keep that restriction and stops instead.
+func TestV15RefusesSeveralLegacyPlatforms(t *testing.T) {
+	const workspace, device, project, id = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002", "0a1b2c3d-0000-4000-8000-000000000001"
+	for platforms, ok := range map[string]bool{`["linux/amd64"]`: true, `["linux/amd64","darwin/arm64"]`: false} {
+		var list []string
+		_ = json.Unmarshal([]byte(platforms), &list)
+		env := publishedEnvelope{SchemaVersion: 1, ID: id, Kind: "resource", WorkspaceID: workspace, Scope: Scope{"project", project},
+			Revision: "8b2a1c3e-0000-4000-8000-0000000000a1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000a2", Policy: Policy{"shared", "full"},
+			Payload: legacyResource{Identity: "db", Kind: "postgres", Stage: "dev", Purpose: "Database", Endpoints: []string{"db.internal:5432"}, Platforms: list}}
+		env.Provenance.DeviceID, env.Provenance.UpdatedAt = device, "2026-01-01T00:00:00Z"
+		raw, _ := json.Marshal(env)
+		data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%s','api','2026-01-01T00:00:00Z');
+INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s');`, workspace, device, project, id, project, raw)
+		root := t.TempDir()
+		if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(t.Context(), root, false)
+		if !ok {
+			if db != nil {
+				db.Close()
+			}
+			if !errors.Is(err, store.ErrMigrationRequired) {
+				t.Fatalf("platforms %s: %v", platforms, err)
+			}
+			var spec ResourceSpec
+			payload, _ := json.Marshal(env.Payload)
+			if err := decodeResourceSpec(id, payload, &spec); Classify(err).Code != "migration-required" {
+				t.Fatalf("published Resource with platforms %s: %v", platforms, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("platforms %s: %v", platforms, err)
+		}
+		resources, err := projectResources(t.Context(), db, project)
+		db.Close()
+		if err != nil || len(resources) != 1 || !slices.Contains(resources[0].RequiresTags, "linux/amd64") {
+			t.Fatalf("one platform: %+v %v", resources, err)
+		}
 	}
 }
