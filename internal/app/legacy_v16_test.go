@@ -305,3 +305,26 @@ func TestV16DecodesTombstonesOfSeveralEndpointResources(t *testing.T) {
 		t.Fatalf("tombstone: %+v %v", r.Resource, err)
 	}
 }
+
+// A configuration with an unresolved conflict stops the upgrade instead of
+// converting one side and dropping the dispute.
+func TestV16RefusesAConflictedConfiguration(t *testing.T) {
+	rows := v15Rows()
+	root := v15Catalog(t, []string{"tcp://db.internal:5432"}, nil, rows...)
+	raw, err := sql.Open("sqlite", store.Path(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`INSERT INTO sync_conflicts(token,id,base,local,remote,head,active) VALUES('token',?,x'',x'7b7d',x'7b7d','head',1)`, rows[2].id)
+	raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("upgrade with a conflicted configuration: %v", err)
+	}
+}

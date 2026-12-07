@@ -110,7 +110,7 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `ambiguous-checkout` | An explicit `--project` has several checkouts on this device | Run the command from inside the intended checkout or worktree |
 | `ambiguous-variant` | Several variants' branch patterns match the current branch | Pass `--variant <name>`, or narrow the patterns with `env set --variant <name> --branch …` |
 | `variant-not-found` | `--variant` names a variant the Project does not have | Choose one listed by `env list` |
-| `migration-required` | The catalog or a synced record needs an upgrade this CLI cannot finish, such as a literal `env.*` value containing `{{`, or two tags setting one variable differently | Read the message, fix the value with an older CLI or by hand as it describes, then rerun; or upgrade the device that published the record |
+| `migration-required` | The catalog or a synced record needs an upgrade this CLI cannot finish, such as a literal `env.*` value containing `{{`, two tags setting one variable differently, or an unresolved sync conflict on a configuration record | Read the message, fix the value or resolve the conflict with an older CLI (or by hand) as it describes, then rerun; or upgrade the device that published the record |
 | `sync-disabled` | No sync destination is configured | Continue locally, or follow [Private sync](sync.md) |
 | `enabled` with no confirmed head | First publication has not completed | Review `sync preview`, then explicitly run `sync init --preview <id>` |
 | `pending` | Local work or an uncertain publication awaits reconciliation | Run `ctxferry sync`; retrying checks whether an accepted candidate already exists |

@@ -60,6 +60,21 @@ func migrateV16(ctx context.Context, c *sql.Conn) error {
 	if err != nil {
 		return err
 	}
+	// A disputed configuration has no successor that could carry its
+	// conflict, and converting one side would make it usable unresolved.
+	// Resolve it with the CtxFerry version that recorded it first.
+	retired, err := retiredSyncIDs(ctx, c)
+	if err != nil {
+		return err
+	}
+	for _, cfg := range configs {
+		retired = append(retired, cfg.id)
+	}
+	for _, id := range retired {
+		if err := requireNoConflict(ctx, c, id); err != nil {
+			return store.ErrMigrationRequired
+		}
+	}
 	if err := migrateProviders(ctx, c, workspace, configs); err != nil {
 		return err
 	}
@@ -75,13 +90,6 @@ func migrateV16(ctx context.Context, c *sql.Conn) error {
 	if _, err := c.ExecContext(ctx, `INSERT INTO resource_overrides(resource_id,device_id,endpoint)
 		SELECT resource_id,device_id,endpoint FROM resource_routes WHERE endpoint<>''`); err != nil {
 		return err
-	}
-	retired, err := retiredSyncIDs(ctx, c)
-	if err != nil {
-		return err
-	}
-	for _, cfg := range configs {
-		retired = append(retired, cfg.id)
 	}
 	for _, id := range retired {
 		for _, table := range []string{"sync_outbox", "sync_conflicts", "sync_tombstones", "sync_blocked", "export_identities"} {
