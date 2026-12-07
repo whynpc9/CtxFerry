@@ -64,7 +64,9 @@ func (a App) DesktopFleetView(ctx context.Context, project, resourceID string) (
 		}
 		out.Selected, out.Route = detail.Resource, detail.Route
 		if detail.Route.Status == "resolved" {
-			if scope, _, _, err := resourceProbeScope(detail, ""); err == nil {
+			// The same root the probe itself resolves, so the reviewed target
+			// is the one probed.
+			if scope, _, _, err := resourceProbeScope(detail, probeRoot(ctx, tx, p, a.DataDir, true)); err == nil {
 				out.Probe = &DesktopResourceProbe{p.ID, resourceID, local.Device.ID, scope}
 			}
 		}

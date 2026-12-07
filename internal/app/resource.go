@@ -778,10 +778,7 @@ func (a App) checkResource(ctx context.Context, selector, cwd, ref string, expec
 	if detail.Route.Status != "resolved" {
 		return out, routeFailure(detail.Resource.Identity, detail.Route)
 	}
-	root := ""
-	if loc, err := resolveCheckout(ctx, db, project, cwd, false); err == nil {
-		root = loc.Root
-	}
+	root := probeRoot(ctx, db, project, cwd, selector != "")
 	scope, network, target, err := resourceProbeScope(detail, root)
 	if err != nil {
 		return out, err
@@ -816,8 +813,19 @@ func (a App) checkResource(ctx context.Context, selector, cwd, ref string, expec
 	return out, err
 }
 
+// probeRoot is the Project directory a check resolves checkout-relative
+// endpoints against: the caller's checkout or, for an explicitly selected
+// Project, its single bound checkout. It is empty when none resolves.
+func probeRoot(ctx context.Context, q projectReader, project Project, cwd string, explicit bool) string {
+	if loc, err := resolveCheckout(ctx, q, project, cwd, explicit); err == nil {
+		return loc.Root
+	}
+	return ""
+}
+
 // resourceProbeScope chooses what a check probes: the proxy when set, else the
-// endpoint's address, socket or file.
+// endpoint's address, socket or file. A checkout-relative path needs a root,
+// or the probe would resolve it against the process's working directory.
 func resourceProbeScope(detail ResourceDetail, root string) (ObservationScope, string, string, error) {
 	scope := ObservationScope{Kind: "service-endpoint", OS: detail.Environment.OS, Arch: detail.Environment.Arch, ResourceRevision: detail.Resource.Revision}
 	raw := detail.Route.Endpoint
@@ -827,6 +835,9 @@ func resourceProbeScope(detail ResourceDetail, root string) (ObservationScope, s
 	e, err := parseEndpoint(raw, false)
 	if err != nil {
 		return scope, "", "", err
+	}
+	if (e.Scheme == "unix" || e.Scheme == "file") && e.Path != "" && !strings.HasPrefix(e.Path, "/") && root == "" {
+		return scope, "", "", Fail("checkout-not-found", "a checkout-relative endpoint needs a bound checkout of the Project on this device; run from inside one")
 	}
 	e = e.resolvePath(root)
 	network, target := "tcp", e.Address()

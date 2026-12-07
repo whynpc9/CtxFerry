@@ -48,16 +48,19 @@ func resolveCheckout(ctx context.Context, q projectReader, project Project, cwd 
 			best = &bindings[i]
 		}
 	}
-	if best != nil {
+	g := discoverGit(ctx, dir)
+	// A worktree nested inside a bound checkout (<repo>/.worktrees/feature)
+	// is its own checkout of the same clone: the binding contains the
+	// directory, but the worktree does not contain the binding.
+	nested := best != nil && best.CommonDir != "" && g.CommonDir == best.CommonDir && g.CheckoutRoot != "" && !contains(g.CheckoutRoot, best.Path)
+	if best != nil && !nested {
 		loc := checkoutLocation{Root: best.Path, CheckoutRoot: best.Path, CommonDir: best.CommonDir, Source: "path-binding"}
-		if best.CommonDir != "" {
-			if g := discoverGit(ctx, dir); g.CommonDir == best.CommonDir && g.CheckoutRoot != "" {
-				loc.CheckoutRoot = g.CheckoutRoot
-			}
+		if best.CommonDir != "" && g.CommonDir == best.CommonDir && g.CheckoutRoot != "" {
+			loc.CheckoutRoot = g.CheckoutRoot
 		}
 		return loc, nil
 	}
-	if g := discoverGit(ctx, dir); g.CommonDir != "" && g.CheckoutRoot != "" &&
+	if g.CommonDir != "" && g.CheckoutRoot != "" &&
 		slices.ContainsFunc(bindings, func(b Binding) bool { return b.CommonDir == g.CommonDir }) {
 		rel, err := filepath.Localize(project.Subdir)
 		if err != nil {

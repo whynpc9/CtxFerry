@@ -340,6 +340,17 @@ func TestExecResolvesProfileAndCheckoutFromTheWorkingDirectory(t *testing.T) {
 	if got.Digests["STAGE"] != sha("release") {
 		t.Fatalf("worktree exec: %+v", got)
 	}
+	// A worktree nested inside the bound checkout is its own checkout: its
+	// branch selects the Profile, not the enclosing checkout's.
+	nested := filepath.Join(w.h.Dir, ".worktrees", "release-2")
+	git(t, w.h, "worktree", "add", "-b", "release/2", nested)
+	if p := active(nested); p["name"] != "release" || p["origin"] != "branch" {
+		t.Fatalf("nested worktree resolution: %+v", p)
+	}
+	got = execReport(t, w.runIn(t, nested, "exec", "--json", "--", w.program, "credentials", "STAGE"))
+	if got.Digests["STAGE"] != sha("release") {
+		t.Fatalf("nested worktree exec: %+v", got)
+	}
 	w.runIn(t, tree, "profile", "select", "dev", "--json").Success(t)
 	if p := active(tree); p["name"] != "dev" || p["origin"] != "selection" {
 		t.Fatalf("selection: %+v", p)

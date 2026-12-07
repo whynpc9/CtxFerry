@@ -285,3 +285,36 @@ func textField(text, prefix string) string {
 	}
 	return ""
 }
+
+// A checkout-relative endpoint is probed in the Project's checkout, never in
+// the caller's working directory.
+func TestCheckResolvesRelativeEndpointsInTheCheckout(t *testing.T) {
+	h := contextHarness(t)
+	checkout := h.Dir
+	addResource(t, h, "fixture", "SQLite fixture", "shared", "--endpoint", "file://fixtures/db.sqlite").Success(t)
+	slug := obj(t, h.Run(t, "project", "inspect", "--json").Success(t), "project")["slug"].(string)
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "fixtures"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "fixtures", "db.sqlite"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.Dir = outside
+	check := func() string {
+		t.Helper()
+		return resourceString(t, h.Run(t, "resource", "check", "fixture", "--project", slug, "--json").Success(t), "status")
+	}
+	if status := check(); status != "unreachable" {
+		t.Fatalf("an unrelated file in the working directory was probed: %s", status)
+	}
+	if err := os.MkdirAll(filepath.Join(checkout, "fixtures"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, "fixtures", "db.sqlite"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status := check(); status != "reachable" {
+		t.Fatalf("the checkout's fixture was not probed: %s", status)
+	}
+}
