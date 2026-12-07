@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/whynpc9/CtxFerry/internal/cli"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
@@ -189,7 +191,7 @@ func TestResourceHierarchyAndTypedEndpoints(t *testing.T) {
 	failure(t, addResource(t, h, "bad", "x", "shared", "--attr", "password=postgres://u:hunter2@db/x"), "secret-detected")
 }
 
-// Every attribute fits its own limit, but JSON escapes each "<" as <,
+// Every attribute fits its own limit, but JSON escapes each "<" as \u003c,
 // so the encoded record would exceed what a published record may hold.
 func TestResourceAddRefusesARecordTooLargeToPublish(t *testing.T) {
 	h := contextHarness(t)
@@ -197,7 +199,12 @@ func TestResourceAddRefusesARecordTooLargeToPublish(t *testing.T) {
 	for i := range 64 {
 		args = append(args, "--attr", "k"+string(rune('a'+i%26))+string(rune('a'+i/26))+"="+strings.Repeat("<", 1024))
 	}
-	failure(t, addResource(t, h, "wide", "Too wide to publish", "shared", args...), "size-limit")
+	// This fixture exceeds the Windows process command-line limit.
+	t.Chdir(h.Dir)
+	var stdout, stderr bytes.Buffer
+	wide := append([]string{"--data-dir", h.DataDir, "resource", "add", "wide", "--purpose", "Too wide to publish", "--json"}, args...)
+	code := cli.RunWithServices(t.Context(), wide, &stdout, &stderr, cli.Services{})
+	failure(t, testcli.Result{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code}, "size-limit")
 	if r := h.Run(t, "resource", "inspect", "wide", "--json"); r.ExitCode == 0 {
 		t.Fatal("the oversized Resource was stored")
 	}

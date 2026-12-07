@@ -44,7 +44,7 @@ Home separates **Waiting**, **Conflicts**, and **Blocked** counts. A conflict is
 
 The Bound Projects card shows real local directories and flags unavailable paths. This device shows catalog compatibility, local read time, sync service state and the last confirmed commit separately from provider or publication claims. An empty Workspace includes a real `ctxferry project bind` handoff.
 
-![Native Home with one conflict and the bound atlas-api Project](assets/desktop-home.png)
+![Native Home with one conflict and the bound atlas-api Project](assets/desktop-workspace-overview.png)
 
 *Home in the example workspace. The Conflicts tile opens the queue filtered to the one record that needs a decision.*
 
@@ -54,12 +54,14 @@ Projects are grouped by subscription and then name. An unsubscribed Project reta
 
 A subscribed Project overview lists its local Checkouts and its topology. The selected Checkout's Git branch decides which env variant applies there.
 
+![Project Overview showing atlas-api’s Checkout on branch staging/preview, the staging variant, tags, remote and linked atlas-web Project](assets/desktop-project-topology.png)
+
 Environment provides:
 
 - the branch read from the selected Checkout and the variant `exec` applies there, with a warning when several variants match;
 - the base env and each variant with its branch patterns, one template per row;
 - add, edit and remove for entries, branch patterns and whole variants, each with a review of the change before saving, and a Written / Read back / Published receipt;
-- a read-only preview of the private AGENTS.md overlay: the overlay documents that apply and the exact Markdown `ctxferry context inject` prints for this Checkout.
+- the private AGENTS.md overlay: the overlay documents that apply, each opening in an editor with a review before saving, a new overlay document in any scope the Project sees, and the exact Markdown `ctxferry context inject` prints for this Checkout.
 
 The env is shared with every device of the Project. A write is queued locally until a confirmed sync includes it, and it changes the reviewed execution definition, so devices with secret delivery enabled review trust again.
 
@@ -68,6 +70,8 @@ Context lists documents by name and scope for the selected Checkout, marks overl
 ![Review of removing a variant entry on atlas-api, naming the base value that applies afterwards](assets/desktop-environment-preview.png)
 
 *Removing a variant's entry is a review first. It names the base env value that applies afterwards.*
+
+![Context tab listing deployment-runbook and the house-rules overlay document](assets/desktop-context.png)
 
 ## Catalog
 
@@ -83,6 +87,10 @@ The device-wide Skill catalog remains available without a Project. Related links
 ![Catalog showing Resources and endpoints, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
 
 *With atlas-api selected, Catalog opens each tool in that Project’s scope.*
+
+![Resources and endpoints showing postgres-primary’s service URI and this device’s endpoint override](assets/desktop-resource-endpoints.png)
+
+![Credential bindings showing the provider reference, Resource endpoint, trust mode and the staging variant that uses postgres-primary:password](assets/desktop-credential-bindings.png)
 
 ## Sync and publication recovery
 
@@ -102,7 +110,7 @@ From Home, choose **Queue · Conflicts** to open the filtered list. Select the r
 
 Conflict resolution compares base, local and remote evidence. Keep a whole side, apply a deletion, or replace eligible Context content. Confirmation names the consequence and checks the current conflict token. A stale comparison must be reloaded and chosen again. The receipt identifies the new local revision, not a published result.
 
-![Native Sync queue showing waiting and conflicting records in the isolated workspace](assets/desktop-queue.png)
+![Native Sync queue with the conflicting Deployment runbook selected](assets/desktop-publication-queue.png)
 
 *In Queue, select a conflicted record to inspect its revisions before choosing a resolution.*
 
@@ -125,10 +133,10 @@ go test ./...
 go test -tags ctxferry_test ./...
 ```
 
-The native capture scenario creates isolated data through real CLI/core operations and drives running MyGo windows at both supported sizes:
+The native capture scenario creates isolated data through real CLI/core operations and drives running MyGo windows at both supported sizes. Use a new output directory under `/tmp`.
 
 ```sh
-python3 capture_redesign.py /tmp/ctxferry-redesign-<revision> --revision <full-sha>
+python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-The final implementation review, data state, 22 production frames and independent K3.1 Pro findings are recorded in [Native desktop redesign implementation review](https://github.com/whynpc9/CtxFerry/blob/2b43bdd/docs/development/desktop/review-native-redesign.md).
+The screenshots on this page were captured from the macOS build used to verify ADR 0002 and the follow-up Queue layout fix. See the fixture and independent visual findings in the [ADR 0002 desktop implementation review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification).

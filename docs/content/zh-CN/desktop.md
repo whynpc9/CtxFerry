@@ -44,7 +44,7 @@ Home 分别显示 **Waiting**、**Conflicts** 和 **Blocked** 数量。冲突不
 
 Bound Projects 卡片显示真实本地目录，并标记不可用路径。此设备分别显示 catalog 兼容性、本地读取时间、同步服务状态和最后确认的提交，不会与 Provider 或发布声明混为一谈。空 Workspace 会提供真实 `ctxferry project bind` 交接命令。
 
-![带有一个冲突和已绑定 atlas-api Project 的原生 Home](../assets/desktop-home.png)
+![原生 Home 显示一个冲突和已绑定的 atlas-api Project](../assets/desktop-workspace-overview.png)
 
 *示例 Workspace 中的 Home。Conflicts 磁贴打开队列，并筛选出需要决定的那一条记录。*
 
@@ -54,12 +54,14 @@ Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保�
 
 已订阅 Project 的概览列出其本地 Checkout 和拓扑。所选 Checkout 的 Git 分支决定在那里生效的 env 变体。
 
+![Project 概览显示 atlas-api 位于 staging/preview 分支的 Checkout、staging 变体、标签、远程仓库和关联的 atlas-web Project](../assets/desktop-project-topology.png)
+
 Environment 提供：
 
 - 从所选 Checkout 读取的分支，以及 `exec` 在那里应用的变体；多个变体匹配时会给出警告；
 - 基础 env 和每个变体及其分支模式，每行一个模板；
 - 对条目、分支模式和整个变体的添加、编辑和删除，每次保存前都会审查变更，并给出 Written / Read back / Published 回执；
-- 私有 AGENTS.md 叠加层的只读预览：生效的叠加层文档，以及 `ctxferry context inject` 为此 Checkout 打印的确切 Markdown。
+- 私有 AGENTS.md 叠加层：生效的叠加层文档（每篇都可在编辑器中打开，保存前先审查）、在 Project 可见的任意作用域新建叠加层文档，以及 `ctxferry context inject` 为此 Checkout 打印的确切 Markdown。
 
 env 与 Project 的每台设备共享。写入先进入本地队列，直到某次已确认的同步包含它；它还会改变被审查的执行定义，因此已启用 Secret 交付的设备需要重新审查信任。
 
@@ -68,6 +70,8 @@ Context 按名称和作用域列出所选 Checkout 的文档，标记叠加层�
 ![在 atlas-api 上移除变体条目的审查，指出之后生效的基础值](../assets/desktop-environment-preview.png)
 
 *移除变体的条目时先进入审查。它会指出之后生效的基础 env 值。*
+
+![Context 标签页列出 deployment-runbook 和 house-rules 叠加层文档](../assets/desktop-context.png)
 
 ## Catalog
 
@@ -83,6 +87,10 @@ Catalog 将四种工具连接到显式的已订阅 Project 范围：
 ![Catalog 显示 atlas-api 的 Resources and endpoints、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
 
 *选择 atlas-api 后，Catalog 在该 Project 范围内打开每个工具。*
+
+![Resources and endpoints 显示 postgres-primary 的服务 URI 和此设备的端点覆盖](../assets/desktop-resource-endpoints.png)
+
+![Credential bindings 显示 postgres-primary:password 的 Provider 引用、Resource 端点、信任模式和使用它的 staging 变体](../assets/desktop-credential-bindings.png)
 
 ## Sync 和发布恢复
 
@@ -102,7 +110,7 @@ Sync 有三个区域：
 
 冲突解决会比较 base、local 和 remote 证据。可以保留完整一方、应用删除，或替换符合条件的 Context 内容。确认会说明后果并检查当前冲突令牌。过期比较必须重新加载并重新选择。回执标识新的本地修订，而不是已发布结果。
 
-![原生 Sync 队列显示隔离 Workspace 中等待和冲突的记录](../assets/desktop-queue.png)
+![原生 Sync 队列选中了发生冲突的 Deployment runbook](../assets/desktop-publication-queue.png)
 
 *在 Queue 中选择冲突记录，先检查其修订，再选择解决方案。*
 
@@ -125,10 +133,10 @@ go test ./...
 go test -tags ctxferry_test ./...
 ```
 
-原生截图场景通过真实 CLI/核心操作创建隔离数据，并在两种支持的尺寸下驱动运行中的 MyGo 窗口：
+原生截图场景通过真实 CLI/核心操作创建隔离数据，并在两种支持的尺寸下驱动运行中的 MyGo 窗口。请使用 `/tmp` 下尚未创建的输出目录。
 
 ```sh
-python3 capture_redesign.py /tmp/ctxferry-redesign-<revision> --revision <full-sha>
+python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-最终实现评审、数据状态、22 张生产界面截图和独立 K3.1 Pro 评审发现记录在[原生桌面重设计实现评审](https://github.com/whynpc9/CtxFerry/blob/2b43bdd/docs/development/desktop/review-native-redesign.md)中。
+本页截图采集自验证 ADR 0002 和后续 Queue 布局修正时运行的 macOS 应用。场景数据和独立界面审阅结果见 [ADR 0002 桌面实现评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification)。

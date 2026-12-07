@@ -128,8 +128,8 @@ def cli_fixture(root, server_port, binary, home):
            "CTXFERRY_TEST_API": f"http://127.0.0.1:{server_port}", "CTXFERRY_TEST_REMOTE": str(origin)}
     if "TMPDIR" in os.environ:
         env["TMPDIR"] = os.environ["TMPDIR"]
-    checkout = {side: root / ("checkout-" + side) for side in ("a", "b")}
-    data = {side: root / ("data-" + side) for side in ("a", "b")}
+    checkout = {"a": root / "peer-checkout", "b": root / "atlas-api"}
+    data = {"a": root / "peer-workspace", "b": root / "workspace"}
     for directory in checkout.values():
         directory.mkdir()
         run("git", "init", "-q", directory)
@@ -287,7 +287,7 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.capture(root, "13-repository", "Confirmed repository history and a real reachability/privacy check")
         window.click_prefix("Queue · ")
         window.label("Publication queue")
-        window.capture(root, "14-queue", "Real conflict and waiting records grouped by stable ID")
+        window.capture(root, "14-queue", "Conflicting Context record and its local revision")
         window.click("Open comparison")
         window.label("Three-way comparison")
         window.click("Keep local version")
@@ -364,7 +364,7 @@ def main():
     parser.add_argument("--revision", default=run("git", "rev-parse", "HEAD", cwd=REPO))
     args = parser.parse_args()
     root = args.evidence_directory.resolve()
-    assert str(root).startswith("/tmp/") and not root.exists(), root
+    assert Path("/tmp").resolve() in root.parents and not root.exists(), root
     root.mkdir(mode=0o700)
     home = root / "home"
     home.mkdir()

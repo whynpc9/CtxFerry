@@ -62,3 +62,38 @@ Reproduce the capture into a new `/tmp` directory:
 ```sh
 python3 cmd/ctxferry-desktop/capture_redesign.py /tmp/ctxferry-capture
 ```
+
+## PR 82 merge verification
+
+Implementation revision `ad8e809b32345690bdc8518583ec6b74405adfec` ([PR #82](https://github.com/whynpc9/CtxFerry/pull/82)) was built and exercised on macOS arm64. GPT-6.1 Terra (High) ran the native checks in an isolated two-device Workspace. MyGo captured 18 wide content frames at 1280×768 and four compact frames at 1024×648. The corresponding window sizes were 1280×800 and 1024×680.
+
+The synthetic Workspace used the Atlas Projects and staging Profile described above. The queue had one pending record, the conflicting `deployment-runbook`. Resource routing used a loopback TCP listener. The privacy check used simulated repository metadata and a local bare Git repository. The Infisical binding was a synthetic reference.
+
+- Home showed **Schema 15 · compatible**. Project Overview showed the selected Checkout and staging Profile, two tags, a remote and an `atlas-web` link marked **Not checked out**. The project tabs were Overview, Configuration, Context, Resources, Skills and Artifacts.
+- In Configuration, cancelling removal kept `workflow.test` at the same Local revision with value `make test`. Confirming removal changed the effective scope to `profile:staging` with value `go test -short ./...`. Both results were checked with the CLI.
+- The Credential bindings picker distinguished **Standalone credential** from the Resource named `standalone`. The native confirmation and receipt named `standalone:picker-proof`, and CLI readback matched the Resource ID.
+- The capture exercised Resource and credential status, Skill drift and candidate diffs, artifact details, conflict preview and cancellation, and backup write with a receipt. The tagged desktop suite also exercised conflict resolution. The screenshot run used synthetic local integrations throughout.
+- The capture command ran again on macOS after correcting the output path check to accept destinations under the resolved `/tmp` directory. The replay produced all 22 frames.
+
+Kimi K3.1 Pro (Max) reviewed all 22 merge-revision frames against the design frames and ADR 0002. The mean was 8.43/10. The reviewer found that the Queue inspector's **Local revision** overflowed the value column and clipped the full revision. The reviewer also noted that long temporary directory names distracted from the Project and Workspace details in the guide images.
+
+Follow-up revision `b721d91a3b9810e2a05b47da62ab2dd878481bb9` gives **Local revision** the same wrapping monospace layout as **Record ID** and **Project ID**. The screenshot fixture uses a short temporary root with `atlas-api` and `workspace` for the capturing device's Checkout and data directory.
+
+On the follow-up revision, the native capture produced 22 Retina PNGs at 2560×1536 and 2048×1296. The full local revision is legible across two lines in the Queue inspector, with **Open comparison** visible below it. Desktop vet, the default and `ctxferry_test` suites, and the production build passed. The documentation build resolved all eight screenshots in both languages as HTML images and standalone Markdown PNGs.
+
+Kimi K3.1 Pro (Max) rechecked the eight guide captures against their matching design frames. The reviewer confirmed the complete Queue revision and visible comparison action, the consistent Workspace and Checkout paths, and the fixture evidence shown in each guide image. All eight cleared the review for publication.
+
+The repository-wide Go run reached its ten-minute limit in the integration package. The final six integration cases, starting with `TestWorkspaceRestoreEpochWithPendingEdits`, passed in a separate run.
+
+The English and Chinese desktop guides share these original PNGs from the follow-up revision.
+
+| Screen | Capture |
+| --- | --- |
+| Home and catalog schema | [Home](../../content/assets/desktop-workspace-overview.png) |
+| Checkout, Profile and topology | [Project Overview](../../content/assets/desktop-project-topology.png) |
+| Local scope removal | [Configuration review](../../content/assets/desktop-configuration-preview.png) |
+| Named and scoped document | [Context](../../content/assets/desktop-context.png) |
+| Project-scoped tool directory | [Catalog](../../content/assets/desktop-catalog.png) |
+| Per-device observations and loopback route | [Resources & routes](../../content/assets/desktop-resource-routes.png) |
+| Provider reference, trust mode and independent device checks | [Credential bindings](../../content/assets/desktop-credential-bindings.png) |
+| Selected document conflict | [Publication queue](../../content/assets/desktop-publication-queue.png) |

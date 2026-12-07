@@ -215,16 +215,17 @@ func (d *desktop) queueInspector(c *ui.Context, r app.DesktopQueueRecord) {
 	}
 	card(c).Children(func() {
 		cardHeader(c, t.icon(), recordName(r), valueOr(r.Kind, "Shared record"), func() { pill(c, t, recordState(r)) })
-		kvGrid(c, []kvRow{
+		fields := []kvRow{
 			{k: "Record ID", v: r.ID, mono: true},
 			{k: "Project", v: valueOr(r.Project, "Unknown or unavailable locally")},
 			{k: "Project ID", v: valueOr(r.ProjectID, "—"), mono: true},
-		})
+		}
 		if r.Revision != "" {
-			kvGrid(c, []kvRow{{k: "Local revision", v: r.Revision, mono: true}})
-			if r.Revision == d.resolvedRevision {
-				pill(c, tonePending, "New local revision · waiting")
-			}
+			fields = append(fields, kvRow{k: "Local revision", v: r.Revision, mono: true})
+		}
+		kvGrid(c, fields)
+		if r.Revision != "" && r.Revision == d.resolvedRevision {
+			pill(c, tonePending, "New local revision · waiting")
 		}
 		if r.Blocked {
 			for _, blocked := range d.data.Sync.Blocked {
