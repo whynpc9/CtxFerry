@@ -20,7 +20,7 @@ catalog between devices or reset the sync branch.
 Start with local status. It does not contact the network:
 
 ```sh
-ctxferry sync status --format json
+ctxferry sync status --json
 ```
 
 Each entry in `data.conflicts` identifies the record `id`, the exact
@@ -28,27 +28,25 @@ Each entry in `data.conflicts` identifies the record `id`, the exact
 preserved versions before choosing one:
 
 ```sh
-ctxferry sync conflicts <record-uuid> --format json
+ctxferry sync conflicts <record-uuid> --json
 ```
 
 The result contains `base`, `local`, and `remote` envelopes, including revisions,
-provenance devices, policies, and content allowed by disclosure. Context bodies
-appear only for full disclosure; restricted modes continue to hide bodies and
-summaries as their policies require. Conflict evidence and referenced immutable
+provenance devices, policies, and content. Conflict evidence and referenced immutable
 objects stay in the local database and are not exported as evidence records.
 
 Choose one side against exactly the conflict you inspected:
 
 ```sh
 ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
-  --take local --format json
+  --take local --json
 ```
 
 Or choose the remote version:
 
 ```sh
 ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
-  --take remote --format json
+  --take remote --json
 ```
 
 Every choice creates a fresh revision and operation ID, even when the chosen
@@ -56,8 +54,8 @@ content is identical. The result is queued locally with `state: "pending"`;
 publish it with:
 
 ```sh
-ctxferry sync --format json
-ctxferry sync status --format json
+ctxferry sync --json
+ctxferry sync status --json
 ```
 
 A changed conflict token returns `stale-conflict`; inspect the latest conflict
@@ -70,43 +68,46 @@ This flow currently supports Context only, not arbitrary record types:
 
 ```sh
 ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
-  --file resolution.json --format json
+  --file resolution.json --json
 ```
 
-The file contains content and policy, never identity or revision. For example:
+The file contains the document's title, optional summary and body, never its
+name, scope or revision; the document keeps those. For example:
 
 ```json
 {
   "title": "Notes",
-  "purpose": "notes",
-  "source": "manual resolution",
-  "body": "New Markdown content",
   "summary": "Approved summary",
-  "policy": {"storage": "shared", "agentDisclosure": "full"},
-  "deleted": false
+  "body": "New Markdown content"
 }
 ```
 
-The resolution must remain shared. Security-relevant references, purposes,
-execution arguments, sensitivity, and Skill pins always require an explicit
+`"deleted": true` resolves to a deletion instead. The resolution stays shared.
+Security-relevant references, purposes,
+Profile env templates, sensitivity, and Skill pins always require an explicit
 choice; clocks and Git text merges do not choose a winner.
 
 Unrelated records continue to sync. Pending records connected by Project,
-Repository, Task, Resource, credential, configuration, or Skill dependencies
+Resource, credential, configuration, or Skill dependencies
 form publication units, so a conflicted member can hold its dependent records.
+A pending Profile is in the same unit as the pending Resources and
+SecretBindings its env templates name.
 `data.blocked` in sync status names the record and reason. A Project slug or
-Project-summary uniqueness collision likewise keeps the incompatible pending
-projection visible without violating local catalog constraints.
+Project-summary uniqueness collision, a Context document name already
+published in the same scope, a Resource name already published in the same
+Project, a remote and subdirectory already used by another Project, or a
+SecretBinding alias already bound on the same Resource (or as a
+standalone credential) in the same Project likewise keeps the incompatible pending projection visible without
+violating local catalog constraints. Rename the pending record to publish it.
 
 ## Delete or restore one shared document
 
 These operations require configured sync and a shared Context document. To
-delete at the current revision, run:
+delete it at the current revision, run:
 
 ```sh
-ctxferry context delete <document-uuid> --if-revision <current-revision> \
-  --format json
-ctxferry sync --format json
+ctxferry context delete <name> --if-revision <current-revision> --json
+ctxferry sync --json
 ```
 
 Deletion creates a tombstone retained in the shared catalog. `get`, `show`, and
@@ -115,13 +116,14 @@ sync; an edit-versus-delete conflict requires explicit resolution. The plaintext
 body remains in Git history.
 
 To restore the same record from an earlier validated ancestor of confirmed
-history, use a full commit SHA and the record's **current** revision, including
+history, use its record UUID (from `context get --json`), a full commit SHA and
+the record's **current** revision, including
 the current tombstone revision when restoring a deletion:
 
 ```sh
 ctxferry context restore <document-uuid> --if-revision <current-revision> \
-  --from-commit <full-commit-sha> --format json
-ctxferry sync --format json
+  --from-commit <full-commit-sha> --json
+ctxferry sync --json
 ```
 
 Use validated Git history to locate the historical commit and current tombstone
@@ -136,7 +138,7 @@ publication has an uncertain pending result, first run `ctxferry sync` so the
 journal can be reconciled.
 
 ```sh
-ctxferry workspace backup --to /protected/ctxferry-backup --format json
+ctxferry workspace backup --to /protected/ctxferry-backup --json
 ```
 
 The command works offline. It writes a consistent standalone SQLite snapshot of
@@ -150,7 +152,7 @@ explicitly with a different new destination:
 
 ```sh
 ctxferry workspace backup --to /protected/ctxferry-device-backup \
-  --include-local-only --format json
+  --include-local-only --json
 ```
 
 This adds local-only records, checkout bindings, local configuration, Profile
@@ -173,15 +175,15 @@ publishing a Workspace rollback. Choose a new application data directory and
 pass it explicitly:
 
 ```sh
-ctxferry --data-dir /protected/recovered-device workspace recover-local \
-  --from /protected/ctxferry-device-backup --format json
+CTXFERRY_DATA_DIR=/protected/recovered-device ctxferry workspace recover-local \
+  --from /protected/ctxferry-device-backup --json
 ```
 
 The destination must not already exist. Recovery verifies the manifest,
 checksums, catalog integrity, and any published bundle before making the new
 catalog visible. It preserves the original Device ID and pending queue. Use the
-recovered directory through `--data-dir` or `CTXFERRY_DATA_DIR` in place of the
-original device's data root.
+recovered directory through `CTXFERRY_DATA_DIR` in place of the original
+device's data root.
 
 Backed-up absolute checkout paths and local settings may need adjustment on new
 hardware. Authenticate Git and each credential provider again on the recovered
@@ -198,16 +200,16 @@ the same Workspace, and current Git and GitHub authentication. First catch up
 and inspect the current confirmed head:
 
 ```sh
-ctxferry sync --format json
-ctxferry sync status --format json
+ctxferry sync --json
+ctxferry sync status --json
 ```
 
 Copy the full current `data.head`, then request the restore:
 
 ```sh
 ctxferry workspace restore --from /protected/ctxferry-backup \
-  --new-epoch --if-head <current-full-commit-sha> --format json
-ctxferry sync --format json
+  --new-epoch --if-head <current-full-commit-sha> --json
+ctxferry sync --json
 ```
 
 The restore verifies that the backup belongs to this Workspace and lies in its
@@ -219,8 +221,8 @@ operation rather than being overwritten.
 A successful restore appends a commit under a new epoch. Records added after
 the backup become tombstones; old history remains present. To include the
 backup device's unpublished edits or local-only state in the restoring view,
-perform `recover-local` first and run `workspace restore` with that recovered
-`--data-dir`.
+perform `recover-local` first and run `workspace restore` with
+`CTXFERRY_DATA_DIR` set to the recovered directory.
 
 Other devices retain their existing outboxes. On the next sync, each compares
 queued edits with restored records using the original bases. Compatible edits

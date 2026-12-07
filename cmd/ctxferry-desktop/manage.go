@@ -96,12 +96,14 @@ func (d *desktop) workspaceBreadcrumb() string {
 	parts := []string{"Local Workspace"}
 	switch d.route.Page {
 	case pageSecrets:
-		status := d.secrets.slot.Status
-		if status.Project.Slug != "" {
-			parts = append(parts, status.Project.Slug)
+		for _, p := range d.projects.items {
+			if p.ID == d.secrets.project {
+				parts = append(parts, p.Slug)
+				break
+			}
 		}
-		if status.Profile != "" && status.TaskID != "" {
-			parts = append(parts, status.Profile, status.Task)
+		if b := d.secrets.selected(); b != nil {
+			parts = append(parts, b.Ref())
 		}
 	case pageFleet:
 		for _, p := range d.projects.items {
@@ -189,15 +191,15 @@ func timeLabel(timestamp string) string {
 func managementError(code string) string {
 	switch code {
 	case "binding-missing":
-		return "The requirement has no valid shared credential mapping."
+		return "No credential binding is bound for this reference."
 	case "binding-conflict":
 		return "Shared Configuration has a conflict. Resolve it in Sync first."
 	case "incompatible":
 		return "The requirement, Resource or shared reference is incompatible."
 	case "authentication-required":
-		return "Sign in or unlock the provider in this execution environment, then adopt its session."
+		return "Sign in or unlock the provider on this device, then adopt its session."
 	case "credential-storage-unavailable":
-		return "Secure credential storage is unavailable in this execution environment."
+		return "Secure credential storage is unavailable on this device."
 	case "secret-unavailable":
 		return "The referenced entry could not be confirmed readable."
 	case "provider-link-unavailable":
@@ -208,8 +210,12 @@ func managementError(code string) string {
 		return "The selected configuration changed. Refresh and confirm again."
 	case "profile-not-found", "profile-required":
 		return "The Profile is unavailable. Refresh and choose it again."
-	case "task-not-found":
-		return "The Task is unavailable. Refresh and select it again."
+	case "provider-not-found":
+		return "The source names a provider that is not configured. Add it with ctxferry provider add."
+	case "invalid-secret-source":
+		return "Review the source reference: <provider-type>://<provider-name>/… as shown below the field."
+	case "resource-not-found":
+		return "The Resource is unavailable. Refresh and choose it again."
 	case "store-busy":
 		return "The local database is busy. Retry after the current writer finishes."
 	default:

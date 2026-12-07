@@ -97,7 +97,7 @@ func (d *desktop) readinessView(c *ui.Context) {
 	case app.CatalogUnsupportedSchema:
 		banner(c, toneUnknown, "Update required", "No write action is available for a newer schema.", nil)
 	default:
-		d.recoveryCommand(c, "Diagnose this data root", "The desktop does not expose raw database diagnostics. Use the CLI report to identify the failed catalog check.", desktopCommand(d.core.DataDir, "doctor", "--format", "json"))
+		d.recoveryCommand(c, "Diagnose this data root", "The desktop does not expose raw database diagnostics. Use the CLI report to identify the failed catalog check.", desktopCommand(d.core.DataDir, "doctor", "--json"))
 	}
 	if state != app.CatalogReady && state != app.CatalogUninitialized {
 		ui.Row(c).Justify(ui.End).Children(func() {

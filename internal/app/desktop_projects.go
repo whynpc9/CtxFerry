@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
 
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
@@ -22,12 +24,10 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, `SELECT p.id,p.slug,p.created_at,coalesce(s.subscribed,1),
-		coalesce(b.id,''),coalesce(b.path,''),coalesce(b.created_at,''),coalesce(b.device_id,''),
-		coalesce(m.id,''),coalesce(m.repository_id,'')
+	rows, err := db.QueryContext(ctx, `SELECT `+prefixed("p", projectColumns)+`,coalesce(s.subscribed,1),
+		coalesce(b.id,''),coalesce(b.path,''),coalesce(b.created_at,''),coalesce(b.device_id,''),coalesce(b.git_common_dir,'')
 		FROM projects p LEFT JOIN project_subscriptions s ON s.project_id=p.id
 		LEFT JOIN checkout_bindings b ON b.project_id=p.id AND b.device_id=(SELECT id FROM device WHERE singleton=1)
-		LEFT JOIN memberships m ON m.id=b.membership_id
 		WHERE `+live("p.id")+`
 		ORDER BY p.slug,p.id,b.path`)
 	if err != nil {
@@ -38,10 +38,15 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 	for rows.Next() {
 		var p DesktopProject
 		var b Binding
-		if err := rows.Scan(&p.ID, &p.Slug, &p.CreatedAt, &p.Subscribed, &b.ID, &b.Path, &b.CreatedAt,
-			&b.DeviceID, &b.MembershipID, &b.RepositoryID); err != nil {
+		var remotes, tags, links string
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &p.CreatedAt, &p.Subscribed,
+			&b.ID, &b.Path, &b.CreatedAt, &b.DeviceID, &b.CommonDir); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(remotes), &p.Remotes)
+		_ = json.Unmarshal([]byte(tags), &p.Tags)
+		_ = json.Unmarshal([]byte(links), &p.Links)
+		p.normalize()
 		if len(projects) == 0 || projects[len(projects)-1].ID != p.ID {
 			projects = append(projects, p)
 		}
@@ -67,12 +72,16 @@ func (a App) ReadProjectSkills(ctx context.Context, projectID string) (SkillGrou
 		return SkillGroup{}, err
 	}
 	defer tx.Rollback()
-	loc, err := projectConfigurationLocation(ctx, tx, ProjectConfigurationTarget{ProjectID: projectID})
+	project, err := selectProject(ctx, tx, projectID)
 	if err != nil {
 		return SkillGroup{}, err
 	}
-	scope := Scope{"project", loc.project.ID}
-	id := skillRecordID(loc.workspace, skillGroupKind, scope, "project")
+	var workspace string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
+		return SkillGroup{}, err
+	}
+	scope := Scope{"project", project.ID}
+	id := skillRecordID(workspace, skillGroupKind, scope, "project")
 	if err := requireNoConflict(ctx, tx, id); err != nil {
 		return SkillGroup{}, err
 	}
@@ -83,8 +92,51 @@ func (a App) ReadProjectSkills(ctx context.Context, projectID string) (SkillGrou
 	if err != nil {
 		return SkillGroup{}, err
 	}
-	if err := r.validateSkillRecord(loc.workspace); err != nil {
+	if err := r.validateSkillRecord(workspace); err != nil {
 		return SkillGroup{}, err
 	}
 	return r.SkillGroup, nil
+}
+
+// DesktopConfiguration is one Project's effective Configuration as seen from
+// one local Checkout, or from no Checkout, with the Profiles it can select.
+type DesktopConfiguration struct {
+	Explanation ConfigurationExplanation
+	Profiles    []Profile
+	// CheckoutProblem is checkout-unavailable when the bound directory is
+	// missing; the Configuration is then read without a Checkout.
+	CheckoutProblem string
+	// Links are the Project's links resolved on this device.
+	Links []LinkStatus
+}
+
+// ReadDesktopConfiguration reads with explain on so every value carries the
+// scopes it overrides. An empty checkout reads the Project without one.
+func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout string) (DesktopConfiguration, error) {
+	var out DesktopConfiguration
+	cwd := a.DataDir
+	if checkout != "" {
+		if info, err := os.Stat(checkout); err != nil || !info.IsDir() {
+			out.CheckoutProblem = "checkout-unavailable"
+		} else {
+			cwd = checkout
+		}
+	}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	loc, err := configLocation(ctx, db, projectID, cwd)
+	if err != nil {
+		return out, err
+	}
+	if out.Profiles, err = projectProfiles(ctx, db, loc.workspace, loc.project.ID); err != nil {
+		return out, err
+	}
+	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
+		return out, err
+	}
+	out.Explanation, err = explainConfigurationAt(ctx, db, loc, "", true)
+	return out, err
 }

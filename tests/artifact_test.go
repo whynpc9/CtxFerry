@@ -31,7 +31,7 @@ func artifactData[T any](t *testing.T, r testcli.Response) T {
 }
 
 func artifactAddArgs(file string) []string {
-	return []string{"artifact", "add", file, "--format=json", "--type=application/json", "--sensitivity=internal",
+	return []string{"artifact", "add", file, "--json", "--type=application/json", "--sensitivity=internal",
 		"--source-revision=source-rev", "--dirty=true", "--diff-id=diff-42", "--profile=dev",
 		"--tool=go@1.27.4", "--input=dataset:v3", "--input=model:abc", "--command=go", "--command=test",
 		"--command=-count=1", "--exit-code=1", "--summary=One test failed", "--completed=unit", "--uncompleted=integration"}
@@ -46,8 +46,8 @@ func writeArtifactFile(t *testing.T, path, content string) {
 
 func TestArtifactLifecycle(t *testing.T) {
 	h := testcli.New(t, binary)
-	device := field(t, h.Run(t, "init", "--format=json").Success(t), "device")
-	project := field(t, h.Run(t, "project", "bind", ".", "--format=json").Success(t), "project")
+	device := field(t, h.Run(t, "init", "--json").Success(t), "device")
+	project := field(t, h.Run(t, "project", "bind", ".", "--json").Success(t), "project")
 	const name = "report.json"
 	const content = `{"passed":false}`
 	writeArtifactFile(t, filepath.Join(h.Dir, name), content)
@@ -55,7 +55,7 @@ func TestArtifactLifecycle(t *testing.T) {
 
 	list := func(args ...string) []app.ArtifactManifest {
 		t.Helper()
-		command := append([]string{"artifact", "list", "--format=json"}, args...)
+		command := append([]string{"artifact", "list", "--json"}, args...)
 		return artifactData[app.ArtifactList](t, h.Run(t, command...).Success(t)).Artifacts
 	}
 	if manifests := list(); manifests == nil || len(manifests) != 0 {
@@ -95,12 +95,12 @@ func TestArtifactLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.Dir, name)); err != nil {
 		t.Fatal(err)
 	}
-	if got := artifactData[app.ArtifactManifest](t, h.Run(t, "artifact", "inspect", first.ID, "--format=json").Success(t)); !reflect.DeepEqual(got, first) {
+	if got := artifactData[app.ArtifactManifest](t, h.Run(t, "artifact", "inspect", first.ID, "--json").Success(t)); !reflect.DeepEqual(got, first) {
 		t.Fatalf("inspect changed the manifest: %+v", got)
 	}
 	fetch := func(path string) testcli.Result {
 		t.Helper()
-		return h.Run(t, "artifact", "fetch", first.ID, "--output", path, "--format=json")
+		return h.Run(t, "artifact", "fetch", first.ID, "--output", path, "--json")
 	}
 	out := filepath.Join(h.Dir, "retrieved.json")
 	receipt := artifactData[app.ArtifactFetch](t, fetch(out).Success(t))
@@ -112,7 +112,7 @@ func TestArtifactLifecycle(t *testing.T) {
 	}
 	failure(t, fetch(out), "output-exists")
 
-	appendArgs := []string{"artifact", "add", out, "--format=json", "--run", r.ID, "--type=application/json", "--sensitivity=sensitive"}
+	appendArgs := []string{"artifact", "add", out, "--json", "--run", r.ID, "--type=application/json", "--sensitivity=sensitive"}
 	appended := artifactData[app.ArtifactManifest](t, h.Run(t, appendArgs...).Success(t))
 	if appended.ID == first.ID || !reflect.DeepEqual(appended.Run, first.Run) || appended.Payload.Location != p.Location {
 		t.Fatalf("append changed the run or existing artifact identity: %+v", appended)
@@ -134,11 +134,11 @@ func TestArtifactLifecycle(t *testing.T) {
 	if err := os.Mkdir(other, 0700); err != nil {
 		t.Fatal(err)
 	}
-	h.Run(t, "project", "bind", other, "--slug=other", "--format=json").Success(t)
+	h.Run(t, "project", "bind", other, "--slug=other", "--json").Success(t)
 	if manifests := list("--project=other", "--run", r.ID); len(manifests) != 0 {
 		t.Fatalf("run visible outside its Project: %+v", manifests)
 	}
-	failure(t, h.Run(t, "artifact", "inspect", first.ID, "--project=other", "--format=json"), "artifact-not-found")
+	failure(t, h.Run(t, "artifact", "inspect", first.ID, "--project=other", "--json"), "artifact-not-found")
 	failure(t, h.Run(t, append(slices.Clone(appendArgs), "--project=other")...), "run-not-found")
 
 	if err := os.WriteFile(cached, bytes.Repeat([]byte("x"), len(content)), 0600); err != nil {
@@ -161,15 +161,15 @@ func TestArtifactLifecycle(t *testing.T) {
 
 func TestArtifactCacheLimitCountsUniqueContent(t *testing.T) {
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
-	h.Run(t, "project", "bind", ".", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
+	h.Run(t, "project", "bind", ".", "--json").Success(t)
 	writeArtifactFile(t, filepath.Join(h.Dir, "one"), "one")
 	writeArtifactFile(t, filepath.Join(h.Dir, "two"), "two")
 	h.ExtraEnv = []string{"CTXFERRY_ARTIFACT_CACHE_BYTES=3"}
 	h.Run(t, artifactAddArgs("one")...).Success(t)
 	h.Run(t, artifactAddArgs("one")...).Success(t)
 	failure(t, h.Run(t, artifactAddArgs("two")...), "artifact-cache-full")
-	list := h.Run(t, "artifact", "list", "--format=json").Success(t)
+	list := h.Run(t, "artifact", "list", "--json").Success(t)
 	if got := artifactData[app.ArtifactList](t, list).Artifacts; len(got) != 2 {
 		t.Fatalf("rejected payload left a manifest: %+v", got)
 	}
@@ -181,8 +181,8 @@ func TestArtifactCacheLimitCountsUniqueContent(t *testing.T) {
 
 func TestConcurrentArtifactAddsShareCacheLimit(t *testing.T) {
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
-	h.Run(t, "project", "bind", ".", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
+	h.Run(t, "project", "bind", ".", "--json").Success(t)
 	writeArtifactFile(t, filepath.Join(h.Dir, "one"), "one")
 	writeArtifactFile(t, filepath.Join(h.Dir, "two"), "two")
 	h.ExtraEnv = []string{"CTXFERRY_ARTIFACT_CACHE_BYTES=3"}

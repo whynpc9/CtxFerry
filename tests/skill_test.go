@@ -59,14 +59,14 @@ func skillPaths(t *testing.T, root string) []string {
 
 func TestSkillLocalProjection(t *testing.T) {
 	h := testcli.New(t, binary)
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	source := filepath.Join(h.Dir, "selected")
 	writeSkillFixture(t, filepath.Join(source, "SKILL.md"), "---\nname: synthetic\nlicense: MIT\n---\nExample.\n", 0600)
 	writeSkillFixture(t, filepath.Join(source, "scripts", "fixture.sh"), "#!/bin/sh\nexit 43\n", 0700)
 	writeSkillFixture(t, filepath.Join(source, ".git", "config"), "not included", 0600)
-	h.Run(t, "skill", "add", "--local", source, "--platform", runtime.GOOS, "--format=json").Success(t)
+	h.Run(t, "skill", "add", "--local", source, "--platform", runtime.GOOS, "--json").Success(t)
 
-	args := []string{"synthetic", "--target", "codex", "--format=json"}
+	args := []string{"synthetic", "--target", "codex", "--json"}
 	codex := filepath.Join(skillHome(t, h), ".agents", "skills", "synthetic")
 	before := skillPaths(t, h.DataDir)
 	plan := skillPlan(t, h.Run(t, append([]string{"skill", "plan"}, args...)...))
@@ -151,7 +151,7 @@ func TestSkillGitPinAndRequirements(t *testing.T) {
 	git(t, h, "commit", "-am", "unselected version")
 
 	add := []string{"skill", "add", "--git", h.Dir, "--subdir", "examples/selected", "--ref", "refs/tags/v1", "--license", "Apache-2.0",
-		"--platform", "other-platform", "--depends-on", "ctxferry-test-missing-dependency", "--format=json"}
+		"--platform", "other-platform", "--depends-on", "ctxferry-test-missing-dependency", "--json"}
 	added := h.Run(t, add...).Success(t)
 	var pkg app.SkillPackage
 	wire, err := json.Marshal(added.Data)
@@ -163,7 +163,7 @@ func TestSkillGitPinAndRequirements(t *testing.T) {
 		t.Fatalf("incorrect pin or payload: %+v", pkg)
 	}
 	target := filepath.Join(skillHome(t, h), ".claude", "skills", pkg.Name)
-	args := []string{pkg.Name, "--target", "claude-code", "--format=json"}
+	args := []string{pkg.Name, "--target", "claude-code", "--json"}
 	plan := skillPlan(t, h.Run(t, append([]string{"skill", "plan"}, args...)...))
 	if plan.Path != target || plan.Status != "blocked" || len(plan.Issues) != 2 ||
 		plan.Issues[0].Code != "platform-unsupported" || plan.Issues[1].Code != "dependency-missing" {
@@ -173,8 +173,8 @@ func TestSkillGitPinAndRequirements(t *testing.T) {
 	if _, err := os.Lstat(filepath.Dir(target)); !os.IsNotExist(err) {
 		t.Fatalf("blocked apply touched target: %v", err)
 	}
-	failure(t, h.Run(t, "skill", "add", "--git", h.Dir, "--ref", "HEAD", "--format=json"), "usage")
-	failure(t, h.Run(t, "skill", "add", "--git", h.Dir, "--ref", pin, "--subdir", "examples/selected", "--format=json"), "skill-name-collision")
+	failure(t, h.Run(t, "skill", "add", "--git", h.Dir, "--ref", "HEAD", "--json"), "usage")
+	failure(t, h.Run(t, "skill", "add", "--git", h.Dir, "--ref", pin, "--subdir", "examples/selected", "--json"), "skill-name-collision")
 }
 
 func TestSkillVerifiedSymlink(t *testing.T) {
@@ -186,12 +186,12 @@ func TestSkillVerifiedSymlink(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	h.Run(t, "init", "--format=json").Success(t)
+	h.Run(t, "init", "--json").Success(t)
 	writeSkillFixture(t, filepath.Join(h.Dir, "SKILL.md"), "---\nname: linked\n---\nSynthetic.\n", 0600)
-	h.Run(t, "skill", "add", "--local", ".", "--format=json").Success(t)
+	h.Run(t, "skill", "add", "--local", ".", "--json").Success(t)
 	claude := filepath.Join(skillHome(t, h), "custom-claude")
 	h.ExtraEnv = append(h.ExtraEnv, "CLAUDE_CONFIG_DIR="+claude)
-	args := []string{"linked", "--target", "claude-code", "--symlink", "--format=json"}
+	args := []string{"linked", "--target", "claude-code", "--symlink", "--json"}
 	plan := skillPlan(t, h.Run(t, append([]string{"skill", "plan"}, args...)...))
 	if plan.Path != filepath.Join(claude, "skills", "linked") || len(plan.Writes) != 1 || plan.Writes[0].Kind != "symlink" {
 		t.Fatalf("symlink plan: %+v", plan)

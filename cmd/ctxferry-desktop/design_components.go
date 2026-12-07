@@ -339,6 +339,31 @@ func previewBadge(c *ui.Context) {
 // previewPanel describes a possible effect. With cf == nil the confirm is
 // pinned in the shell's action bar instead (compact windows).
 func previewPanel(c *ui.Context, heading, scope string, effects []effect, cf *confirmSpec, extra func()) ui.Element {
+	return previewPanelWith(c, heading, scope, effects, cf, extra, effectRows)
+}
+
+// stackedPreviewPanel is previewPanel for a narrow inspector column: each
+// effect's detail sits below its target at full width.
+func stackedPreviewPanel(c *ui.Context, heading, scope string, effects []effect, extra func()) ui.Element {
+	return previewPanelWith(c, heading, scope, effects, nil, extra, stackedEffectRows)
+}
+
+func stackedEffectRows(c *ui.Context, effects []effect) {
+	ui.Column(c).Gap(0).BorderWidth(1, 0, 1, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
+		for _, e := range effects {
+			ui.Row(c).Gap(sp2).Padding(sp2, 0).AlignItems(ui.Start).Children(func() {
+				col, _ := e.t.colors()
+				ico(c, e.t.icon(), 15, col).Margin(2, 0, 0, 0)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, e.target).FontSize(fsBody).FontWeight(560)
+					body(c, e.detail).TextColor(tk.Muted).Multiline(true)
+				})
+			})
+		}
+	})
+}
+
+func previewPanelWith(c *ui.Context, heading, scope string, effects []effect, cf *confirmSpec, extra func(), rows func(*ui.Context, []effect)) ui.Element {
 	return ui.Column(c).Gap(sp3).Padding(sp4).Radius(radiusCard).Background(tk.Surface).
 		Border(1.5, tk.BorderStrong).BorderStyle(ui.BorderDashed).Children(func() {
 		previewBadge(c)
@@ -346,7 +371,7 @@ func previewPanel(c *ui.Context, heading, scope string, effects []effect, cf *co
 		if scope != "" {
 			muted(c, scope)
 		}
-		effectRows(c, effects)
+		rows(c, effects)
 		if extra != nil {
 			extra()
 		}
@@ -557,12 +582,12 @@ func scopeBar(c *ui.Context, items []scopeItem, trailing func()) ui.Element {
 	})
 }
 
-// scopeLabel turns "FROM TASK · SLOT" into "From Task · slot".
+// scopeLabel turns "FROM PROJECT · CHECKOUT" into "From Project · Checkout".
 func scopeLabel(s string) string {
 	words := strings.Fields(strings.ToLower(s))
 	for i, w := range words {
 		switch w {
-		case "task", "project", "checkout", "profile", "resource", "skill":
+		case "project", "checkout", "profile", "resource", "skill":
 			words[i] = strings.ToUpper(w[:1]) + w[1:]
 		}
 	}

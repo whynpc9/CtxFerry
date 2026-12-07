@@ -5,7 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/store"
@@ -41,16 +44,13 @@ type ConflictVersion struct {
 	Hidden []string `json:"hidden,omitempty"`
 }
 
+// ResolutionInput replaces a conflicted Context document's content. The
+// document keeps its name, scope and shared storage.
 type ResolutionInput struct {
-	Title      string  `json:"title"`
-	Purpose    string  `json:"purpose"`
-	Source     string  `json:"source"`
-	Summary    *string `json:"summary"`
-	ObservedAt *string `json:"observedAt"`
-	ValidUntil string  `json:"validUntil"`
-	Body       string  `json:"body"`
-	Policy     Policy  `json:"policy"`
-	Deleted    bool    `json:"deleted"`
+	Title   string  `json:"title"`
+	Summary *string `json:"summary,omitempty"`
+	Body    string  `json:"body"`
+	Deleted bool    `json:"deleted,omitempty"`
 }
 
 func selectedOperation(ops []operation, id string) bool {
@@ -72,6 +72,18 @@ func dependencies(r remoteRecord) []string {
 	return ids
 }
 
+// samePayload reports whether two versions of a record carry the same
+// content. Each device stamps its own provenance and operation, so those are
+// not compared.
+func samePayload(a, b remoteRecord) bool {
+	strip := func(r remoteRecord) remoteRecord {
+		r.Provenance.DeviceID, r.Provenance.UpdatedAt = "", ""
+		r.OperationID, r.PreviousRevision, r.Data = "", "", nil
+		return r
+	}
+	return reflect.DeepEqual(strip(a), strip(b))
+}
+
 // Pending dependencies form commit units; unchanged parents do not couple unrelated edits.
 func planOperations(remote, local map[string][]byte, ops []operation) (map[string][]byte, []operation, map[string]bool, map[string]string, error) {
 	conflicts := map[string]bool{}
@@ -81,12 +93,16 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 	for _, o := range ops {
 		pending[o.id] = true
 	}
+	// published holds proposals whose content another device already
+	// published; the remote record stays as it is.
+	published := map[string]bool{}
 	for _, o := range ops {
 		r, err := decodeRecord(o.proposed)
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		var baseRev, remoteRev string
+		var baseRev string
+		var current *remoteRecord
 		for i, b := range [][]byte{o.base, remote[recordPath(o.id)]} {
 			if len(b) > 0 {
 				v, e := decodeRecord(b)
@@ -96,11 +112,27 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				if i == 0 {
 					baseRev = v.Revision
 				} else {
-					remoteRev = v.Revision
+					current = &v
 				}
 			}
 		}
-		if !bytes.Equal(remote[recordPath(o.id)], o.proposed) && baseRev != remoteRev {
+		remoteRev := ""
+		if current != nil {
+			remoteRev = current.Revision
+		}
+		switch {
+		case bytes.Equal(remote[recordPath(o.id)], o.proposed):
+		case current != nil && r.Revision == remoteRev:
+			// A deterministic migration gives every device the same revision,
+			// but each folds only the legacy records it had, so the published
+			// content may differ from this device's.
+			if samePayload(*current, r) {
+				published[o.id] = true
+			} else {
+				conflicts[o.id] = true
+				blocked[o.id] = "record-conflict"
+			}
+		case baseRev != remoteRev:
 			conflicts[o.id] = true
 			blocked[o.id] = "record-conflict"
 		}
@@ -117,6 +149,9 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				}
 			}
 		}
+	}
+	if err := templateEdges(remote, ops, pending, edges); err != nil {
+		return nil, nil, nil, nil, err
 	}
 	propagate := func() {
 		for changed := true; changed; {
@@ -139,7 +174,7 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			f[p] = b
 		}
 		for _, o := range ops {
-			if blocked[o.id] == "" {
+			if blocked[o.id] == "" && !published[o.id] {
 				f[recordPath(o.id)] = o.proposed
 			}
 		}
@@ -191,10 +226,10 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			if r.Deleted {
 				continue
 			}
-			for _, dep := range invalidTaskDependencies(r, parsed) {
+			for _, dep := range invalidDependencies(r, parsed) {
 				for _, target := range []string{id, dep} {
 					if pending[target] && blocked[target] == "" {
-						blocked[target] = "invalid-task-dependency:" + dep
+						blocked[target] = "invalid-dependency:" + dep
 						changed = true
 					}
 				}
@@ -206,19 +241,17 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			if r.Deleted {
 				continue
 			}
-			key := uniquenessKey(r)
-			if key == "" {
-				continue
-			}
-			if prior := keys[key]; prior != "" {
-				for _, x := range []string{id, prior} {
-					if pending[x] && blocked[x] == "" {
-						blocked[x] = "uniqueness:" + key
-						changed = true
+			for _, key := range uniquenessKeys(r) {
+				if prior := keys[key]; prior != "" {
+					for _, x := range []string{id, prior} {
+						if pending[x] && blocked[x] == "" && !publishedDuplicate(remote, x, key) {
+							blocked[x] = "uniqueness:" + key
+							changed = true
+						}
 					}
+				} else {
+					keys[key] = id
 				}
-			} else {
-				keys[key] = id
 			}
 		}
 	}
@@ -522,12 +555,15 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 			if e = strictJSON(input, &in); e != nil {
 				return e
 			}
-			if in.Policy.Storage != "shared" {
-				return Fail("invalid-policy", "resolution must remain shared")
+			if strings.TrimSpace(in.Title) == "" || !fieldText(in.Title) || in.Summary != nil && !plainText(*in.Summary, 4096) ||
+				!utf8.ValidString(in.Body) || len(in.Body) > BodyLimit {
+				return Fail("invalid-document", "replacement needs a one-line title, a plain-text summary and a UTF-8 body within limits")
 			}
-			r.Policy = in.Policy
+			body := objectManifest{"text/markdown", len(in.Body), digest([]byte(in.Body))}
+			r.Policy = Policy{"shared", "full"}
 			r.Deleted = in.Deleted
-			r.Payload = map[string]any{"title": in.Title, "purpose": in.Purpose, "source": in.Source, "summary": in.Summary, "observedAt": in.ObservedAt, "validUntil": in.ValidUntil, "body": objectManifest{"text/markdown", len(in.Body), digest([]byte(in.Body))}}
+			r.Value = recordPayload{Name: r.Value.Name, Title: in.Title, Summary: in.Summary, Body: &body}
+			r.Payload = map[string]any{"name": r.Value.Name, "title": in.Title, "summary": in.Summary, "body": body}
 			f["objects/"+digest([]byte(in.Body))] = []byte(in.Body)
 		}
 		prior, e := decodeRecord(remote)
@@ -761,7 +797,7 @@ func installableRecords(ctx context.Context, c *sql.Conn, records map[string]rem
 			continue
 		}
 		var owner string
-		e := c.QueryRowContext(ctx, "SELECT p.id FROM projects p JOIN sync_outbox o ON o.id=p.id WHERE p.slug=? AND p.id<>?", r.Value.Slug, id).Scan(&owner)
+		e := c.QueryRowContext(ctx, "SELECT p.id FROM projects p JOIN sync_outbox o ON o.id=p.id WHERE p.slug=? AND p.id<>?", r.Project.Slug, id).Scan(&owner)
 		if e != nil && e != sql.ErrNoRows {
 			return nil, e
 		}
@@ -818,6 +854,123 @@ func retainDeferredRecords(ctx context.Context, c *sql.Conn, files map[string][]
 					return e
 				}
 				files[object] = data
+			}
+		}
+	}
+	return nil
+}
+
+// publishedDuplicate reports whether record id is already published live with
+// key among its heldKeys, which a snapshot may already duplicate. Editing such
+// a record adds no new collision, so it is not held.
+func publishedDuplicate(remote map[string][]byte, id, key string) bool {
+	b, ok := remote[recordPath(id)]
+	if !ok {
+		return false
+	}
+	r, err := decodeRecord(b)
+	if err != nil || r.Deleted {
+		return false
+	}
+	return slices.Contains(heldUniquenessKeys(r), key)
+}
+
+// templateEdges couples a pending Profile with the pending Resources and
+// SecretBindings its env templates name. Templates name them rather than
+// reference their IDs, so they are not record dependencies; without this a
+// held Resource or binding edit could leave its Profile to publish and
+// resolve against another device's definition. Coupling more than needed
+// only keeps more edits together.
+func templateEdges(remote map[string][]byte, ops []operation, pending map[string]bool, edges map[string][]string) error {
+	type version struct{ id, name, parent string }
+	var resources, bindings []version
+	resNames, aliases := map[string]bool{}, map[string]bool{}
+	var profiles []string
+	add := func(b []byte) error {
+		if len(b) == 0 {
+			return nil
+		}
+		r, err := decodeRecord(b)
+		if err != nil {
+			return err
+		}
+		id := r.ID
+		switch r.Kind {
+		case "resource":
+			resources = append(resources, version{id, r.Resource.Identity, r.Resource.ParentID})
+		case secretBindingKind:
+			bindings = append(bindings, version{id, r.SecretBinding.Alias, r.SecretBinding.ResourceID})
+		case "configuration":
+			if !pending[id] || len(r.Config.Env) == 0 {
+				return nil
+			}
+			profiles = append(profiles, id)
+			for _, template := range r.Config.Env {
+				parts, err := parseTemplate(template)
+				if err != nil {
+					continue
+				}
+				for _, part := range parts {
+					switch {
+					case part.ph == nil:
+					case part.ph.kind == "res":
+						resNames[part.ph.resource] = true
+					case part.ph.kind == "secret":
+						aliases[part.ph.alias] = true
+						if part.ph.resource != "" {
+							resNames[part.ph.resource] = true
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}
+	for path, b := range remote {
+		if strings.HasPrefix(path, "records/") {
+			if err := add(b); err != nil {
+				return err
+			}
+		}
+	}
+	for _, o := range ops {
+		for _, b := range [][]byte{o.base, o.proposed} {
+			if err := add(b); err != nil {
+				return err
+			}
+		}
+	}
+	if len(profiles) == 0 {
+		return nil
+	}
+	// A named Resource inherits from its ancestors, so they count as named.
+	named := map[string]bool{}
+	for _, r := range resources {
+		if resNames[r.name] {
+			named[r.id] = true
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, r := range resources {
+			if named[r.id] && r.parent != "" && !named[r.parent] {
+				named[r.parent], grew = true, true
+			}
+		}
+	}
+	for _, b := range bindings {
+		if aliases[b.name] {
+			named[b.id] = true
+		}
+	}
+	for id := range named {
+		if !pending[id] {
+			continue
+		}
+		for _, profile := range profiles {
+			if profile != id {
+				edges[profile] = append(edges[profile], id)
+				edges[id] = append(edges[id], profile)
 			}
 		}
 	}

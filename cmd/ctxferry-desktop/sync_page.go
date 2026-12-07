@@ -384,7 +384,7 @@ func (d *desktop) firstPublication(c *ui.Context) {
 			preview := state.firstPreview
 			previewBadge(c)
 			detail(c, "Preview ID", preview.PreviewID)
-			detail(c, "Files", fmt.Sprintf("%d export files with paths, sizes and SHA-256 digests", len(preview.Files)))
+			detail(c, "Files", plural(len(preview.Files), "export file", "export files")+" with paths, sizes and SHA-256 digests")
 			ui.Scroll(c).Height(132).FillWidth().Children(func() {
 				ui.Column(c).Gap(sp2).Children(func() {
 					for _, file := range preview.Files {

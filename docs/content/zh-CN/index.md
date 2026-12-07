@@ -4,21 +4,21 @@ title: CtxFerry 使用指南
 
 [English](../index.md) · 简体中文
 
-CtxFerry 为每台机器上的编码代理提供经过批准的 Project 上下文和用于带凭据命令的已注册 Task，无需把私有笔记或 Secret 值放入源码 Git 或代理命令行。私有 Git 仓库在机器之间同步共享上下文和凭据引用；每台设备分别保留自己的 Provider 登录和执行信任决定。
+CtxFerry 为每台机器上的编码代理提供 Project 上下文，并为它们运行的每个命令提供 Profile 环境，无需把私有笔记或 Secret 值放入源码 Git 或代理命令行。私有 Git 仓库在机器之间同步共享上下文和凭据引用；每台设备分别保留自己的 Provider 登录和执行信任决定。
 
 ## 选择你的目标
 
 ### 从这里开始
 
 - [安装并绑定检出目录](getting-started.md)：从源码构建 CLI，初始化本地 Workspace，并在无网络的情况下检查 Project。
-- [跟随编码代理教程](tutorial.md)：用五个步骤连接两台机器上的代理，发现私有 Context 并运行带凭据 Task。
+- [跟随编码代理教程](tutorial.md)：连接两台机器上的代理，发现私有 Context，并运行使用保管库 Secret 的命令。
 - [打开原生桌面应用](desktop.md)：从 Home 跟踪冲突到队列，检查 Checkout 的有效配置，或在 Catalog 中查找工具。
 
 ### 在项目中工作
 
-- [编写和检索 Context](context.md)：选择存储和代理披露策略，搜索本地上下文，并理解 Profile 与设备覆盖。
-- [描述 Resource 并运行 Task](tasks-and-resources.md)：注册服务，检查其 TCP 可达性，并从对应 Checkout 运行固定命令。
-- [使用凭据引用](credentials.md)：映射 Task 要求，检查 Provider 状态，并在此设备上批准精确的执行定义。
+- [编写和检索 Context](context.md)：在某个作用域编写命名文档和配置，搜索它们，并理解覆盖关系。
+- [使用 Profile 和 Resource 运行命令](profiles-and-resources.md)：注册服务和路由，定义 Profile 环境，并用 `exec` 运行命令。
+- [使用凭据引用](credentials.md)：添加 Provider，绑定保管库条目，检查 Provider 状态，并在此设备上批准执行。
 - [安装 Skill 和归档 Artifact](skills-and-artifacts.md)：预览 Skill 投影，注册、检索或显式共享运行结果。
 
 ### 跨设备工作
@@ -42,4 +42,4 @@ CtxFerry 有三个相互独立的事实来源：
 - **私有同步仓库**以明文保存显式共享的记录和符合条件的对象。仓库访问权限覆盖整个 Workspace；Project 订阅不是访问控制边界。
 - **外部凭据 Provider** 仍是凭据值的事实来源。CtxFerry 同步的是引用，而不是 Provider 会话或 Secret 值。
 
-代理披露与同步存储相互独立。即使 `context get` 只返回摘要或引用，共享文档仍可发布其完整正文。发布前请检查共享源材料；绝不能进入私有 Git 历史的内容必须保持为 local-only。
+共享文档、Resource 或配置值中的所有内容都会完整发布。发布前请检查共享源材料；绝不能进入私有 Git 历史的内容，请用 `--local` 或 `local` 配置作用域保留在本地。

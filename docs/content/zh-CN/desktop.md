@@ -26,7 +26,7 @@ cd /path/to/CtxFerry/cmd/ctxferry-desktop
 go run .
 ```
 
-桌面应用遵循 `CTXFERRY_DATA_DIR`；只向 CLI 命令传递 `--data-dir` 不会改变桌面位置。应用显示的每个 CLI 交接命令都会显式包含当前数据根目录。
+桌面应用遵循 `CTXFERRY_DATA_DIR`，即 CLI 用来选择数据根目录的同一个变量。应用显示的每个 CLI 交接命令都会显式包含当前数据根目录。
 
 ## 打开或创建 Workspace
 
@@ -52,31 +52,30 @@ Bound Projects 卡片显示真实本地目录，并标记不可用路径。此�
 
 Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保留其身份，并提供 `ctxferry project subscribe`；应用绝不会改用另一个可写目标。
 
-已订阅 Project 的概览列出其本地 Checkout。更改已保存 Profile 前，先选择精确的 Checkout。Profile 变更在保存前显示受影响的 Checkout 和结果范围，保存后重新加载 Configuration、Context 和 Task 信任。
+已订阅 Project 的概览列出其本地 Checkout。更改已保存 Profile 前，先选择精确的 Checkout。Profile 变更在保存前显示受影响的 Checkout，保存后重新加载 Configuration 和 Context。
 
 Configuration 提供：
 
-- 有效值及其来源；
-- 有序的 Workspace 默认、Project、Profile、Device 和 Checkout 贡献；
-- 显式可写层及其共享或仅限本地的范围；
-- 对受影响本地 Checkout、保留或继承值以及发布影响的预览；
-- 与核心过期写入检查绑定的只读预览 ID；
+- 有效值及提供每个值的作用域；
+- 每个值覆盖的作用域，按 global → tag → project → profile → local 排序；
+- 显式的写入作用域（Global、Project、Checkout 的 Profile 或 Local）；
+- 保存前对变更及其发布影响的审查，以及新建键或 Profile；
 - Written / Read back / Published 回执。
 
-前三层是共享的。Device 和 Checkout 层保留在每台设备上，因此另一台设备可以在本地覆盖共享值，而此设备无法看到这些覆盖。共享写入先进入本地队列，直到某个已确认提交包含它。
+只有 Local 作用域保留在此设备上，因此另一台设备可以在本地覆盖共享值，而此设备无法看到这些覆盖。共享写入先进入本地队列，直到某次已确认的同步包含它。
 
-Context 在列表、打开和分页时保持相同 Checkout 和解析到的 Profile。Task 通过该 Profile 解析 Resource 槽位。Task 分别显示映射的 Resource、精确 TCP 目标和最近针对该目标的观察时间，并与 Provider 身份验证和执行信任区分。Task → Resource 和 Task → Credential 链接保留调用范围，Back 会恢复该范围。
+Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & routes 中打开。
 
-![移除 atlas-api 的 Device 覆盖时的 Configuration 预览](../assets/desktop-configuration-preview.png)
+![移除 atlas-api 的本地覆盖时的 Configuration 审查](../assets/desktop-configuration-preview.png)
 
-*此处移除 Device 覆盖仍只是预览。确认前，请检查受影响的 Checkout 及其将继承的值。*
+*此处移除本地覆盖仍处于审查阶段。它会指出之后提供该值的作用域。*
 
 ## Catalog
 
 Catalog 将四种工具连接到显式的已订阅 Project 范围：
 
-- **Resources & environments：**配置的端点、本地覆盖、按环境划分的路由和观察，以及已确认的 TCP 探测。未知证据保持未知，尤其是其他设备的证据。
-- **Credential bindings：**Project、Profile、Task 和要求范围，兼容的共享引用、Provider 定位器，以及独立的身份验证、条目可读性和可达性检查。Secret 值绝不会进入草稿、结果或复制的命令。
+- **Resources & routes：**配置的端点、标签和必需的设备标签、本地覆盖、按设备划分的路由和观察，以及已确认的 TCP 探测。未知证据保持未知，尤其是其他设备的证据。
+- **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 Profile；新建绑定；以及此设备上独立的身份验证、条目可读性和路由检查。Secret 值绝不会进入草稿、结果或复制的命令。
 - **Skills：**已批准 pin、安装回执、候选项选择、安装/更新/回滚/恢复预览，以及逐文件 diff。发生漂移的文件同时提供 installed-to-local 漂移和 installed-to-candidate 比较。漂移在协调并重新扫描前会阻止确认。
 - **Run artifacts：**运行/来源/内容筛选、来源信息、完整摘要、内容可用性和仅元数据说明。可用字节可以验证并导出为新文件。
 

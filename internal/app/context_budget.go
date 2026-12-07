@@ -1,6 +1,9 @@
 package app
 
-import "unicode/utf8"
+import (
+	"encoding/json"
+	"unicode/utf8"
+)
 
 // ContextShowBudget is the agent-facing byte budget of one context show page.
 const ContextShowBudget = 8192
@@ -9,10 +12,12 @@ const ContextShowBudget = 8192
 // within budget. size measures the caller's complete representation of the
 // page, never a fragment, because escaping can expand metadata severalfold.
 //
-// Entries are dropped from the highest ID down, and NextCursor points at the
-// last entry kept, so the next page resumes after it. Every nonempty page
-// keeps one retrievable entry: a single remaining entry is compacted, and if
-// it still does not fit the page fails with size-limit.
+// Index entries are dropped from the end and NextCursor points at the last
+// entry kept, so the next page resumes after it. When the page still does not
+// fit, long strings are compacted and Profiles keep only their names; then
+// Profiles are dropped from the end and counted in ProfilesOmitted. The rest
+// of the header (project, environment, topology and preferences) is never
+// dropped, and a page that still does not fit fails with size-limit.
 func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, error)) (ContextResult, error) {
 	compact := false
 	for {
@@ -23,30 +28,31 @@ func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, 
 		if n <= budget {
 			return r, nil
 		}
-		if len(r.Documents)+len(r.Resources)+len(r.Tasks) <= 1 {
-			if compact {
-				return r, Fail("size-limit", "required context metadata exceeds 8192-byte show budget")
+		if len(r.Documents)+len(r.Resources) <= 1 {
+			switch {
+			case !compact:
+				compact = true
+				compactContextPage(&r)
+			case len(r.Profiles) > 0:
+				r.Profiles = r.Profiles[:len(r.Profiles)-1]
+				r.ProfilesOmitted++
+			default:
+				return r, Fail("size-limit", "required context metadata exceeds the 8192-byte show budget")
 			}
-			compact = true
-			compactContextPage(&r)
 			continue
 		}
-		doc, resource, task := lastContextIDs(r)
-		switch max(doc, resource, task) {
-		case doc:
-			r.Documents = r.Documents[:len(r.Documents)-1]
-		case resource:
+		if len(r.Resources) > 0 {
 			r.Resources = r.Resources[:len(r.Resources)-1]
-		case task:
-			r.Tasks = r.Tasks[:len(r.Tasks)-1]
+			r.resourceKey = r.resourceKey[:len(r.Resources)]
+		} else {
+			r.Documents = r.Documents[:len(r.Documents)-1]
 		}
 		r.Truncated = true
-		doc, resource, task = lastContextIDs(r)
-		r.NextCursor = max(doc, resource, task)
+		r.NextCursor = r.lastKey()
 	}
 }
 
-// compactContextPage copies the entries it shortens, leaving the caller's intact.
+// compactContextPage copies the values it shortens, leaving the caller's intact.
 func compactContextPage(r *ContextResult) {
 	compactPtr := func(s *string) *string {
 		if s == nil {
@@ -55,22 +61,45 @@ func compactContextPage(r *ContextResult) {
 		c := CompactText(*s)
 		return &c
 	}
-	r.Summary = compactPtr(r.Summary)
-	if len(r.Documents) == 1 {
-		d := r.Documents[0]
-		d.Title, d.Purpose, d.Source = CompactText(d.Title), CompactText(d.Purpose), CompactText(d.Source)
-		d.Summary = compactPtr(d.Summary)
-		r.Documents = []ContextDoc{d}
+	r.Project.Summary = CompactText(r.Project.Summary)
+	// The Project repeats its links next to their Topology status.
+	r.Project.Links = append([]ProjectLink(nil), r.Project.Links...)
+	for i := range r.Project.Links {
+		r.Project.Links[i].Purpose = CompactText(r.Project.Links[i].Purpose)
 	}
-	if len(r.Resources) == 1 {
-		p := r.Resources[0]
-		p.Identity, p.Purpose = CompactText(p.Identity), CompactText(p.Purpose)
-		r.Resources = []ResourcePurpose{p}
+	r.Documents = append([]ContextEntry(nil), r.Documents...)
+	for i := range r.Documents {
+		r.Documents[i].Title = CompactText(r.Documents[i].Title)
+		r.Documents[i].Summary = compactPtr(r.Documents[i].Summary)
 	}
-	if len(r.Tasks) == 1 {
-		t := r.Tasks[0]
-		t.Purpose = CompactText(t.Purpose)
-		r.Tasks = []TaskEntry{t}
+	r.Resources = append([]ResourceEntry(nil), r.Resources...)
+	for i := range r.Resources {
+		r.Resources[i].Purpose = CompactText(r.Resources[i].Purpose)
+	}
+	r.Preferences = append([]Preference(nil), r.Preferences...)
+	for i, p := range r.Preferences {
+		if len(p.Value) > 64 {
+			stub, _ := json.Marshal(CompactText(string(p.Value)) + " (see ctxferry config show)")
+			r.Preferences[i].Value = stub
+		}
+		r.Preferences[i].Overridden = nil
+	}
+	// The active Profile is in Environment; the rest keep their names, and
+	// profile list shows their branches and references.
+	profiles := make([]ProfileEntry, len(r.Profiles))
+	for i, p := range r.Profiles {
+		profiles[i] = ProfileEntry{Name: p.Name}
+	}
+	if r.Profiles != nil {
+		r.Profiles = profiles
+	}
+	if r.Topology != nil {
+		t := *r.Topology
+		t.Links = append([]LinkStatus(nil), t.Links...)
+		for i := range t.Links {
+			t.Links[i].Purpose = CompactText(t.Links[i].Purpose)
+		}
+		r.Topology = &t
 	}
 }
 
@@ -84,17 +113,4 @@ func CompactText(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s + "…"
-}
-
-func lastContextIDs(r ContextResult) (doc, resource, task string) {
-	if len(r.Documents) > 0 {
-		doc = r.Documents[len(r.Documents)-1].ID
-	}
-	if len(r.Resources) > 0 {
-		resource = r.Resources[len(r.Resources)-1].ID
-	}
-	if len(r.Tasks) > 0 {
-		task = r.Tasks[len(r.Tasks)-1].ID
-	}
-	return
 }

@@ -58,19 +58,19 @@ export const landingCopy = {
   en: {
     title: "CtxFerry — Coding-agent context across machines",
     description:
-      "Give coding agents on every machine approved project context and credentialed Tasks. Private Git sync carries references, not credential values.",
+      "Give coding agents on every machine project context and Profile environments with routed services and vault secrets. Private Git sync carries references, not credential values.",
     eyebrow: "Local-first · CLI, agent Skill and native desktop",
     heroTitle: "Coding agents,",
     heroAccent: "one private workflow.",
-    lead: "Give agents on each machine project context kept outside source Git and registered Tasks for credentialed commands. CtxFerry synchronizes context and credential references through your private GitHub repo—not secret values, provider sessions or execution trust.",
+    lead: "Give agents on each machine project context kept outside source Git and a Profile environment for every command they run. CtxFerry synchronizes context and credential references through your private GitHub repo—not secret values, provider sessions or execution trust.",
     getStarted: "Get started",
     browseGuides: "Browse the guides",
-    policyTitle: "One note, two decisions.",
+    policyTitle: "One note, one decision.",
     policyDescription:
-      "These settings apply together. An agent can read a summary while sync sends the same note’s full body to your dedicated private GitHub repository.",
+      "Everything in a note is agent-visible. Choose where it applies: sync sends it to your dedicated private GitHub repository, or --local keeps it on this device.",
     guidesTitle: "Find your guide.",
     guidesDescription:
-      "Connect your agent, add private context and a credentialed Task, then repeat the workflow on another device.",
+      "Connect your agent, add private context and a Profile environment, then repeat the workflow on another device.",
     firstRun: {
       imageAlt:
         "A ferry carries three file folders across a teal harbor toward a lighthouse.",
@@ -83,14 +83,14 @@ export const landingCopy = {
     notePolicy: {
       example: "Example note",
       title: "Private agent handoff",
-      summaryTitle: "Agents read approved context",
-      summary: "“Use the registered API check.”",
-      summaryNote: "The CLI also returns the title and metadata.",
+      summaryTitle: "Agents read it by name",
+      summary: "ctxferry context get api-notes",
+      summaryNote: "Project notes override tag and global notes with the same name.",
       sharedTitle: "Sync publishes the full note in plaintext",
       body: "Use demo-api-check for the disposable API. Never print its token.",
-      sharedNote: "Your private repo carries this note and the credential reference—not the token.",
+      sharedNote: "Your private repo carries this note and the credential reference—not the token, which exec delivers from your vault.",
       localTitle: "Keep other notes on this device",
-      localNote: "Local-only notes, provider sessions and execution trust never sync.",
+      localNote: "Local notes, routes, provider sessions and execution trust never sync.",
     },
     guideGroups: [
       {
@@ -105,7 +105,7 @@ export const landingCopy = {
         label: "Work in a project",
         links: [
           ["context", "Write and retrieve Context"],
-          ["tasks-and-resources", "Describe Resources and run Tasks"],
+          ["profiles-and-resources", "Run commands with Profiles and Resources"],
           ["credentials", "Use credential references"],
           ["skills-and-artifacts", "Install Skills and file Artifacts"],
         ],
@@ -125,17 +125,17 @@ export const landingCopy = {
   },
   "zh-CN": {
     title: "CtxFerry — 跨机器编码代理上下文",
-    description: "为每台机器上的编码代理提供经过批准的 Project 上下文和带凭据 Task。私有 Git 同步携带引用，而不是凭据值。",
+    description: "为每台机器上的编码代理提供 Project 上下文，以及带已路由服务和 vault Secret 的 Profile 环境。私有 Git 同步携带引用，而不是凭据值。",
     eyebrow: "本地优先 · CLI、代理 Skill 与原生桌面应用",
     heroTitle: "编码代理，",
     heroAccent: "共用一套私有工作流。",
-    lead: "让每台机器上的代理使用保存在源码 Git 之外的 Project 上下文，以及用于带凭据命令的已注册 Task。CtxFerry 通过你的私有 GitHub 仓库同步上下文和凭据引用，而不是 Secret 值、Provider 会话或执行信任。",
+    lead: "让每台机器上的代理使用保存在源码 Git 之外的 Project 上下文，并为它运行的每条命令提供 Profile 环境。CtxFerry 通过你的私有 GitHub 仓库同步上下文和凭据引用，而不是 Secret 值、Provider 会话或执行信任。",
     getStarted: "快速开始",
     browseGuides: "浏览使用指南",
-    policyTitle: "一条笔记，两个决定。",
-    policyDescription: "这些设置会同时生效。代理可以只读取摘要，而同步会将同一条笔记的完整正文发送到你专用的私有 GitHub 仓库。",
+    policyTitle: "一条笔记，一个决定。",
+    policyDescription: "笔记中的一切对代理可见。只需决定它的适用范围：同步会将它发送到你专用的私有 GitHub 仓库，--local 则将它保留在此设备上。",
     guidesTitle: "找到所需指南。",
-    guidesDescription: "连接代理，添加私有上下文和带凭据 Task，然后在另一台设备上重复整套工作流。",
+    guidesDescription: "连接代理，添加私有上下文和 Profile 环境，然后在另一台设备上重复整套工作流。",
     firstRun: {
       imageAlt: "一艘渡轮载着三个文件夹，穿过青绿色的港湾驶向灯塔。",
       title: "首次运行",
@@ -147,14 +147,14 @@ export const landingCopy = {
     notePolicy: {
       example: "示例笔记",
       title: "私有代理交接",
-      summaryTitle: "代理读取批准的上下文",
-      summary: "“使用已注册的 API 检查。”",
-      summaryNote: "CLI 还会返回标题和元数据。",
+      summaryTitle: "代理按名称读取",
+      summary: "ctxferry context get api-notes",
+      summaryNote: "同名的 Project 笔记会覆盖 tag 和 global 笔记。",
       sharedTitle: "同步以明文发布完整笔记",
       body: "一次性 API 使用 demo-api-check。不得打印其令牌。",
-      sharedNote: "私有仓库携带此笔记和凭据引用，而不是令牌。",
+      sharedNote: "私有仓库携带此笔记和凭据引用，而不是令牌；令牌由 exec 从 vault 交付。",
       localTitle: "将其他笔记保留在此设备上",
-      localNote: "Local-only 笔记、Provider 会话和执行信任绝不同步。",
+      localNote: "本地笔记、路由、Provider 会话和执行信任绝不同步。",
     },
     guideGroups: [
       {
@@ -169,7 +169,7 @@ export const landingCopy = {
         label: "在项目中工作",
         links: [
           ["context", "编写和检索 Context"],
-          ["tasks-and-resources", "描述 Resource 并运行 Task"],
+          ["profiles-and-resources", "使用 Profile 和 Resource 运行命令"],
           ["credentials", "使用凭据引用"],
           ["skills-and-artifacts", "安装 Skill 和归档 Artifact"],
         ],

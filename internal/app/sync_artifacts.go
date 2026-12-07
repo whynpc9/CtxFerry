@@ -204,15 +204,13 @@ func limitPublicationUnits(remote, local map[string][]byte, ops []operation, edg
 			if bytes.Equal(b, o.proposed) {
 				objects[o.id] = r.ordinaryObjectPaths()
 			}
-			key := uniquenessKey(r)
-			if key == "" {
-				continue
+			for _, key := range uniquenessKeys(r) {
+				if other := owners[key]; other != "" && other != o.id {
+					edges[o.id] = append(edges[o.id], other)
+					edges[other] = append(edges[other], o.id)
+				}
+				owners[key] = o.id
 			}
-			if other := owners[key]; other != "" && other != o.id {
-				edges[o.id] = append(edges[o.id], other)
-				edges[other] = append(edges[other], o.id)
-			}
-			owners[key] = o.id
 		}
 	}
 	seen := map[string]bool{}

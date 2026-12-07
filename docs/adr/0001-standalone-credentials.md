@@ -1,6 +1,6 @@
 # 0001: Standalone credentials and a shorter credential setup
 
-- Status: accepted
+- Status: accepted; partially superseded by [ADR 0002](0002-profile-environments-and-topology.md)
 - Date: 2026-11-24
 - Issue: #71 (part of #68)
 

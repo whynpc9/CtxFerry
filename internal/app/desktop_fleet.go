@@ -45,21 +45,11 @@ func (a App) DesktopFleetView(ctx context.Context, project, resourceID string) (
 		return out, err
 	}
 	defer tx.Rollback()
-	list, err := listProjectResources(ctx, tx, p)
-	if err != nil {
+	if out.Resources, err = projectResources(ctx, tx, p.ID); err != nil {
 		return out, err
 	}
-	out.Resources = list.Resources
-	slices.SortFunc(out.Resources, func(a, b Resource) int {
-		if a.Identity != b.Identity {
-			return strings.Compare(a.Identity, b.Identity)
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
 	var local DesktopEnvironment
-	d := &local.Device
-	if err := tx.QueryRowContext(ctx, "SELECT id,name,os,arch,created_at FROM device WHERE singleton=1").
-		Scan(&d.ID, &d.Name, &d.OS, &d.Arch, &d.CreatedAt); err != nil {
+	if local.Device, err = readDevice(ctx, tx); err != nil {
 		return out, err
 	}
 	local.Local, local.Kind = true, localDesktopEnvironment()
@@ -74,7 +64,11 @@ func (a App) DesktopFleetView(ctx context.Context, project, resourceID string) (
 		}
 		out.Selected, out.Route = detail.Resource, detail.Route
 		if detail.Route.Status == "resolved" {
-			out.Probe = &DesktopResourceProbe{p.ID, resourceID, local.Device.ID, resourceProbeScope(detail)}
+			// The same root the probe itself resolves, so the reviewed target
+			// is the one probed.
+			if scope, _, _, err := resourceProbeScope(detail, probeRoot(ctx, tx, p, a.DataDir, true)); err == nil {
+				out.Probe = &DesktopResourceProbe{p.ID, resourceID, local.Device.ID, scope}
+			}
 		}
 	}
 	devices, err := desktopEnvironments(ctx, tx, p.ID, out.Selected.ID, local)

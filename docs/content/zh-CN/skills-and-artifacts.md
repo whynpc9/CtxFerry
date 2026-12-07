@@ -20,8 +20,8 @@ license: MIT
 导入目录并预览 Codex 安装：
 
 ```sh
-ctxferry skill add --local ./skills/example --format json
-ctxferry skill plan example --target codex --format json
+ctxferry skill add --local ./skills/example --json
+ctxferry skill plan example --target codex --json
 ```
 
 添加结果记录来源、内容摘要、许可证、文件 manifest，以及平台或可执行文件要求。本地快照独立于源目录的后续编辑。导入和安装不会执行 Skill 脚本或安装后钩子。
@@ -31,7 +31,7 @@ Plan 显示精确目标路径、复制或符号链接模式、预期写入和阻
 只应用已经检查过的 Plan：
 
 ```sh
-ctxferry skill apply example --target codex --format json
+ctxferry skill apply example --target codex --json
 ```
 
 成功结果报告 `status: "installed"`。重复 Apply 是幂等的。CtxFerry 拒绝不属于它的目标和被外部编辑的安装，并按设备记录所有权和内容摘要。如果 Apply 中断，再次运行相同命令可恢复经过验证的暂存安装。
@@ -49,9 +49,9 @@ Git 导入要求完整提交哈希或 `refs/tags/` 下的标签；不接受会�
 
 ```sh
 ctxferry skill add --git https://github.com/example/skills.git \
-  --ref refs/tags/v1.2.0 --subdir skills/another-example --format json
-ctxferry skill plan another-example --target claude-code --symlink --format json
-ctxferry skill apply another-example --target claude-code --symlink --format json
+  --ref refs/tags/v1.2.0 --subdir skills/another-example --json
+ctxferry skill plan another-example --target claude-code --symlink --json
+ctxferry skill apply another-example --target claude-code --symlink --json
 ```
 
 标签会同时记录名称和解析后的提交。使用 `--license` 覆盖 frontmatter；缺少许可证时记为 `NOASSERTION`。重复 `--platform` 和 `--depends-on <executable>` 声明兼容性要求。
@@ -59,10 +59,10 @@ ctxferry skill apply another-example --target claude-code --symlink --format jso
 写入前预览更新或回滚。使用返回的确认令牌，重复相同目标、模式和 Git ref：
 
 ```sh
-ctxferry skill update example --target codex --format json
-ctxferry skill update example --target codex --confirm <confirmation> --format json
-ctxferry skill rollback example --target codex --format json
-ctxferry skill rollback example --target codex --confirm <confirmation> --format json
+ctxferry skill update example --target codex --json
+ctxferry skill update example --target codex --confirm <confirmation> --json
+ctxferry skill rollback example --target codex --json
+ctxferry skill rollback example --target codex --confirm <confirmation> --json
 ```
 
 确认涵盖精确 pin，以及文件新增、移除、摘要和可执行位。源发生变化时重新预览。先前完整版本保留在本地供回滚。更新和回滚保留复制或符号链接模式，不会改动被外部编辑或不属于它的文件。
@@ -83,7 +83,7 @@ ctxferry skill group set capability:review another-example private-example
 `group set` 替换该组的选择；不传 Skill 名称即可清空。组只能包含共享 pin。通过[私有同步](sync.md)发布或获取后，在接收设备上预览组：
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --format json
+ctxferry skill plan --group capability:review --target codex --json
 ```
 
 分别检查并应用每个需要的 Skill。安装目录、链接、回执和更新恢复保留在设备本地。共享 pin 变化不会改写现有安装，直到你预览并确认更新。Pin 冲突需要通过[恢复](recovery.md#解决记录冲突)显式选择。
@@ -93,8 +93,8 @@ ctxferry skill plan --group capability:review --target codex --format json
 内置 bootstrap 以 `npx skills add -g` 相同的布局安装用户级 `ctxferry` Skill：
 
 ```sh
-ctxferry skill bootstrap install --dry-run --format json
-ctxferry skill bootstrap install --format json
+ctxferry skill bootstrap install --dry-run --json
+ctxferry skill bootstrap install --json
 ```
 
 | 路径 | 读取方 |
@@ -104,7 +104,7 @@ ctxferry skill bootstrap install --format json
 
 安装后请启动新的代理会话。Bootstrap 不写入任何指令文件。升级 CtxFerry 后重新运行安装即可刷新 Skill，使用 `skill bootstrap uninstall` 移除两个入口。Bootstrap 只替换或移除由它安装的 Skill；任一路径已有其他 `ctxferry` Skill 时，会以 `skill-name-collision` 停止，除非使用 `--force`。`npx skills list -g` 会列出已安装的 Skill。
 
-如果其他代理支持读取仓库指令和运行 CLI，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --format json`。此方式无需配置 MCP。
+如果其他代理支持读取仓库指令和运行 CLI，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --json`。此方式无需配置 MCP。
 
 ## 注册并检索 Artifact
 
@@ -115,7 +115,7 @@ ctxferry artifact add report.json --project my-project \
   --type application/json --sensitivity internal \
   --source-revision <source-revision> --dirty=false --profile development \
   --tool go@1.27.4 --command go --command test --command=./... \
-  --exit-code 0 --summary 'Unit tests passed' --completed unit --format json
+  --exit-code 0 --summary 'Unit tests passed' --completed unit --json
 ```
 
 新运行要求显式 `--dirty` 和 `--exit-code` 值，以及源修订、Profile、命令和摘要。未使用 Profile 时指定 `--profile none`。根据需要重复 `--tool`、`--input`、`--command`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用现有 diff。
@@ -123,10 +123,10 @@ ctxferry artifact add report.json --project my-project \
 `data` 下的 manifest 包含新 Artifact 的 `id`、不可变的 `run.id`、Payload 大小和 SHA-256、源环境以及来源信息。保存两个 ID：
 
 ```sh
-ctxferry artifact list --project my-project --run <run-uuid> --format json
-ctxferry artifact inspect <artifact-uuid> --project my-project --format json
+ctxferry artifact list --project my-project --run <run-uuid> --json
+ctxferry artifact inspect <artifact-uuid> --project my-project --json
 ctxferry artifact fetch <artifact-uuid> --project my-project \
-  --output retrieved.json --format json
+  --output retrieved.json --json
 ```
 
 `list` 按 Project 筛选，也可按运行筛选。`fetch` 在创建新输出文件前验证缓存字节，不会覆盖现有输出。回执包含输出路径、大小和已验证哈希。
@@ -135,7 +135,7 @@ ctxferry artifact fetch <artifact-uuid> --project my-project \
 
 ```sh
 ctxferry artifact add summary.txt --project my-project --run <run-uuid> \
-  --type text/plain --sensitivity internal --format json
+  --type text/plain --sensitivity internal --json
 ```
 
 Payload 按 SHA-256 在本地 Artifact 缓存中只存储一次。注册在批准共享前仅限本地。默认缓存最多接受 1 GiB 唯一 Payload 字节；将 `CTXFERRY_ARTIFACT_CACHE_BYTES` 设置为正字节数可以调整。达到容量后，新内容会被拒绝，现有 Artifact 仍可检索。
@@ -145,10 +145,10 @@ Payload 按 SHA-256 在本地 Artifact 缓存中只存储一次。注册在批�
 先配置[私有同步](sync.md)。预览 manifest 和 Payload 模式，检查实际文件是否包含私有路径或粘贴的 Secret，再批准精确的预览 ID：
 
 ```sh
-ctxferry artifact share <artifact-uuid> --mode automatic --format json
+ctxferry artifact share <artifact-uuid> --mode automatic --json
 ctxferry artifact share <artifact-uuid> --mode automatic \
-  --preview <preview-id> --format json
-ctxferry sync --format json
+  --preview <preview-id> --json
+ctxferry sync --json
 ```
 
 第二条命令将经过评审的发布加入队列，第三条执行发布。另一台设备同步并订阅 Project 后，可以按上述方式使用 `artifact list`、`inspect` 和 `fetch`。安装经过验证的共享快照时，接收设备的完整性 Observation 会与源运行分开记录；`fetch` 在创建输出文件前再次验证 Payload。

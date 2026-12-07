@@ -137,37 +137,41 @@ def cli_fixture(root, server_port, binary, home):
             "commit", "-q", "--allow-empty", "-m", "Synthetic fixture")
 
     def call(side, *args):
-        proc = subprocess.run([binary, "--data-dir", data[side], "--format=json", *args],
+        proc = subprocess.run([binary, "--data-dir", data[side], "--json", *args],
                               cwd=checkout[side], env=env, capture_output=True)
         wire = json.loads(proc.stdout or proc.stderr)
         assert wire["ok"] and proc.returncode == 0, (args, wire)
         return wire.get("data")
 
-    def document(side, title, body, prior=None):
+    def document(side, name, title, body, prior=None):
         source = root / (side + "-document.md")
         source.write_text(body)
-        update = [prior["id"], "--if-revision", prior["revision"]] if prior else []
-        return call(side, "context", "put", *update, "--title", title, "--purpose", "operations",
-                    "--source", "synthetic-desktop-review", "--storage", "shared", "--disclosure", "full",
-                    "--body-file", str(source))["document"]
+        update = ["--if-revision", prior["revision"]] if prior else []
+        return call(side, "context", "put", name, *update, "--title", title,
+                    "--summary", "How the preview environment is deployed", "--file", str(source))["document"]
 
     call("a", "init")
-    binding = call("a", "project", "bind", ".", "--slug", "atlas-api")["binding"]
+    call("a", "project", "bind", ".", "--slug", "atlas-api", "--summary", "Atlas public API")
+    call("a", "project", "tag", "add", "dotnet", "backend")
+    call("a", "project", "remote", "add", "git@gitlab.example.com:platform/atlas-api.git")
+    web = root / "web-a"
+    web.mkdir()
+    call("a", "project", "bind", str(web), "--slug", "atlas-web", "--summary", "Atlas web frontend")
+    call("a", "project", "link", "add", "atlas-web", "--purpose", "Frontend used for end-to-end checks")
     call("a", "profile", "create", "staging")
-    call("a", "config", "set", "timeoutSeconds", "60", "--layer", "project")
-    call("a", "config", "set", "timeoutSeconds", "20", "--layer", "profile", "--profile", "staging")
-    resource = call("a", "resource", "add", "--identity", "postgres-primary", "--kind", "database", "--stage", "dev",
-                    "--purpose", "Preview database", "--storage", "shared", "--endpoint", "db.example.com:5432")
-    task = call("a", "task", "add", "deploy-preview", "--purpose", "Deploy the preview environment",
-                "--membership", binding["membershipId"], "--working-directory", ".", "--program", "deploy",
-                "--storage", "shared", "--resource-slot", '{"name":"db","kind":"database","stage":"dev"}',
-                "--credential-requirement", '{"name":"db-password","resourceSlot":"db","purpose":"preview-runtime","type":"connection-string","env":"DATABASE_URL"}')
-    call("a", "profile", "map-resource", "staging", "deploy-preview", "db", resource["id"])
+    call("a", "config", "set", "workflow.test", "go test ./...")
+    call("a", "config", "set", "workflow.test", "go test -short ./...", "--scope", "profile:staging")
+    resource = call("a", "resource", "add", "postgres-primary", "--purpose", "Preview database",
+                    "--endpoint", "tcp://db.example.com:5432", "--tag", "dev", "--attr", "database=atlas")["resource"]
+    call("a", "provider", "add", "synthetic", "--provider", "infisical", "--method", "universal-auth",
+         "--backend-project", "synthetic-backend", "--environment", "dev")
+    call("a", "secret", "bind", "password", "--from", "infisical://synthetic/db#DATABASE_PASSWORD",
+         "--resource", "postgres-primary", "--purpose", "Preview database login")
+    call("a", "profile", "env", "set", "DATABASE_URL",
+         "postgres://atlas:{{secret.postgres-primary:password}}@{{res.postgres-primary.endpoint}}/{{res.postgres-primary.attr.database}}",
+         "--profile", "staging")
     call("a", "profile", "select", "staging")
-    call("a", "secret", "bind", "deploy-preview", "db-password", "--profile", "staging", "--alias", "atlas-staging-db",
-         "--provider", "infisical", "--provider-profile", "synthetic", "--method", "universal-auth",
-         "--backend-project", "synthetic-backend", "--environment", "dev", "--path", "/db", "--key", "DATABASE_URL")
-    base = document("a", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy the preview.\n")
+    base = document("a", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy the preview.\n")
 
     skill = root / "skill"
     skill.mkdir()
@@ -181,7 +185,7 @@ def cli_fixture(root, server_port, binary, home):
 
     call("b", "join", REMOTE, "--all-projects")
     call("b", "project", "bind", ".", "--project", "atlas-api")
-    call("b", "config", "set", "timeoutSeconds", "90", "--layer", "device")
+    call("b", "config", "set", "workflow.test", "make test", "--scope", "local")
     call("b", "profile", "select", "staging")
     call("b", "skill", "apply", "release-notes", "--target", "codex")
     installed = home / ".agents" / "skills" / "release-notes" / "SKILL.md"
@@ -191,7 +195,7 @@ def cli_fixture(root, server_port, binary, home):
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
     target = "%s:%d" % listener.getsockname()
-    call("b", "resource", "route", resource["id"], "--endpoint", target)
+    call("b", "resource", "route", "postgres-primary", "tcp://" + target)
     accepted = []
     def accept():
         listener.settimeout(10)
@@ -203,7 +207,7 @@ def cli_fixture(root, server_port, binary, home):
             pass
     thread = threading.Thread(target=accept)
     thread.start()
-    call("b", "resource", "check", resource["id"])
+    call("b", "resource", "check", "postgres-primary")
     thread.join()
     listener.close()
     assert accepted
@@ -218,14 +222,14 @@ def cli_fixture(root, server_port, binary, home):
     (skill / "SKILL.md").write_text("---\nname: release-notes\nlicense: MIT\n---\n# Release notes\n\nApproved candidate version.\n")
     (skill / "template.md").write_text("# Approved candidate template\n")
     call("a", "skill", "add", "--share", "private", "--local", str(skill))
-    document("a", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the remote revision.\n", base)
+    document("a", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the remote revision.\n", base)
     call("a", "sync")
-    document("b", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the local revision.\n", base)
+    document("b", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the local revision.\n", base)
     call("b", "sync")
     status = call("b", "sync", "status")
     assert len(status["conflicts"]) == 1 and status["head"]
     return data["b"], {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
-                       "resource": resource, "task": task, "probeTarget": target, "skill": "release-notes",
+                       "resource": resource, "probeTarget": target, "skill": "release-notes",
                        "projects": ["atlas-api"], "profile": "staging", "artifactCount": 2}
 
 
@@ -261,26 +265,25 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.capture(root, "02-projects", "Real subscribed Project list")
         window.click("Open Project atlas-api")
         window.label("Checkouts on this device")
-        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout and staging Profile")
+        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout, staging Profile and topology (tags, remote, link to atlas-web not checked out on this device)")
         window.click("Configuration")
         window.label("Effective Configuration")
-        window.capture(root, "04-configuration", "Real effective timeoutSeconds and ordered layer contributions")
-        window.click("Preview removal from Device…")
-        window.label("Preview removal from Device")
-
-        window.capture(root, "05-configuration-preview", "Unconfirmed removal of the Device override; actual preview token and effects")
+        window.capture(root, "04-configuration", "Real effective workflow.test: the local scope overriding profile:staging and project")
+        window.click("Remove from Local…")
+        window.label("Review: remove from Local")
+        window.capture(root, "05-configuration-preview", "Unconfirmed removal of the local override with its effect on this device")
         window.click("Cancel")
-        window.click("Tasks")
-        window.click("Open Task deploy-preview")
-        window.label("Probe target · service port")
-        window.capture(root, "06-task-probe", "Task slot mapped to postgres-primary with the exact local TCP target and observation timestamp")
+        window.click("Context")
+        window.label("Context documents")
+        window.capture(root, "06-context", "Context documents listed by name and scope for the selected Checkout")
+        window.click("Resources")
         window.click("Open Resource postgres-primary")
         window.label("Route and observations")
-        window.capture(root, "07-resource", "Resource route and per-environment observations returned from the Task")
-        window.click("Back to Project")
-        window.click("Open requirement")
-        window.label("Resource match")
-        window.capture(root, "08-credentials", "Real shared credential reference and independently unknown provider authentication")
+        window.capture(root, "07-resource", "Resource route, required device tags and the exact local TCP observation")
+        window.click("Catalog")
+        window.click("Open Credential bindings")
+        window.label("postgres-primary:password")
+        window.capture(root, "08-credentials", "Real SecretBinding, the Profile using it, and independently unknown provider authentication")
         window.click("Catalog")
         window.label("Tools and records shared across Projects.")
         window.capture(root, "09-catalog", "Catalog directory with atlas-api scope")
@@ -333,8 +336,8 @@ def capture_compact(binary, data_dir, home, root, images, states):
         window.click("Projects")
         window.click("Open Project atlas-api")
         window.click("Configuration")
-        window.click("Preview removal from Device…")
-        window.capture(root, "19-compact-configuration", "1024x680 Configuration preview with pinned token and confirmation")
+        window.click("Remove from Local…")
+        window.capture(root, "19-compact-configuration", "1024x680 Configuration review with pinned confirmation")
         window.click("Cancel")
         window.click("Home")
         window.click("Queue · Conflicts")

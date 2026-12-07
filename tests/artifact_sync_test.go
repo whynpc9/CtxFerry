@@ -3,7 +3,6 @@ package tests
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -36,7 +35,7 @@ func artifactStringField(t *testing.T, r testcli.Response, key string) string {
 
 func queueArtifact(t *testing.T, h *testcli.Harness, id, mode string) testcli.Response {
 	t.Helper()
-	args := []string{"artifact", "share", id, "--mode", mode, "--format=json"}
+	args := []string{"artifact", "share", id, "--mode", mode, "--json"}
 	preview := h.Run(t, args...).Success(t)
 	token := artifactStringField(t, preview, "previewId")
 	h.Run(t, append(args, "--preview", token)...).Success(t)
@@ -45,13 +44,13 @@ func queueArtifact(t *testing.T, h *testcli.Harness, id, mode string) testcli.Re
 
 func inspectSyncedArtifact(t *testing.T, h *testcli.Harness, id string) app.ArtifactManifest {
 	t.Helper()
-	return artifactData[app.ArtifactManifest](t, h.Run(t, "artifact", "inspect", id, "--project", "checkout", "--format=json").Success(t))
+	return artifactData[app.ArtifactManifest](t, h.Run(t, "artifact", "inspect", id, "--project", "checkout", "--json").Success(t))
 }
 
 func fetchSyncedArtifact(t *testing.T, h *testcli.Harness, id, want string) {
 	t.Helper()
 	target := filepath.Join(t.TempDir(), "fetched")
-	h.Run(t, "artifact", "fetch", id, "--project", "checkout", "--output", target, "--format=json").Success(t)
+	h.Run(t, "artifact", "fetch", id, "--project", "checkout", "--output", target, "--json").Success(t)
 	got, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(got, []byte(want)) {
 		t.Fatalf("fetched %d bytes, expected %d: %v", len(got), len(want), err)
@@ -64,7 +63,7 @@ func artifactSyncPair(t *testing.T) (*testcli.Harness, *testcli.Harness, string)
 	metadata.Store(privateMetadata)
 	a, remote := syncHarness(t, &metadata)
 	enableSync(t, a)
-	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--format=json").Success(t)
+	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	return a, joinDevice(t, a, true), remote
 }
 
@@ -79,13 +78,15 @@ func TestArtifactSyncTwoDevices(t *testing.T) {
 	dump := addSyncArtifact(t, a, "mislabeled.json", "PGDMP dump-body-sentinel", "internal")
 	private := addSyncArtifact(t, a, "private.json", "unapproved-local-body-sentinel", "internal")
 
-	preview := a.Run(t, "artifact", "share", m.ID, "--format=json").Success(t)
+	preview := a.Run(t, "artifact", "share", m.ID, "--json").Success(t)
 	if string(preview.Data["newPayloadBytes"]) != "1048576" || bytes.Contains(preview.Data["manifest"], []byte("command")) {
 		t.Fatal(preview)
 	}
-	failure(t, a.Run(t, "artifact", "share", m.ID, "--mode", "explicit", "--preview", artifactStringField(t, preview, "previewId"), "--format=json"), "stale-preview")
-	a.Run(t, "sync", "--format=json").Success(t)
-	failure(t, b.Run(t, "artifact", "inspect", m.ID, "--project", "checkout", "--format=json"), "artifact-not-found")
+	failure(t, a.Run(t, "artifact", "share", m.ID, "--mode", "explicit", "--preview", artifactStringField(t, preview, "previewId"), "--json"), "stale-preview")
+	a.Run(t, "sync", "--json").Success(t)
+	// B's first round publishes its own device record.
+	b.Run(t, "sync", "--json").Success(t)
+	failure(t, b.Run(t, "artifact", "inspect", m.ID, "--project", "checkout", "--json"), "artifact-not-found")
 
 	for _, item := range []app.ArtifactManifest{m, over, sensitive, weights, dump} {
 		queueArtifact(t, a, item.ID, "automatic")
@@ -93,8 +94,8 @@ func TestArtifactSyncTwoDevices(t *testing.T) {
 	if got := inspectSyncedArtifact(t, a, m.ID); got.Sync.State != "pending" || got.Payload.Storage != "local-only" {
 		t.Fatal(got)
 	}
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	origin := inspectSyncedArtifact(t, a, m.ID)
 	peer := inspectSyncedArtifact(t, b, m.ID)
 	if origin.Sync.State != "shared" || origin.Payload != m.Payload || origin.Run.ID != m.Run.ID ||
@@ -111,7 +112,7 @@ func TestArtifactSyncTwoDevices(t *testing.T) {
 			got.Payload.Storage != "metadata-only" || got.Payload.Location != "" || got.Sync.Reason != reason || len(got.Observations) != 0 {
 			t.Fatalf("sender %+v, receiver %+v", local, got)
 		}
-		failure(t, b.Run(t, "artifact", "fetch", id, "--project", "checkout", "--output", filepath.Join(t.TempDir(), "unavailable"), "--format=json"), "artifact-unavailable")
+		failure(t, b.Run(t, "artifact", "fetch", id, "--project", "checkout", "--output", filepath.Join(t.TempDir(), "unavailable"), "--json"), "artifact-unavailable")
 	}
 	// The desktop projection reads the same received catalog and distinguishes
 	// snapshot content from an oversized remote artifact with only metadata.
@@ -144,7 +145,7 @@ func TestArtifactSyncTwoDevices(t *testing.T) {
 		t.Fatal(tree)
 	}
 	for _, h := range []*testcli.Harness{a, b} {
-		status := h.Run(t, "sync", "status", "--format=json").Success(t)
+		status := h.Run(t, "sync", "status", "--json").Success(t)
 		if artifactStringField(t, status, "head") != head || string(status.Data["pending"]) != "0" {
 			t.Fatal(status)
 		}
@@ -155,34 +156,34 @@ func TestArtifactSyncTwoDevices(t *testing.T) {
 	if string(reused.Data["newPayloadBytes"]) != "0" {
 		t.Fatal(reused)
 	}
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	diff := git(t, a, "--git-dir", remote, "diff", "--name-only", head, "ctxferry-v1")
 	if !strings.Contains(diff, duplicate.ID) || strings.Contains(diff, "objects/") {
 		t.Fatal(diff)
 	}
-	b.Run(t, "sync", "--format=json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	if got := inspectSyncedArtifact(t, b, m.ID); len(got.Observations) != 1 || got.Observations[0] != peer.Observations[0] {
 		t.Fatal("the original receiving observation changed", got)
 	}
 	unsubscribed := joinDevice(t, a, false)
-	failure(t, unsubscribed.Run(t, "artifact", "inspect", m.ID, "--project", "checkout", "--format=json"), "not-subscribed")
+	failure(t, unsubscribed.Run(t, "artifact", "inspect", m.ID, "--project", "checkout", "--json"), "not-subscribed")
 }
 
 func TestArtifactSyncHistoryPauseAndExplicitLimit(t *testing.T) {
 	a, b, remote := artifactSyncPair(t)
 	a.ExtraEnv = append(a.ExtraEnv, "CTXFERRY_TEST_HISTORY_BYTES="+strconv.Itoa(100<<20))
-	warn := a.Run(t, "sync", "--format=json").Success(t)
+	warn := a.Run(t, "sync", "--json").Success(t)
 	history := obj(t, warn, "history")
 	if history["automaticPayloadPause"] != false || history["warning"] == nil {
 		t.Fatal(history)
 	}
 	paused := addSyncArtifact(t, a, "paused.json", "pause-body-sentinel", "internal")
 	queueArtifact(t, a, paused.ID, "automatic")
-	ordinary := obj(t, putDoc(t, a, "unrelated", "ordinary catalog still travels", "shared", "full").Success(t), "document")
+	ordinary := obj(t, putDoc(t, a, "unrelated", "ordinary catalog still travels").Success(t), "document")
 	a.ExtraEnv = append(a.ExtraEnv, "CTXFERRY_TEST_HISTORY_BYTES="+strconv.Itoa(250<<20))
 	b.ExtraEnv = append(b.ExtraEnv, "CTXFERRY_TEST_HISTORY_BYTES="+strconv.Itoa(250<<20))
 	for _, h := range []*testcli.Harness{a, b} {
-		status := h.Run(t, "sync", "--format=json").Success(t)
+		status := h.Run(t, "sync", "--json").Success(t)
 		if history := obj(t, status, "history"); history["automaticPayloadPause"] != true || history["warning"] == nil {
 			t.Fatal(status)
 		}
@@ -202,8 +203,8 @@ func TestArtifactSyncHistoryPauseAndExplicitLimit(t *testing.T) {
 		t.Fatal(approved)
 	}
 	queueArtifact(t, a, tooLarge.ID, "explicit")
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	fetchSyncedArtifact(t, b, explicit.ID, sample)
 	if got := inspectSyncedArtifact(t, b, tooLarge.ID); got.Sync.Reason != "payload-size" {
 		t.Fatal(got)
@@ -224,9 +225,9 @@ func TestArtifactSyncRoutineBudgetAndLostReply(t *testing.T) {
 		manifests = append(manifests, m)
 	}
 	a.ExtraEnv = append(a.ExtraEnv, "CTXFERRY_TEST_PUSH_FAULT="+filepath.Join(t.TempDir(), "lost-reply"))
-	failure(t, a.Run(t, "sync", "--format=json"), "push-pending")
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
+	failure(t, a.Run(t, "sync", "--json"), "push-pending")
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	var shared, omitted int
 	for _, m := range manifests {
 		sender, receiver := inspectSyncedArtifact(t, a, m.ID), inspectSyncedArtifact(t, b, m.ID)
@@ -249,9 +250,9 @@ func TestArtifactSyncInvalidSnapshotPreservesVerifiedCatalog(t *testing.T) {
 	a, b, remote := artifactSyncPair(t)
 	m := addSyncArtifact(t, a, "report.json", "verified-before-corruption", "internal")
 	queueArtifact(t, a, m.ID, "automatic")
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
-	head := artifactStringField(t, b.Run(t, "sync", "status", "--format=json").Success(t), "head")
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
+	head := artifactStringField(t, b.Run(t, "sync", "status", "--json").Success(t), "head")
 
 	checkout := filepath.Join(t.TempDir(), "catalog")
 	git(t, a, "clone", "--branch", "ctxferry-v1", remote, checkout)
@@ -267,7 +268,7 @@ func TestArtifactSyncInvalidSnapshotPreservesVerifiedCatalog(t *testing.T) {
 	git(t, a, "-C", checkout, "add", "--", record)
 	git(t, a, "-C", checkout, "commit", "-m", "invalid artifact scope")
 	git(t, a, "-C", checkout, "push", "origin", "ctxferry-v1")
-	failure(t, b.Run(t, "sync", "--format=json"), "incomplete")
+	failure(t, b.Run(t, "sync", "--json"), "incomplete")
 
 	writeArtifactFile(t, artifactPath, string(data))
 	object := "objects/" + m.Payload.SHA256
@@ -275,8 +276,8 @@ func TestArtifactSyncInvalidSnapshotPreservesVerifiedCatalog(t *testing.T) {
 	git(t, a, "-C", checkout, "add", "--", record, object)
 	git(t, a, "-C", checkout, "commit", "-m", "corrupt artifact object")
 	git(t, a, "-C", checkout, "push", "origin", "ctxferry-v1")
-	failure(t, b.Run(t, "sync", "--format=json"), "incomplete")
-	if got := artifactStringField(t, b.Run(t, "sync", "status", "--format=json").Success(t), "head"); got != head {
+	failure(t, b.Run(t, "sync", "--json"), "incomplete")
+	if got := artifactStringField(t, b.Run(t, "sync", "status", "--json").Success(t), "head"); got != head {
 		t.Fatal("unverified artifact advanced the confirmed head", got)
 	}
 	fetchSyncedArtifact(t, b, m.ID, "verified-before-corruption")
@@ -290,68 +291,59 @@ func TestArtifactSyncInitialPreviewBackupAndEpochRestore(t *testing.T) {
 	const firstBytes = "original payload"
 	first := addSyncArtifact(t, a, "original.json", firstBytes, "internal")
 	queueArtifact(t, a, first.ID, "automatic")
-	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--format=json").Success(t)
+	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	b := joinDevice(t, a, true)
 	fetchSyncedArtifact(t, b, first.ID, firstBytes)
 	backup := filepath.Join(t.TempDir(), "saved")
-	b.Run(t, "workspace", "backup", "--to", backup, "--include-local-only", "--format=json").Success(t)
+	b.Run(t, "workspace", "backup", "--to", backup, "--include-local-only", "--json").Success(t)
 	privateBackup := filepath.Join(t.TempDir(), "sender-saved")
-	a.Run(t, "workspace", "backup", "--to", privateBackup, "--include-local-only", "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", privateBackup, "--include-local-only", "--json").Success(t)
 
 	const lateBytes = "registered after snapshot"
 	late := addSyncArtifact(t, a, "late.json", lateBytes, "internal")
 	queueArtifact(t, a, late.ID, "automatic")
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	fetchSyncedArtifact(t, b, late.ID, lateBytes)
 	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 
 	recovered := testcli.New(t, a.Binary)
 	recovered.GitPath, recovered.ExtraEnv = a.GitPath, a.ExtraEnv
 	recovered.DataDir = filepath.Join(t.TempDir(), "recovered")
-	recovered.Run(t, "workspace", "recover-local", "--from", backup, "--format=json").Success(t)
+	recovered.Run(t, "workspace", "recover-local", "--from", backup, "--json").Success(t)
 	fetchSyncedArtifact(t, recovered, first.ID, firstBytes)
 	if got := inspectSyncedArtifact(t, recovered, first.ID); len(got.Observations) != 1 {
 		t.Fatal("the backed-up receiving observation is missing", got)
 	}
-	recovered.Run(t, "workspace", "restore", "--from", backup, "--if-head", head, "--new-epoch", "--format=json").Success(t)
+	recovered.Run(t, "workspace", "restore", "--from", backup, "--if-head", head, "--new-epoch", "--json").Success(t)
 	for _, h := range []*testcli.Harness{a, b} {
-		h.Run(t, "sync", "--format=json").Success(t)
+		h.Run(t, "sync", "--json").Success(t)
 		fetchSyncedArtifact(t, h, first.ID, firstBytes)
 	}
 	if got := inspectSyncedArtifact(t, a, late.ID); got.Sync.State != "withdrawn" || got.Payload.Storage != "local-only" {
 		t.Fatal(got)
 	}
 	fetchSyncedArtifact(t, a, late.ID, lateBytes)
-	failure(t, b.Run(t, "artifact", "inspect", late.ID, "--project", "checkout", "--format=json"), "artifact-not-found")
+	failure(t, b.Run(t, "artifact", "inspect", late.ID, "--project", "checkout", "--json"), "artifact-not-found")
 
 	recovered.DataDir = filepath.Join(t.TempDir(), "recovered-sender")
-	recovered.Run(t, "workspace", "recover-local", "--from", privateBackup, "--format=json").Success(t)
+	recovered.Run(t, "workspace", "recover-local", "--from", privateBackup, "--json").Success(t)
 	fetchSyncedArtifact(t, recovered, first.ID, firstBytes)
 	if got := inspectSyncedArtifact(t, recovered, first.ID); got.Payload.Storage != "local-only" || got.Sync.State != "shared" {
 		t.Fatal(got)
 	}
 }
 
-func TestArtifactSyncMigratesExistingLocalRegistration(t *testing.T) {
+func TestArtifactSyncSharesExistingLocalRegistration(t *testing.T) {
 	a, b, _ := artifactSyncPair(t)
 	const content = "legacy local object"
 	legacy := addSyncArtifact(t, a, "legacy.json", content, "internal")
-	db, err := sql.Open("sqlite", filepath.Join(a.DataDir, "workspaces", "default", "catalog.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec(`DROP TABLE artifact_observations; ALTER TABLE sync_state DROP COLUMN history_bytes; DROP TABLE onboarding_notes; DROP TABLE onboarding; PRAGMA user_version=11;`)
-	db.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
 	fetchSyncedArtifact(t, a, legacy.ID, content)
 	if got := inspectSyncedArtifact(t, a, legacy.ID); got.Sync != nil || got.Payload != legacy.Payload {
 		t.Fatal(got)
 	}
 	queueArtifact(t, a, legacy.ID, "automatic")
-	a.Run(t, "sync", "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
 	fetchSyncedArtifact(t, b, legacy.ID, content)
 }

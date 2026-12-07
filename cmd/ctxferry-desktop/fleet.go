@@ -63,7 +63,7 @@ func (d *desktop) loadFleet(project, resource string) {
 }
 
 func (d *desktop) fleetPage(c *ui.Context) {
-	pageHeader(c, "Resources & environments", "Inspect routes and observations without confusing unknown evidence with a successful check.", nil)
+	pageHeader(c, "Resources & routes", "Inspect routes and observations without confusing unknown evidence with a successful check.", nil)
 	if !d.managementReady(c) {
 		return
 	}
@@ -87,11 +87,11 @@ func (d *desktop) fleetPage(c *ui.Context) {
 				d.loadFleet(f.project, id)
 			})
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "Stage").TextColor(tk.Muted)
-				ui.Text(c, valueOr(f.data.Selected.Stage, "—")).Bold()
+				ui.Text(c, "Tags").TextColor(tk.Muted)
+				ui.Text(c, valueOr(strings.Join(f.data.Selected.Tags, ", "), "—")).Bold()
 			})
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "Execution environments").TextColor(tk.Muted)
+				ui.Text(c, "Devices").TextColor(tk.Muted)
 				if f.issue == "" && len(f.data.Devices) > 0 {
 					ui.Text(c, fmt.Sprintf("%d", len(f.data.Devices))).Bold()
 				} else {
@@ -124,7 +124,7 @@ func (d *desktop) fleetTable(c *ui.Context) {
 	f := &d.fleet
 	card(c).Padding(0).Clip().Children(func() {
 		ui.Row(c).Padding(sp4, sp4, 0, sp4).Children(func() {
-			cardHeader(c, icLaptop, "Execution environments", "Observations belong to the environment that produced them.", nil)
+			cardHeader(c, icLaptop, "Observations by device", "Observations belong to the device that produced them.", nil)
 		})
 		const rowHeight = 36
 		f.devices.RowHeight = rowHeight
@@ -163,13 +163,12 @@ func (d *desktop) fleetTable(c *ui.Context) {
 		cardHeader(c, icServer, "Route and observations", resource.Identity+" · "+resource.Purpose, nil)
 		kvGrid(c, []kvRow{
 			{k: "Configured endpoint", v: valueOr(strings.Join(resource.Endpoints, " · "), "No shared endpoint"), mono: true},
-			{k: "Applicability", v: valueOr(strings.Join(resource.Platforms, " · "), "All platforms")},
-			{k: "Required network", v: valueOr(resource.Network, "Any network")},
+			{k: "Requires device tags", v: valueOr(strings.Join(resource.RequiresTags, " · "), "Any device")},
 		})
 		if env.Local {
 			detail(c, "Local route", routeLabel(f.data.Route))
 		} else {
-			detail(c, "Route on this device", "Unknown · inspect it in that execution environment")
+			detail(c, "Route on this device", "Unknown · inspect it on that device")
 		}
 		ui.Divider(c)
 		section(c, "Recent observations")
@@ -183,7 +182,7 @@ func (d *desktop) fleetTable(c *ui.Context) {
 			} else if env.Local && f.data.Probe != nil && o.Scope != f.data.Probe.Scope {
 				qualifier = " · previous route"
 			}
-			labelValue(c, timeLabel(o.ObservedAt)+" · "+o.Tool+qualifier, observationLabel(&o)+" · "+o.Scope.Target+observationNetwork(o))
+			labelValue(c, timeLabel(o.ObservedAt)+" · "+o.Tool+qualifier, observationLabel(&o)+" · "+o.Scope.Target)
 		}
 	})
 }
@@ -192,13 +191,13 @@ func (d *desktop) fleetInspector(c *ui.Context) {
 	f := &d.fleet
 	env := f.data.Devices[f.selected]
 	card(c).Children(func() {
-		cardHeader(c, icLaptop, environmentLabel(env), "Selected execution environment", nil)
+		cardHeader(c, icLaptop, environmentLabel(env), "Selected device", nil)
 		statusLabel(c, f.latestLabel(env))
 		labelValue(c, "Device ID", env.Device.ID)
 		inspectorField(c, "System", environmentSystem(env.Device.OS, env.Device.Arch))
 		if !env.Local {
 			labelValue(c, "Provider authentication", "Session state is unknown on this device")
-			muted(c, "Sign in or probe inside that execution environment; no local result is substituted.")
+			muted(c, "Sign in or probe on that device; no local result is substituted.")
 			return
 		}
 		labelValue(c, "Provider authentication", "Checked separately through Credential bindings")
@@ -269,13 +268,6 @@ func observationLabel(o *app.Observation) string {
 		label = "Proxy " + label
 	}
 	return label
-}
-
-func observationNetwork(o app.Observation) string {
-	if o.Scope.Network == "" {
-		return ""
-	}
-	return " · " + o.Scope.Network
 }
 
 func probeTargetLabel(scope app.ObservationScope) string {

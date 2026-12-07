@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -24,18 +25,13 @@ type workspaceFormat struct {
 	StorageMode  string `json:"storageMode"`
 	RestoredFrom string `json:"restoredFrom,omitempty"`
 }
+
+// recordPayload is the published payload of a ContextDoc.
 type recordPayload struct {
-	Project
-	RemoteAliases []string        `json:"remoteAliases,omitempty"`
-	RepositoryID  string          `json:"repositoryId,omitempty"`
-	Subdirectory  string          `json:"subdirectory,omitempty"`
-	Title         string          `json:"title,omitempty"`
-	Purpose       string          `json:"purpose,omitempty"`
-	Source        string          `json:"source,omitempty"`
-	Summary       *string         `json:"summary,omitempty"`
-	ObservedAt    *string         `json:"observedAt,omitempty"`
-	ValidUntil    string          `json:"validUntil,omitempty"`
-	Body          *objectManifest `json:"body,omitempty"`
+	Name    string          `json:"name"`
+	Title   string          `json:"title"`
+	Summary *string         `json:"summary,omitempty"`
+	Body    *objectManifest `json:"body,omitempty"`
 }
 type objectManifest struct {
 	Type   string `json:"type"`
@@ -46,13 +42,16 @@ type remoteRecord struct {
 	publishedEnvelope
 	Data          json.RawMessage     `json:"-"`
 	Value         recordPayload       `json:"-"`
+	Project       Project             `json:"-"`
+	Device        DeviceSummary       `json:"-"`
 	Config        configuration       `json:"-"`
 	Resource      ResourceSpec        `json:"-"`
-	Task          TaskSpec            `json:"-"`
 	SecretBinding SecretBindingSpec   `json:"-"`
 	Artifact      artifactPublication `json:"-"`
-	SkillPin      SkillPackage        `json:"-"`
-	SkillGroup    SkillGroup          `json:"-"`
+	// legacyProject marks a Project record published before ADR 0002.
+	legacyProject bool
+	SkillPin      SkillPackage `json:"-"`
+	SkillGroup    SkillGroup   `json:"-"`
 }
 
 // Ordinary objects are staged with their records before artifact payloads are budgeted.
@@ -145,6 +144,7 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 	if len(files["README.md"]) == 0 {
 		return invalid()
 	}
+	dropRetiredRecords(files)
 	unique := map[string]bool{}
 	ordinaryObjects := map[string]bool{}
 	check := &snapshotCheck{workspace: w, files: files, runs: map[string]remoteRecord{}, artifactObjects: map[string]bool{}}
@@ -223,6 +223,78 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 		}
 	}
 	return w, records, nil
+}
+
+// dropRetiredRecords removes records of kinds ADR 0002 retired, so they
+// leave the published snapshot at the next publication.
+func dropRetiredRecords(files map[string][]byte) {
+	for path, b := range files {
+		if retiredRecord(path, b) {
+			delete(files, path)
+		}
+	}
+}
+
+// retiredRecords reports a snapshot that still holds records of retired kinds.
+// Only a device's local migration can fold them (repository remotes, membership
+// subdirectories, Task credential mappings) into Projects and Profiles: a
+// device that already has the catalog migrates it and publishes the result,
+// so a new device must not join from the unconverted snapshot.
+func retiredRecords(files map[string][]byte) bool {
+	for path, b := range files {
+		if retiredRecord(path, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// legacyChangesCovered reports whether every legacy fact that only a local
+// migration can convert is the same in head as in base: retired records
+// (repository remotes, membership subdirectories, Task credential
+// requirements) and the legacy mapping fields of configurations. Snapshot
+// decoding drops those, so a change to them since base would be lost.
+func legacyChangesCovered(base, head map[string][]byte) bool {
+	for _, files := range []map[string][]byte{base, head} {
+		for path, b := range files {
+			if retiredRecord(path, b) && !bytes.Equal(base[path], head[path]) {
+				return false
+			}
+		}
+	}
+	for path, b := range head {
+		if strings.HasPrefix(path, "records/") && !bytes.Equal(base[path], b) && !slices.Equal(legacyMappings(base[path]), legacyMappings(b)) {
+			return false
+		}
+	}
+	return true
+}
+
+// legacyMappings returns a configuration record's legacy mapping fields as
+// raw JSON, in legacyConfigFields order; nil for any other record.
+func legacyMappings(b []byte) []string {
+	var r struct {
+		Kind    string                     `json:"kind"`
+		Payload map[string]json.RawMessage `json:"payload"`
+	}
+	if json.Unmarshal(b, &r) != nil || r.Kind != "configuration" {
+		return nil
+	}
+	out := make([]string, len(legacyConfigFields))
+	for i, field := range legacyConfigFields {
+		out[i] = string(r.Payload[field])
+	}
+	return out
+}
+
+func retiredRecord(path string, b []byte) bool {
+	if !strings.HasPrefix(path, "records/") {
+		return false
+	}
+	var head struct {
+		Kind string `json:"kind"`
+	}
+	return json.Unmarshal(b, &head) == nil && slices.Contains(retiredKinds, head.Kind)
 }
 
 type snapshotBlob struct {
@@ -500,35 +572,6 @@ func installSnapshot(ctx context.Context, c *sql.Conn, files map[string][]byte, 
 	}
 	return nil
 }
-func indexDoc(ctx context.Context, c *sql.Conn, d ContextDoc) error {
-	if _, err := c.ExecContext(ctx, "DELETE FROM context_fts WHERE id=?", d.ID); err != nil {
-		return err
-	}
-	if d.Deleted {
-		return nil
-	}
-	var subscribed int
-	err := c.QueryRowContext(ctx, "SELECT subscribed FROM project_subscriptions WHERE project_id=?", d.Scope.ID).Scan(&subscribed)
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if err == nil && subscribed == 0 {
-		return nil
-	}
-	visible, err := projectDoc(d, true)
-	if err != nil {
-		return err
-	}
-	content := visible.Title + " " + visible.Purpose + " " + visible.Source
-	if visible.Summary != nil {
-		content += " " + *visible.Summary
-	}
-	if visible.Body != nil {
-		content += " " + *visible.Body
-	}
-	_, err = c.ExecContext(ctx, "INSERT INTO context_fts VALUES(?,?,?)", d.ID, d.Scope.ID, content)
-	return err
-}
 func (a App) Join(ctx context.Context, remote, branch string, subscriptions []string, all bool) (SyncResult, error) {
 	r := SyncResult{Boundary: plaintextBoundary, State: "pending"}
 	remote, _, err := syncRemote(remote)
@@ -577,6 +620,9 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 	if err != nil {
 		return r, err
 	}
+	if retiredRecords(files) {
+		return r, Fail("migration-required", "the Workspace was last published by a CtxFerry version before Profile environments; upgrade a device that already has it and sync once, then join")
+	}
 	w, records, err := validateSnapshot(files, "", "")
 	if err != nil {
 		return r, err
@@ -586,7 +632,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 	for _, selector := range subscriptions {
 		found := false
 		for id, r := range records {
-			if r.Kind == "project" && !r.Deleted && (id == selector || r.Value.Slug == selector) {
+			if r.Kind == "project" && !r.Deleted && (id == selector || r.Project.Slug == selector) {
 				selected[id] = true
 				found = true
 			}
@@ -613,7 +659,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		if _, err := c.ExecContext(ctx, "INSERT INTO workspace VALUES(1,?,?)", w.WorkspaceID, stamp); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, "INSERT INTO device VALUES(1,?,?,?,?,?)", uuid.NewString(), name, runtime.GOOS, runtime.GOARCH, stamp); err != nil {
+		if _, err := c.ExecContext(ctx, "INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,?,?,?,?,?)", uuid.NewString(), name, runtime.GOOS, runtime.GOARCH, stamp); err != nil {
 			return err
 		}
 		if _, err := c.ExecContext(ctx, "INSERT INTO sync_state(singleton,epoch) VALUES(1,?)", w.Epoch); err != nil {
@@ -638,7 +684,18 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		if err := saveSyncHistory(ctx, c, history); err != nil {
 			return err
 		}
-		return saveBaseline(ctx, c, files, head, true)
+		if err := saveBaseline(ctx, c, files, head, true); err != nil {
+			return err
+		}
+		// Publish this device's summary with the next sync.
+		device, err := readDevice(ctx, c)
+		if err != nil {
+			return err
+		}
+		if err := saveDeviceSummary(ctx, c, device); err != nil {
+			return err
+		}
+		return queueChanges(ctx, c)
 	})
 	r.Config = &conf
 	r.Head = head
@@ -656,38 +713,6 @@ func fetchSnapshot(ctx context.Context, dir string, c SyncConfig) (string, map[s
 	}
 	files, err := readSnapshot(ctx, dir, head)
 	return head, files, err
-}
-func reindex(ctx context.Context, c *sql.Conn) error {
-	rows, err := c.QueryContext(ctx, "SELECT r.metadata,b.body FROM records r JOIN context_bodies b ON b.record_id=r.id")
-	if err != nil {
-		return err
-	}
-	docs := []ContextDoc{}
-	for rows.Next() {
-		var raw, body string
-		if err = rows.Scan(&raw, &body); err != nil {
-			rows.Close()
-			return err
-		}
-		var d ContextDoc
-		if err = decodeContext(raw, &d); err != nil {
-			rows.Close()
-			return err
-		}
-		d.Body = &body
-		docs = append(docs, d)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if err = indexDoc(ctx, c, d); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err error) {
@@ -726,6 +751,15 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
+	// A snapshot from a client before ADR 0002 is republished without its
+	// retired records even when nothing else changed, so new devices can join.
+	retired := retiredRecords(remote)
+	var fetched map[string][]byte
+	if retired {
+		// validateSnapshot drops retired records from remote; the legacy
+		// coverage check below needs them.
+		fetched = maps.Clone(remote)
+	}
 	workspace, records, err := validateSnapshot(remote, conf.WorkspaceID, "")
 	if err != nil {
 		return result, err
@@ -739,6 +773,17 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	}
 	if !extends {
 		return result, Fail("history-rewritten", "remote head no longer extends confirmed history")
+	}
+	if retired && head != confirmed {
+		// This device's upgrade folded only the legacy records it had at
+		// its confirmed head; a client before ADR 0002 published after it.
+		base, err := backend.Snapshot(ctx, confirmed)
+		if err != nil {
+			return result, err
+		}
+		if !legacyChangesCovered(base, fetched) {
+			return result, Fail("migration-required", "a device running a CtxFerry version before Profile environments published Project topology or credential mappings after this device last synced; upgrade that device and sync it first")
+		}
 	}
 	epochChanged := workspace.Epoch != epoch
 	if epochChanged {
@@ -910,7 +955,8 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 					return Fail("record-collision", "remote artifact collides with a local-only registration")
 				}
 			}
-			var kind, projectID, storage string
+			var kind, storage string
+			var projectID sql.NullString
 			e := c.QueryRowContext(ctx, `SELECT kind,project_id,json_extract(metadata,'$.policy.storage') FROM records WHERE id=?`, id).Scan(&kind, &projectID, &storage)
 			if e == sql.ErrNoRows {
 				continue
@@ -918,7 +964,11 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 			if e != nil {
 				return e
 			}
-			if storage != "shared" || r.Kind != kind || r.Scope != (Scope{"project", projectID}) {
+			scopeMismatch := projectID.Valid
+			if r.Scope.Kind == "project" {
+				scopeMismatch = projectID.String != r.Scope.ID
+			}
+			if storage != "shared" || r.Kind != kind || scopeMismatch {
 				return Fail("record-collision", "remote record collides with local work of a different scope, kind or policy")
 			}
 		}
@@ -957,7 +1007,7 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && !retired {
 		// Held operations stay queued, as a later status read reports.
 		result.Head = head
 		result.Pending = len(ops)

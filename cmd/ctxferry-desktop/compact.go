@@ -9,16 +9,15 @@ import (
 func (d *desktop) compactActionBar(c *ui.Context) {
 	var build func()
 	switch {
-	case d.route.Page == pageProjects && d.project.editor.open && d.project.editor.preview != nil:
+	case d.route.Page == pageProjects && d.project.editor.open && d.project.editor.review:
 		p := &d.project
-		preview := *p.editor.preview
+		_, scope := p.writeScope()
 		build = func() {
-			confirmToken(c, confirmSpec{tokenLabel: "preview token", token: preview.PreviewID})
 			ui.Spacer(c)
 			ui.Button(c, "Cancel").OnClick(func() { p.editor.open = false })
-			label := "Save to " + layerLabel(p.layer)
+			label := "Save to " + configScopeLabel(scope)
 			if p.editor.reset {
-				label = "Remove from " + layerLabel(p.layer)
+				label = "Remove from " + configScopeLabel(scope)
 			}
 			ui.PrimaryButton(c, label).Disabled(p.busy).OnClick(p.applyChange)
 		}

@@ -29,11 +29,8 @@ type conflictPage struct {
 }
 
 type conflictDraft struct {
-	input         app.ResolutionInput
-	summary       string
-	observedAt    string
-	bodyHidden    bool
-	summaryHidden bool
+	input   app.ResolutionInput
+	summary string
 }
 
 func (d *desktop) writingConflict() bool {
@@ -72,8 +69,7 @@ func (d *desktop) loadConflict() {
 			p.err = "The record changed after comparison. The latest versions are loaded; choose the resolution again."
 			p.choice = ""
 			if p.draft != nil {
-				p.draft.input.Policy.AgentDisclosure = ""
-				p.err += " Your document draft is preserved; review it and choose disclosure again."
+				p.err += " Your document draft is preserved; review it before choosing again."
 			}
 		} else {
 			p.err = ""
@@ -117,18 +113,9 @@ func (p *conflictPage) startDraft() {
 	data, _ := json.Marshal(fields)
 	// The core projects these fields from the validated Context envelope.
 	_ = json.Unmarshal(data, &draft.input)
-	draft.input.Policy = v.Policy
-	if p.detail.Local != nil && p.detail.Remote != nil && p.detail.Local.Policy != p.detail.Remote.Policy {
-		draft.input.Policy.AgentDisclosure = ""
-	}
 	if draft.input.Summary != nil {
 		draft.summary = *draft.input.Summary
 	}
-	if draft.input.ObservedAt != nil {
-		draft.observedAt = *draft.input.ObservedAt
-	}
-	draft.bodyHidden = v.Policy.AgentDisclosure != "full"
-	draft.summaryHidden = v.Policy.AgentDisclosure == "reference" || v.Policy.AgentDisclosure == "local-tool"
 	p.draft = draft
 }
 
@@ -140,21 +127,13 @@ func (p *conflictPage) canConfirm() bool {
 		return true
 	}
 	return p.choice == "edit" && p.editSource() != nil && p.draft != nil &&
-		p.draft.input.Policy.AgentDisclosure != "" &&
-		strings.TrimSpace(p.draft.input.Title) != "" &&
-		strings.TrimSpace(p.draft.input.Purpose) != "" &&
-		strings.TrimSpace(p.draft.input.Source) != ""
+		strings.TrimSpace(p.draft.input.Title) != ""
 }
 
 func (draft *conflictDraft) replacement() ([]byte, error) {
 	input := draft.input
 	if input.Summary != nil || draft.summary != "" {
 		input.Summary = &draft.summary
-	}
-	if draft.observedAt == "" {
-		input.ObservedAt = nil
-	} else {
-		input.ObservedAt = &draft.observedAt
 	}
 	data, err := json.Marshal(input)
 	if err == nil && (len(input.Body) > app.BodyLimit || len(data) > app.BodyLimit+app.MetadataLimit) {

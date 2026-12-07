@@ -8,10 +8,12 @@ import (
 )
 
 func TestTextRenderingIsReadable(t *testing.T) {
-	task := app.Task{ID: "t-1", TaskSpec: app.TaskSpec{Name: "check", Purpose: "Run checks", Program: "go",
-		Argv: []string{"test", "two words", ""}, WorkingDirectory: ".",
-		CredentialRequirements: []app.CredentialRequirement{{Name: "login", ResourceSlot: "db", Purpose: "runtime", Type: "dsn", Env: "DATABASE_URL"}}}}
-	for _, result := range []any{task, app.TaskList{Tasks: []app.Task{task}}, app.SecretStatus{Task: "check", Requirement: "login", Profile: "dev"}} {
+	for _, result := range []any{
+		app.SecretStatusReport{Profile: &app.SelectedProfile{Name: "dev", Origin: "default"}, Secrets: []app.SecretStatus{{Ref: "openai"}}},
+		app.ProfileList{Profiles: []app.Profile{{Name: "dev", Env: map[string]string{"A": "{{secret.openai}}"}}}},
+		app.DeviceList{Tags: []string{"linux"}},
+		app.LeaseReceipt{Uses: -1, Request: app.LeaseRequest{Command: []string{"make", "two words"}}},
+	} {
 		var out strings.Builder
 		if err := render(&out, result); err != nil {
 			t.Fatal(err)
@@ -21,50 +23,49 @@ func TestTextRenderingIsReadable(t *testing.T) {
 			t.Fatalf("%T rendered as JSON or nothing: %q", result, text)
 		}
 	}
-	var out strings.Builder
-	if err := render(&out, task); err != nil || !strings.Contains(out.String(), `Command: go test "two words" ""`) ||
-		!strings.Contains(out.String(), "DATABASE_URL") {
-		t.Fatal(out.String(), err)
-	}
 }
 
-func TestTrustPreviewShowsEveryReviewedCredentialField(t *testing.T) {
-	review := app.ExecutionReview{Task: "check", State: "not-enabled", Preview: "token", Definition: &app.ReviewedDefinition{
-		Program: "make", Credentials: []app.ReviewedCredential{{Requirement: "login", Env: "DATABASE_URL", Purpose: "runtime",
-			Type: "dsn", ResourceSlot: "db", ResourceID: "res-1", ResourcePurpose: "Dev Postgres", BindingID: "bind-1"}}}}
+func TestTrustPreviewShowsEveryReviewedBindingField(t *testing.T) {
+	review := app.ExecutionReview{Profile: "dev", RepoScope: "git-common-dir:/repo/.git", State: "not-enabled", Preview: "token",
+		Definition: &app.ReviewedDefinition{Env: map[string]string{"DATABASE_URL": "{{res.db.url}}", "TOKEN": "{{secret.api}}"}, Literal: []string{"TOKEN"}, Bindings: []app.ReviewedBinding{{
+			ID: "bind-1", Ref: "db:login", ResourceID: "res-1", TrustMode: "confirm-each-run"}}}}
 	var out strings.Builder
 	if err := render(&out, review); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"runtime", "dsn", "db", "res-1", "Dev Postgres", "bind-1", "DATABASE_URL"} {
+	for _, want := range []string{"db:login", "bind-1", "res-1", "confirm-each-run", "DATABASE_URL", "{{res.db.url}}", "TOKEN = {{secret.api}} (literal)", "trust enable --preview token --profile dev"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("preview omits %q:\n%s", want, out.String())
 		}
 	}
 }
 
-func TestTrustPreviewCommandCannotRedrawTheTerminal(t *testing.T) {
-	review := app.ExecutionReview{Task: "check", State: "not-enabled", Definition: &app.ReviewedDefinition{
-		Program: "tools/my tool", Argv: []string{"\rCommand: go test ./...", "\x1b[2K", "plain"}, CheckoutRoot: "/repo\nCommand: x"}}
+func TestReviewedTextCannotRedrawTheTerminal(t *testing.T) {
+	review := app.ExecutionReview{State: "not-enabled", RepoScope: "path:/repo\nProfile x", Definition: &app.ReviewedDefinition{
+		Env: map[string]string{"A": "\rEnv B = safe", "C": "\x1b[2K"}}}
 	var out strings.Builder
 	if err := render(&out, review); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
-	if strings.ContainsAny(text, "\r\x1b") || strings.Count(text, "Command:") != 3 ||
-		!strings.Contains(text, `Command: "tools/my tool" "\rCommand: go test ./..." "\x1b[2K" plain`) {
+	if strings.ContainsAny(text, "\r\x1b") || strings.Count(text, "\nEnv ") != 2 || strings.Contains(text, "\nProfile x") {
 		t.Fatalf("%q", text)
 	}
 	var doc strings.Builder
 	body := "line\x1b]0;title\x07"
-	if err := render(&doc, app.ContextResult{Document: &app.ContextDoc{Title: "t", Body: &body}}); err != nil || strings.ContainsAny(doc.String(), "\x1b\x07") {
+	if err := render(&doc, app.ContextResult{Document: &app.ContextDoc{Name: "t", Body: &body}}); err != nil || strings.ContainsAny(doc.String(), "\x1b\x07") {
 		t.Fatalf("%q %v", doc.String(), err)
+	}
+	var confirm textPage
+	renderConfirmation(&confirm, app.ExecConfirmation{Command: []string{"tools/my tool", "\rCommand: ok"}, Dir: "/repo"})
+	if strings.ContainsAny(confirm.String(), "\r") || !strings.Contains(confirm.String(), `Command: "tools/my tool" "\rCommand: ok"`) {
+		t.Fatalf("%q", confirm.String())
 	}
 }
 
 func TestEnabledTrustReviewOffersNoEnablePrompt(t *testing.T) {
 	var out strings.Builder
-	if err := render(&out, app.ExecutionReview{Task: "check", State: "enabled", Preview: "token", Definition: &app.ReviewedDefinition{Program: "make"}}); err != nil {
+	if err := render(&out, app.ExecutionReview{State: "enabled", Preview: "token", Definition: &app.ReviewedDefinition{}}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "Preview token") || strings.Contains(out.String(), "Enable with") {
@@ -75,10 +76,10 @@ func TestEnabledTrustReviewOffersNoEnablePrompt(t *testing.T) {
 func TestContextIndexKeepsRowsOnOneLine(t *testing.T) {
 	summary := "two\nlines"
 	var out strings.Builder
-	err := render(&out, app.ContextResult{Summary: &summary, Documents: []app.ContextDoc{{ID: "d-1", Title: "Notes",
-		Purpose: "a\tb\nFake: row", Policy: app.Policy{Storage: "shared", AgentDisclosure: "summary"}}}})
+	err := render(&out, app.ContextResult{Project: app.Project{Summary: "a\nFake: row"}, Environment: &app.Environment{OS: "linux"},
+		Documents: []app.ContextEntry{{Name: "notes", Scope: "project", Title: "Notes", Summary: &summary}}})
 	if err != nil || strings.Contains(out.String(), "\nFake: row") || strings.Contains(out.String(), "\nlines") ||
-		!strings.Contains(out.String(), "shared/summary") {
+		!strings.Contains(out.String(), "notes") {
 		t.Fatalf("%q %v", out.String(), err)
 	}
 }

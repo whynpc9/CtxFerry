@@ -1,130 +1,109 @@
 ---
-title: Context 文档与 Profile
+title: Context 文档与配置
 ---
 
 [English](../context.md) · 简体中文
 
-Context 文档保存 Project 笔记、约定和摘要。读取默认使用本地 catalog，因此可以离线工作，也不需要凭据 Provider。
+Context 文档保存不属于代码仓库的笔记、约定和运行手册。配置保存偏好设置和普通环境变量。两者都按作用域（scope）解析，读取本地 catalog，可以离线工作，也不需要凭据 Provider。
 
-## 编写笔记
+## 编写文档
 
-首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <uuid-or-slug>` 显式选择已订阅 Project。
-
-创建一个 UTF-8 Markdown 文件，例如 `notes.md`，然后显式选择存储和披露策略：
+首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <slug-or-uuid>`。带 `--scope global` 或 `--scope tag:<name>` 的 `put`、`get` 和 `delete` 不需要 Project。
 
 ```sh
-ctxferry context put --title 'Development workflow' --purpose notes \
-  --source 'Team-maintained notes' --summary 'Build and test conventions' \
-  --body-file notes.md --storage local-only --disclosure summary --format json
+ctxferry context put workflow --title "Development workflow" \
+  --summary "Build and test conventions" --file notes.md
+ctxferry context put release --body "Tag from main after CI passes."
+ctxferry context put style --scope global --body "Prefer small pull requests."
+ctxferry context put dotnet --scope tag:dotnet --file dotnet-conventions.md
+ctxferry context put scratch --local --body "Only on this laptop."
 ```
 
-记录简短笔记时只需要标题和正文。新文档默认使用 `--purpose note`、`--source 'ctxferry CLI'`、`--storage local-only` 和 `--disclosure full`，`--body` 可直接传入 Markdown：
+文档通过名称寻址。名称是小写 slug，在其作用域内唯一。文档 ID 也可以寻址文档，因此名称不能是 UUID：
 
-```sh
-ctxferry context put --title 'Release checklist' --body 'Tag from main after CI passes.'
-```
-
-替换已有文档会替换所有字段，因此替换时不使用默认值：需要再次传入用途、来源、存储和披露策略。
-
-成功回执位于 `data.document` 下，包含新文档的 `id` 和 `revision`。它包含元数据，不包含正文。保留 ID 供 `get` 使用，保留修订供后续替换使用。
-
-存储和披露回答的是不同问题：
-
-- `local-only` 将文档保留在此设备上。
-- `shared` 使完整正文可以发布到私有同步仓库。写入本身不会上传。
-- 披露控制面向代理的 CLI 查询返回什么；它不限制发布，也不是文件系统或操作系统隔离。
-
-| 披露 | `context get` 返回 | 可搜索字段 |
-| --- | --- | --- |
-| `full` | 元数据、显式摘要和正文 | 元数据、摘要和正文 |
-| `summary` | 元数据和显式摘要 | 元数据和摘要 |
-| `reference` | 元数据和 UUID 引用 | 元数据 |
-| `local-tool` | 元数据和 UUID 引用 | 元数据 |
-
-标题、用途和来源在每种模式下都可见。请显式提供 `--source`；CtxFerry 不会根据正文路径推断。`local-tool` 会记录策略，但不提供会揭示正文的工具执行命令。以你的操作系统用户身份运行的进程仍可能访问本地应用文件，因此 Context 不是 Secret 存储。
-
-## 读取、搜索和分页
-
-使用 `put` 返回的 ID；如果没有其他文档同名，也可以使用文档的完整标题：
-
-```sh
-ctxferry context show --format json
-ctxferry context get <document-uuid> --format json
-ctxferry context get 'Development workflow' --format json
-ctxferry context search 'build test' --format json
-```
-
-`show` 返回已配置时的 Project 摘要、当前执行环境、选定 Profile，以及文档、Resource 用途和 Task 入口的索引。它绝不返回文档正文。`get` 返回该文档披露策略允许的字段。
-
-`search` 将所有单词视为必须匹配的字面搜索词。它只搜索披露允许的字段，也可以返回匹配的 Task 名称。搜索输入最多 1024 字节，结果最多 100 条。结果包含元数据和获准披露的摘要，不包含正文片段。
-
-一个 `show` 响应最多输出 8192 字节，包括 JSON 外层或文本渲染。如果报告 `truncated: true`，请使用返回的游标继续：
-
-```sh
-ctxferry context show --cursor <nextCursor> --format json
-```
-
-分页是实时视图；请求之间的写入可能影响后续页面。配置同步后，为 `show`、`get` 或 `search` 添加 `--sync`，可以在读取前等待一次成功同步。不带该参数时，响应会在可用时包含本地最后已知的同步时间。
-
-具有 `--purpose project-summary` 的文档提供 Project 摘要。Reference 和 local-tool 披露会隐藏该摘要。CtxFerry 绝不会根据正文生成摘要。读者需要新鲜度到期时间时，将 `--valid-until` 设置为 RFC3339 时间戳；否则新鲜度保持 `unknown`。
-
-## 安全替换文档
-
-替换需要文档 ID、当前修订和完整的新文档，包括策略和正文：
-
-```sh
-ctxferry context put <document-uuid> --if-revision <current-revision> \
-  --title 'Development workflow' --purpose notes \
-  --source 'Team-maintained notes' --summary 'Updated build conventions' \
-  --body-file notes.md --storage local-only --disclosure summary --format json
-```
-
-如果其他写入方先修改了文档，命令返回 `revision-conflict`，不会覆盖其工作。请读取当前版本、检查变更，并使用其修订重试。成功替换会保留文档 ID，并创建新的修订和操作 ID。
-
-Markdown 正文必须是有效 UTF-8，且最多 1 MiB。结构化元数据另有 256 KiB 限制。使用 `--body-file -` 从标准输入读取正文。较大的显式摘要使用 `--summary-file` 替代 `--summary`；两个参数互斥。
-
-删除、墓碑和恢复较早共享版本，请参阅[恢复](recovery.md#删除或恢复一篇共享文档)。并发共享编辑请参阅[解决记录冲突](recovery.md#解决记录冲突)。
-
-## 解析普通配置和 Profile 覆盖
-
-Profile 选择普通配置和显式 Task 映射。它们不会覆盖代理指令文件优先级，也不会授予 Provider 权限。
-
-以下示例设置每种支持的值，然后解释结果：
-
-```sh
-ctxferry config set parallelism 2 --layer global
-ctxferry config set timeoutSeconds 60 --layer project
-ctxferry profile create development
-ctxferry config set parallelism 4 --layer profile --profile development
-ctxferry profile select development
-ctxferry config set workingDirectory '"tools"' --layer checkout
-ctxferry context explain --format json
-```
-
-字段名必须精确，传给 `config set` 的值是 JSON。因此字符串值 `"tools"` 两侧的引号必不可少。
-
-| 字段 | 接受的值 |
+| 作用域 | 适用于 |
 | --- | --- |
-| `parallelism` | 1 到 1024 的整数 |
-| `timeoutSeconds` | 1 到 86400 的整数 |
-| `workingDirectory` | 相对于 Checkout 的斜杠路径，或在 device 或 checkout 层使用的设备本地绝对路径 |
+| `project`（默认） | 当前 Project |
+| `tag:<name>` | 带有该[标签](getting-started.md#描述-project)的所有 Project |
+| `global` | Workspace 中的所有 Project |
 
-每个字段独立按以下顺序继承：
+`put` 创建文档或替换其正文。替换时保留标题和摘要，除非再次传入。`--file -` 从标准输入读取正文。正文必须是有效的 UTF-8 Markdown，最大 1 MiB。
 
-**global → Project → 显式选择的 Profile → device → 当前 checkout。**
+文档会同步到你的其他设备；`--local` 让文档只保留在此设备上。文档中的所有内容对 Agent 可见，不存在隐藏的披露模式。Secret 应保存在 [SecretBinding](credentials.md) 中，切勿写入文档。
 
-`context explain` 报告每个有效值及其来源层，并在此设备上解析工作目录。目录必须存在；共享路径必须位于当前 Checkout 内。使用 `context explain --profile <name>` 可以为单次调用选择 Profile，而不更改已保存选择。
-
-移除覆盖可以恢复继承，也可以清除本地 Profile 选择：
+## 读取、搜索与分页
 
 ```sh
-ctxferry config unset workingDirectory --layer checkout
-ctxferry profile clear
-ctxferry context explain --format json
+ctxferry context show --json
+ctxferry context get workflow --json
+ctxferry context get style --scope global
+ctxferry context search "build test" --json
 ```
 
-Global、Project 和 Profile 配置参与共享 catalog。Device 和 Checkout 覆盖以及已保存的 Profile 选择保留在本地存储中。有效配置解释按需计算，不会作为另一条配置记录同步。
+`get` 依次在 Project 作用域、Project 的各个标签和 global 中查找名称，因此同名的 Project 文档会覆盖标签或 global 文档。`--scope` 只读取一个作用域。`search` 把每个词作为字面量，在名称、标题、摘要和正文中匹配；输入最多 1024 字节，结果最多 100 条，更多结果通过游标获取。
+
+`show` 是 Agent 的入口页。第 1 页报告：
+
+- `project`：ID、slug、摘要和标签；
+- `environment`：此设备及其标签、操作系统和架构、工作目录、Git 分支，以及当前生效的 Profile 及其来源；
+- `topology`：此 Project 在本机的检出目录，以及每个关联 Project 的本地路径、`not-checked-out` 或 `not-subscribed`；
+- `preferences`：生效的 `workflow.*` 和 `agent.*` 值及其作用域；
+- `profiles`：每个 Profile 的分支模式及其引用的 Resource 和 Secret；
+- `resources`（名称、标签、路由状态、用途）和 `documents`（名称、作用域、标题、摘要）索引。
+
+它从不包含文档正文。每页最多 8192 字节（包括信封）。当它报告 `truncated: true` 时，用游标继续读取索引：
+
+```sh
+ctxferry context show --cursor <nextCursor> --json
+```
+
+页面内容过多时，长文本会被缩短，Profile 只保留名称。如果仍然放不下，`profilesOmitted` 会统计未列出的 Profile 数量；`ctxferry profile list` 会显示全部 Profile。
+
+`--explain` 列出设置每个偏好的所有作用域，`--profile <name>` 在单次调用中把另一个 Profile 显示为生效 Profile。配置同步后，可以给 `show`、`get` 或 `search` 添加 `--sync`，在读取前等待一次成功的同步。
+
+## 安全地替换或删除
+
+```sh
+ctxferry context put workflow --if-revision <revision> --file notes.md
+ctxferry context delete workflow --if-revision <revision>
+```
+
+`--if-revision` 是可选的。使用它时，如果存在并发修改，命令会以 `revision-conflict` 失败，而不会覆盖另一处编辑；读取当前版本后重试。关于墓碑和恢复早期共享版本，请参阅[恢复](recovery.md#删除或恢复一篇共享文档)。
+
+## 导入笔记
+
+```sh
+ctxferry context import ./private-notes.md --scan
+ctxferry context import ./private-notes.md --name team-notes --title "Team notes"
+```
+
+`--scan` 按字段名和类型报告疑似凭据的内容，不执行导入。导入会重新扫描要保存的字节，若存在发现项则拒绝导入，除非用 `--accept-field <name>` 逐个接受字段。名称默认取自文件名。
+
+## 配置
+
+配置键通过五个作用域解析，后面的作用域覆盖前面的：
+
+**`global` → `tag:<name>` → `project` → `profile:<name>` → `local`**
+
+```sh
+ctxferry config set workflow.test "go test ./..."
+ctxferry config set agent.review "two reviewers" --scope global
+ctxferry config set env.LOG_LEVEL debug --scope profile:dev
+ctxferry config set agent.model fast --scope local
+ctxferry config set workflow.limits '{"parallel":4}' --json
+ctxferry config show --explain
+ctxferry config unset agent.model --scope local
+```
+
+| 键 | 用途 |
+| --- | --- |
+| `workflow.*`、`agent.*` | 面向人和 Agent 的偏好；`context show` 会列出它们。 |
+| `env.<NAME>` | 由 `exec` 交付的普通环境变量。 |
+
+`--scope` 默认为 `project`。值是字符串；使用 `--json` 时，有效的 JSON 值按 JSON 存储。单个值最多 16 KiB，单个作用域的记录最多 64 KiB。看起来像凭据的值会以 `secret-detected` 失败。当 Project 的两个标签对同一个键设置了不同的值，且没有更高的作用域决定它时，`config show` 报告 `ambiguous-config`。
+
+`config show` 报告每个生效值及其作用域；`--explain` 还会列出它覆盖的较低作用域。global、标签、Project 和 Profile 配置会同步；`local` 作用域只保留在此设备上。Profile 本身、其分支模式和环境模板见 [Profile、Resource 与 exec](profiles-and-resources.md)。
 
 ## 后续步骤
 
-继续阅读 [Resource 和 Task](tasks-and-resources.md)，将索引中的服务用途和 Task 入口转化为显式本地操作。需要将共享 Context 发送到另一台设备时，使用[私有同步](sync.md)。
+继续阅读 [Profile、Resource 与 exec](profiles-and-resources.md)，使用已路由的服务和 Secret 运行命令。当共享 Context 需要到达另一台设备时，使用[私有同步](sync.md)。

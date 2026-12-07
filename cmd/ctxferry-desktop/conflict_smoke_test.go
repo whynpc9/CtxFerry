@@ -55,12 +55,12 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	require(err)
 	put := func(device app.App, checkout, id, revision, body string) *app.ContextDoc {
 		t.Helper()
-		r, err := device.PutContext(ctx, "", checkout, app.PutContext{
-			ID: id, IfRevision: revision, Body: body, Title: "测试环境说明",
-			Purpose: "notes", Source: "fixture", Storage: "shared", Disclosure: "full",
+		title := "测试环境说明"
+		r, err := device.PutContext(ctx, "", checkout, app.ContextInput{
+			Name: "test-env", IfRevision: revision, Body: body, Title: &title,
 		})
 		require(err)
-		return r.Document
+		return &r.Document
 	}
 	base := put(remote, remoteCheckout, "", "", "共同正文")
 	_, err = remote.EnableSync(ctx, remoteURL, branch)
@@ -71,7 +71,7 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	require(err)
 	_, err = local.Join(ctx, remoteURL, branch, nil, true)
 	require(err)
-	_, err = local.BindProjectWith(ctx, localCheckout, "", "fixture", "", nil)
+	_, err = local.BindProjectWith(ctx, localCheckout, "", "fixture", "")
 	require(err)
 	put(local, localCheckout, base.ID, base.Revision, "本机正文")
 	peer := put(remote, remoteCheckout, base.ID, base.Revision, "远端正文")
@@ -163,14 +163,11 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	}
 
 	click("Replace document")
-	// A new decision on the disclosure range is required after versions advance.
-	click("Select Agent disclosure")
-	click("full")
 	click("Confirm Replace document")
 	applyUpdate()
 	applyUpdate()
 	visible(conflictReceipt)
-	resolved, err := local.QueryContext(ctx, "", localCheckout, "get", base.ID, "")
+	resolved, err := local.GetContext(ctx, "", localCheckout, base.ID, "")
 	require(err)
 	doc := resolved.Document
 	if doc.Body == nil || *doc.Body != newBody || doc.PreviousRevision != peer.Revision ||
@@ -190,7 +187,7 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	require(err)
 	_, err = remote.Sync(ctx)
 	require(err)
-	reloaded, err := remote.QueryContext(ctx, "", remoteCheckout, "get", base.ID, "")
+	reloaded, err := remote.GetContext(ctx, "", remoteCheckout, base.ID, "")
 	require(err)
 	if reloaded.Document.Revision != doc.Revision || *reloaded.Document.Body != newBody {
 		t.Fatalf("peer did not receive resolved revision: %+v", reloaded.Document)

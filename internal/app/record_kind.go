@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"path/filepath"
-	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -29,8 +26,13 @@ type recordKind struct {
 	references func(r remoteRecord, records map[string]remoteRecord) bool
 	// dependencies are the record IDs, besides a Project scope, that r needs.
 	dependencies func(r remoteRecord) []string
-	// uniqueKey names a workspace-wide uniqueness constraint r participates in.
+	// uniqueKey names a workspace-wide uniqueness constraint r participates
+	// in; a snapshot holding two live records with one key is invalid.
 	uniqueKey func(r remoteRecord) string
+	// heldKeys name further uniqueness constraints that a published snapshot
+	// may already break (data from before the constraint existed). Sync
+	// still holds a pending record that would add a collision.
+	heldKeys func(r remoteRecord) []string
 	// install writes the local projection of r.
 	install func(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error
 	// exportIdentity tracks the exported revision in export_identities.
@@ -45,10 +47,14 @@ var recordKinds []recordKind
 
 func init() {
 	recordKinds = []recordKind{
-		projectKind, repositoryKind, membershipKind, contextKind, configurationKind,
-		resourceKind, taskKind, secretBindingRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
+		projectKind, deviceRecordKind, contextKind, configurationKind,
+		resourceKind, secretBindingRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
 	}
 }
+
+// retiredKinds were removed by ADR 0002. Their records are dropped from
+// fetched snapshots, so the next publication removes them from the remote.
+var retiredKinds = []string{"repository", "membership", "task"}
 
 func lookupKind(name string) (recordKind, bool) {
 	for _, k := range recordKinds {
@@ -76,6 +82,23 @@ func uniquenessKey(r remoteRecord) string {
 	return ""
 }
 
+// heldUniquenessKeys returns r's heldKeys.
+func heldUniquenessKeys(r remoteRecord) []string {
+	if k, ok := lookupKind(r.Kind); ok && k.heldKeys != nil {
+		return k.heldKeys(r)
+	}
+	return nil
+}
+
+// uniquenessKeys returns every uniqueness key the sync planner enforces for r.
+func uniquenessKeys(r remoteRecord) []string {
+	keys := heldUniquenessKeys(r)
+	if key := uniquenessKey(r); key != "" {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
 // snapshotCheck carries cross-record state while a snapshot is validated.
 type snapshotCheck struct {
 	workspace       workspaceFormat
@@ -97,63 +120,90 @@ func liveRecord(records map[string]remoteRecord, id, kind string) bool {
 	return ok && r.Kind == kind && !r.Deleted
 }
 
-func strictPayload(r remoteRecord, v any) error { return strictJSON(r.Data, v) }
-
 func installEnvelope(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
 	b, err := json.Marshal(r.publishedEnvelope)
 	if err != nil {
 		return err
 	}
-	_, err = c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", r.ID, r.Scope.ID, r.Kind, string(b))
+	_, err = c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", r.ID, scopeProjectID(r.Scope), r.Kind, string(b))
 	return err
 }
 
-func noTaskDependencyErrors(r remoteRecord, records map[string]remoteRecord) bool {
-	return len(invalidTaskDependencies(r, records)) == 0
+// scopeProject is the records.project_id of a scope: NULL outside a Project.
+func scopeProjectID(s Scope) any {
+	if s.Kind == "project" {
+		return s.ID
+	}
+	return nil
+}
+
+func noInvalidDependencies(r remoteRecord, records map[string]remoteRecord) bool {
+	return len(invalidDependencies(r, records)) == 0
+}
+
+// invalidDependencies checks the relationships, not only the existence, of a
+// record's live dependencies. The planner uses these IDs to hold pending
+// operations that broke them.
+func invalidDependencies(r remoteRecord, records map[string]remoteRecord) []string {
+	var invalid []string
+	switch r.Kind {
+	case secretBindingKind:
+		if id := r.SecretBinding.ResourceID; id != "" {
+			resource := records[id]
+			if resource.Kind != "resource" || resource.Deleted || resource.Policy.Storage != "shared" || resource.Scope != r.Scope {
+				invalid = append(invalid, id)
+			}
+		}
+	case "resource":
+		if id := r.Resource.ParentID; id != "" {
+			parent := records[id]
+			if parent.Kind != "resource" || parent.Deleted || parent.Policy.Storage != "shared" || parent.Scope != r.Scope || parent.Resource.ParentID != "" {
+				invalid = append(invalid, id)
+			}
+		}
+	}
+	return invalid
 }
 
 var projectKind = recordKind{
 	name:  "project",
 	table: "projects",
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return decodeProject(payload, &r.Project, &r.legacyProject)
+	},
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		var p Project
-		if err := strictPayload(r, &p); err != nil {
-			return err
-		}
-		if p.ID != r.ID || !validSlug.MatchString(p.Slug) || len(p.Slug) > 63 || !workspaceScope(r, s) {
-			return invalidCatalog()
-		}
-		if _, err := time.Parse(time.RFC3339Nano, p.CreatedAt); err != nil {
+		p := r.Project
+		if p.ID != r.ID || !workspaceScope(r, s) || validateProject(p) != nil || !validTimestamp(p.CreatedAt) {
 			return invalidCatalog()
 		}
 		return nil
 	},
-	uniqueKey: func(r remoteRecord) string { return "slug:" + r.Value.Slug },
+	uniqueKey: func(r remoteRecord) string { return "slug:" + r.Project.Slug },
+	// A checkout is identified by remote and subdir, so two Projects must not
+	// share a pair. Projects converted from before ADR 0002 may already.
+	heldKeys: func(r remoteRecord) []string {
+		keys := make([]string, 0, len(r.Project.Remotes))
+		for _, remote := range r.Project.Remotes {
+			keys = append(keys, "remote:"+remote+"\x00"+r.Project.Subdir)
+		}
+		return keys
+	},
 	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
-		_, err := c.ExecContext(ctx, "INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug", r.ID, r.Value.Slug, r.Value.CreatedAt)
-		return err
+		if r.legacyProject {
+			// A record published before ADR 0002 carries no topology; keep
+			// what this device folded from its retired memberships.
+			_, err := c.ExecContext(ctx, "INSERT INTO projects(id,slug,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug", r.ID, r.Project.Slug, r.Project.CreatedAt)
+			return err
+		}
+		return saveProject(ctx, c, r.Project)
 	},
 	exportIdentity: true,
 	export: func(x *snapshotExport) error {
-		rows, err := x.conn.QueryContext(x.ctx, "SELECT id,slug,created_at FROM projects ORDER BY id")
+		list, err := listProjects(x.ctx, x.conn, true)
 		if err != nil {
 			return err
 		}
-		var projects []Project
-		for rows.Next() {
-			var p Project
-			if err = rows.Scan(&p.ID, &p.Slug, &p.CreatedAt); err != nil {
-				rows.Close()
-				return err
-			}
-			projects = append(projects, p)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		for _, p := range projects {
+		for _, p := range list.Projects {
 			x.projects[p.ID] = true
 			if err = x.add(p.ID, "project", Scope{"workspace", x.conf.WorkspaceID}, p, nil); err != nil {
 				return err
@@ -163,61 +213,37 @@ var projectKind = recordKind{
 	},
 }
 
-var repositoryKind = recordKind{
-	name:  "repository",
-	table: "repositories",
+var deviceRecordKind = recordKind{
+	name:  deviceKind,
+	table: "devices",
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return strictJSON(payload, &r.Device)
+	},
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		var p struct {
-			RemoteAliases []string `json:"remoteAliases"`
-		}
-		if err := strictPayload(r, &p); err != nil {
-			return err
-		}
-		if !workspaceScope(r, s) {
+		if r.Device.ID != r.ID || !workspaceScope(r, s) || !validDeviceSummary(r.Device) {
 			return invalidCatalog()
-		}
-		for _, alias := range r.Value.RemoteAliases {
-			n, e := normalizeRemote("https://" + alias)
-			if e != nil || n != alias {
-				return invalidCatalog()
-			}
 		}
 		return nil
 	},
 	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
-		if _, err := c.ExecContext(ctx, "INSERT OR IGNORE INTO repositories VALUES(?,?)", r.ID, r.Provenance.UpdatedAt); err != nil {
-			return err
-		}
-		if _, err := c.ExecContext(ctx, "DELETE FROM repository_aliases WHERE repository_id=?", r.ID); err != nil {
-			return err
-		}
-		for _, alias := range r.Value.RemoteAliases {
-			if _, err := c.ExecContext(ctx, "INSERT INTO repository_aliases VALUES(?,?)", r.ID, alias); err != nil {
-				return err
-			}
-		}
-		return nil
+		d := r.Device
+		tags, _ := json.Marshal(d.Tags)
+		_, err := c.ExecContext(ctx, `INSERT INTO devices VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+			name=excluded.name,os=excluded.os,arch=excluded.arch,tags=excluded.tags,updated_at=excluded.updated_at`,
+			d.ID, d.Name, d.OS, d.Arch, string(tags), d.UpdatedAt)
+		return err
 	},
 	exportIdentity: true,
 	export: func(x *snapshotExport) error {
-		ids, err := queryStrings(x.ctx, x.conn, "SELECT id FROM repositories ORDER BY id")
+		devices, err := readDeviceSummaries(x.ctx, x.conn)
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			x.repos[id] = true
-		}
-		for _, id := range ids {
-			aliases, err := queryStrings(x.ctx, x.conn, "SELECT remote FROM repository_aliases WHERE repository_id=? ORDER BY remote", id)
-			if err != nil {
-				return err
+		for _, d := range devices {
+			if !validDeviceSummary(d) {
+				return Fail("invalid-record", "invalid device summary")
 			}
-			for _, alias := range aliases {
-				if normalized, e := normalizeRemote("https://" + alias); e != nil || normalized != alias {
-					return Fail("invalid-record", "invalid shared repository alias")
-				}
-			}
-			if err = x.add(id, "repository", Scope{"workspace", x.conf.WorkspaceID}, map[string]any{"remoteAliases": aliases}, nil); err != nil {
+			if err = x.add(d.ID, deviceKind, Scope{"workspace", x.conf.WorkspaceID}, d, nil); err != nil {
 				return err
 			}
 		}
@@ -225,108 +251,49 @@ var repositoryKind = recordKind{
 	},
 }
 
-var membershipKind = recordKind{
-	name:  "membership",
-	table: "memberships",
-	validate: func(r remoteRecord, _ *snapshotCheck) error {
-		var p struct {
-			RepositoryID string `json:"repositoryId"`
-			Subdirectory string `json:"subdirectory"`
-		}
-		if err := strictPayload(r, &p); err != nil {
-			return err
-		}
-		v := r.Value
-		if r.Scope.Kind != "project" || !validUUID(v.RepositoryID) || v.Subdirectory == "" || filepath.IsAbs(v.Subdirectory) || strings.Contains(v.Subdirectory, "..") || strings.Contains(v.Subdirectory, "\\") {
-			return invalidCatalog()
-		}
-		return nil
-	},
-	references: func(r remoteRecord, records map[string]remoteRecord) bool {
-		return liveRecord(records, r.Value.RepositoryID, "repository")
-	},
-	dependencies: func(r remoteRecord) []string { return []string{r.Value.RepositoryID} },
-	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
-		_, err := c.ExecContext(ctx, "INSERT INTO memberships VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id,repository_id=excluded.repository_id,subdirectory=excluded.subdirectory", r.ID, r.Scope.ID, r.Value.RepositoryID, r.Value.Subdirectory)
-		return err
-	},
-	exportIdentity: true,
-	export: func(x *snapshotExport) error {
-		rows, err := x.conn.QueryContext(x.ctx, "SELECT id,project_id,repository_id,subdirectory FROM memberships ORDER BY id")
-		if err != nil {
-			return err
-		}
-		type membership struct{ id, pid, rid, sub string }
-		var all []membership
-		for rows.Next() {
-			var m membership
-			if err = rows.Scan(&m.id, &m.pid, &m.rid, &m.sub); err != nil {
-				rows.Close()
-				return err
-			}
-			all = append(all, m)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		for _, m := range all {
-			if !x.projects[m.pid] || !x.repos[m.rid] || filepath.IsAbs(m.sub) || strings.Contains(m.sub, "..") {
-				return Fail("invalid-reference", "membership has an invalid shared dependency")
-			}
-		}
-		for _, m := range all {
-			if err = x.add(m.id, "membership", Scope{"project", m.pid}, map[string]any{"repositoryId": m.rid, "subdirectory": m.sub}, nil); err != nil {
-				return err
-			}
-		}
-		return nil
-	},
+// validRecordScope reports a workspace, tag or Project scope.
+func validRecordScope(scope Scope, workspace string) bool {
+	switch scope.Kind {
+	case "workspace":
+		return scope.ID == workspace
+	case "tag":
+		return len(scope.ID) <= 63 && tagToken.MatchString(scope.ID)
+	case "project":
+		return validUUID(scope.ID)
+	}
+	return false
 }
 
 var contextKind = recordKind{
 	name:  "context",
 	table: "records",
+	// Documents are addressed by name within a scope, so two devices that
+	// create one name concurrently publish only the first; the other is held.
+	uniqueKey: func(r remoteRecord) string {
+		return "context:" + r.Scope.Kind + ":" + r.Scope.ID + ":" + r.Value.Name
+	},
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return decodeContextPayload(r.ID, payload, &r.Value)
+	},
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		var p struct {
-			Title      string          `json:"title"`
-			Purpose    string          `json:"purpose"`
-			Source     string          `json:"source"`
-			Summary    *string         `json:"summary"`
-			ObservedAt *string         `json:"observedAt"`
-			ValidUntil string          `json:"validUntil"`
-			Body       *objectManifest `json:"body"`
-		}
-		if err := strictPayload(r, &p); err != nil {
-			return err
-		}
 		v := r.Value
-		if r.Scope.Kind != "project" || strings.TrimSpace(v.Title) == "" || strings.TrimSpace(v.Purpose) == "" || strings.TrimSpace(v.Source) == "" || v.Body == nil {
+		if !validRecordScope(r.Scope, s.workspace.WorkspaceID) || !validDocName(v.Name) || !fieldText(v.Title) || v.Body == nil ||
+			v.Summary != nil && !plainText(*v.Summary, 4096) {
 			return invalidCatalog()
 		}
 		b, ok := s.files["objects/"+v.Body.SHA256]
 		if !ok || len(b) > BodyLimit || v.Body.Type != "text/markdown" || v.Body.Size != len(b) || digest(b) != v.Body.SHA256 || !utf8.Valid(b) {
 			return invalidCatalog()
 		}
-		if v.ValidUntil != "" {
-			if _, err := time.Parse(time.RFC3339, v.ValidUntil); err != nil {
-				return invalidCatalog()
-			}
-		}
 		return nil
-	},
-	uniqueKey: func(r remoteRecord) string {
-		if r.Value.Purpose == "project-summary" {
-			return "summary:" + r.Scope.ID
-		}
-		return ""
 	},
 	install: func(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error {
 		v := r.Value
-		d := ContextDoc{Deleted: r.Deleted, SchemaVersion: 1, ID: r.ID, Kind: r.Kind, WorkspaceID: r.WorkspaceID, Scope: r.Scope, Revision: r.Revision, PreviousRevision: r.PreviousRevision, OperationID: r.OperationID, DeviceID: r.Provenance.DeviceID, UpdatedAt: r.Provenance.UpdatedAt, Title: v.Title, Purpose: v.Purpose, Source: v.Source, Summary: v.Summary, ObservedAt: v.ObservedAt, ValidUntil: v.ValidUntil, Policy: r.Policy, Freshness: "unknown"}
+		d := ContextDoc{Deleted: r.Deleted, SchemaVersion: 1, ID: r.ID, Kind: r.Kind, WorkspaceID: r.WorkspaceID, Scope: r.Scope,
+			Revision: r.Revision, PreviousRevision: r.PreviousRevision, OperationID: r.OperationID, DeviceID: r.Provenance.DeviceID,
+			UpdatedAt: r.Provenance.UpdatedAt, Name: v.Name, Title: v.Title, Summary: v.Summary, Policy: Policy{"shared", "full"}}
 		b, _ := json.Marshal(d)
-		if _, err := c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,'context',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", r.ID, r.Scope.ID, string(b)); err != nil {
+		if _, err := c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,'context',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", r.ID, scopeProjectID(r.Scope), string(b)); err != nil {
 			return err
 		}
 		body := string(files["objects/"+v.Body.SHA256])
@@ -348,13 +315,16 @@ var contextKind = recordKind{
 			if d.Policy.Storage == "local-only" {
 				return nil
 			}
-			if d.ID != id || d.Kind != "context" || d.Scope.Kind != "project" || d.Scope.ID != pid || !x.projects[pid] || d.WorkspaceID != x.conf.WorkspaceID || !body.Valid || len(raw) > MetadataLimit || len(body.String) > BodyLimit {
+			projectOK := d.Scope.Kind != "project" || d.Scope.ID == pid && x.projects[pid]
+			if d.ID != id || d.Kind != "context" || !validRecordScope(d.Scope, x.conf.WorkspaceID) || !projectOK ||
+				d.WorkspaceID != x.conf.WorkspaceID || !body.Valid || len(raw) > MetadataLimit || len(body.String) > BodyLimit {
 				return Fail("invalid-reference", "shared context has invalid metadata, object or scope dependency")
 			}
 			data := []byte(body.String)
 			hash := digest(data)
 			x.files["objects/"+hash] = data
-			payload := map[string]any{"title": d.Title, "purpose": d.Purpose, "source": d.Source, "summary": d.Summary, "observedAt": d.ObservedAt, "validUntil": d.ValidUntil, "body": map[string]any{"type": "text/markdown", "size": len(data), "sha256": hash}}
+			payload := map[string]any{"name": d.Name, "title": d.Title, "summary": d.Summary,
+				"body": map[string]any{"type": "text/markdown", "size": len(data), "sha256": hash}}
 			return x.add(id, "context", d.Scope, payload, &d)
 		})
 	},
@@ -370,21 +340,10 @@ var configurationKind = recordKind{
 	},
 	detailedDecodeErrors: true,
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		if !validConfigurationScope(r.ID, s.workspace.WorkspaceID, r.Scope, r.Config.Profile) || r.Policy.AgentDisclosure != "full" {
+		if !validConfigurationScope(r.ID, s.workspace.WorkspaceID, r.Scope, r.Config) || r.Policy.AgentDisclosure != "full" {
 			return invalidCatalog()
 		}
 		return nil
-	},
-	references: noTaskDependencyErrors,
-	dependencies: func(r remoteRecord) []string {
-		var ids []string
-		for _, m := range r.Config.SecretMappings {
-			ids = append(ids, m.TaskID, m.BindingID)
-		}
-		for _, m := range r.Config.ResourceMappings {
-			ids = append(ids, m.TaskID, m.ResourceID)
-		}
-		return ids
 	},
 	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
 		if r.Deleted {
@@ -408,7 +367,7 @@ var configurationKind = recordKind{
 	},
 }
 
-// Resource, Task and SecretBinding records are stored as published envelopes,
+// Resource and SecretBinding records are stored as published envelopes,
 // optionally local-only, in the generic records table.
 func exportEnvelopeKind(kind, disclosure string, validate func(remoteRecord) error) func(x *snapshotExport) error {
 	sharedOnly := kind == secretBindingKind
@@ -446,8 +405,10 @@ func exportEnvelopeKind(kind, disclosure string, validate func(remoteRecord) err
 var resourceKind = recordKind{
 	name:  "resource",
 	table: "records",
-	decode: func(r *remoteRecord, _ json.RawMessage, _ map[string]json.RawMessage) error {
-		return strictJSON(r.Data, &r.Resource)
+	// Resources are addressed by name within their Project.
+	uniqueKey: func(r remoteRecord) string { return "resource:" + r.Scope.ID + ":" + r.Resource.Identity },
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return decodeResourceSpec(r.ID, payload, &r.Resource)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy.AgentDisclosure != "full" || validateResourceSpec(r.Resource, true) != nil {
@@ -455,37 +416,29 @@ var resourceKind = recordKind{
 		}
 		return nil
 	},
+	references: noInvalidDependencies,
+	dependencies: func(r remoteRecord) []string {
+		if r.Resource.ParentID == "" {
+			return nil
+		}
+		return []string{r.Resource.ParentID}
+	},
 	install: installEnvelope,
 	export: exportEnvelopeKind("resource", "full", func(r remoteRecord) error {
 		return validateResourceSpec(r.Resource, r.Policy.Storage == "shared")
 	}),
 }
 
-var taskKind = recordKind{
-	name:  "task",
-	table: "records",
-	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		if _, err := configurationFields(payload); err != nil {
-			return err
-		}
-		return strictJSON(payload, &r.Task)
-	},
-	detailedDecodeErrors: true,
-	validate: func(r remoteRecord, _ *snapshotCheck) error {
-		if r.Scope.Kind != "project" || r.Policy.AgentDisclosure != "full" || validateTask(r.Task) != nil {
-			return invalidCatalog()
-		}
-		return nil
-	},
-	references:   noTaskDependencyErrors,
-	dependencies: func(r remoteRecord) []string { return []string{r.Task.MembershipID} },
-	install:      installEnvelope,
-	export:       exportEnvelopeKind("task", "full", func(r remoteRecord) error { return validateTask(r.Task) }),
-}
-
 var secretBindingRecordKind = recordKind{
 	name:  secretBindingKind,
 	table: "records",
+	// An alias is addressed per Resource (or standalone) within a Project, so
+	// two devices that bind one alias concurrently publish only the first.
+	// Bindings published before ADR 0002 can already share one; findBinding
+	// reports those as binding-conflict, so a snapshot holding them stays valid.
+	heldKeys: func(r remoteRecord) []string {
+		return []string{"secret-binding:" + r.Scope.ID + ":" + r.SecretBinding.ResourceID + ":" + r.SecretBinding.Alias}
+	},
 	decode: func(r *remoteRecord, payload json.RawMessage, fields map[string]json.RawMessage) error {
 		for field, keys := range map[string][]string{
 			"scope":      {"kind", "id"},
@@ -496,7 +449,7 @@ var secretBindingRecordKind = recordKind{
 				return err
 			}
 		}
-		return decodeSecretBinding(payload, &r.SecretBinding)
+		return decodeSecretBinding(r.ID, payload, &r.SecretBinding)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy != (Policy{"shared", "reference"}) || validateSecretBinding(r.SecretBinding) != nil {
@@ -504,7 +457,7 @@ var secretBindingRecordKind = recordKind{
 		}
 		return nil
 	},
-	references: noTaskDependencyErrors,
+	references: noInvalidDependencies,
 	dependencies: func(r remoteRecord) []string {
 		if r.SecretBinding.ResourceID == "" {
 			return nil

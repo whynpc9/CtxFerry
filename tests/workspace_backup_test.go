@@ -16,15 +16,15 @@ import (
 
 func workspaceBody(t *testing.T, h *testcli.Harness, id string) map[string]any {
 	t.Helper()
-	return obj(t, h.Run(t, "context", "get", id, "--project", "checkout", "--format=json").Success(t), "document")
+	return obj(t, h.Run(t, "context", "get", id, "--project", "checkout", "--json").Success(t), "document")
 }
 
 func TestWorkspaceBackupContents(t *testing.T) {
 	a, remote, doc := recoveryDevice(t)
 	id := doc["id"].(string)
-	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--format=json").Success(t)
+	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	replaceShared(t, a, doc, "unpublished body")
-	putDoc(t, a, "local-only title", "private-local-sentinel", "local-only", "full").Success(t)
+	putDoc(t, a, "local-only-title", "private-local-sentinel", "--local").Success(t)
 	for path, value := range map[string]string{
 		filepath.Join(a.Home, ".git-credentials"):                 "git-auth-sentinel",
 		filepath.Join(a.DataDir, "synthetic-provider-session"):    "provider-session-sentinel",
@@ -38,15 +38,15 @@ func TestWorkspaceBackupContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO execution_trust VALUES ('device','task','profile','checkout','membership','digest','trust-sentinel','stamp')"); err != nil {
+	if _, err = db.Exec("INSERT INTO execution_trust VALUES ('device','profile','repo','digest','trust-sentinel','stamp')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
-	failure(t, a.Run(t, "workspace", "backup", "--format=json"), "usage")
+	failure(t, a.Run(t, "workspace", "backup", "--json"), "usage")
 
 	for _, includeLocal := range []bool{false, true} {
 		dest := filepath.Join(t.TempDir(), "backup")
-		args := []string{"workspace", "backup", "--to", dest, "--format=json"}
+		args := []string{"workspace", "backup", "--to", dest, "--json"}
 		if includeLocal {
 			args = append(args, "--include-local-only")
 		}
@@ -98,25 +98,25 @@ func TestWorkspaceBackupContents(t *testing.T) {
 
 func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 	a, remote, first := recoveryDevice(t)
-	second := obj(t, putDoc(t, a, "independent", "unchanged base", "shared", "full").Success(t), "document")
-	third := obj(t, putDoc(t, a, "recovery", "recoverable base", "shared", "full").Success(t), "document")
-	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--format=json").Success(t)
-	saved := obj(t, putDoc(t, a, "unpublished", "backed-up queue", "shared", "full").Success(t), "document")
+	second := obj(t, putDoc(t, a, "independent", "unchanged base").Success(t), "document")
+	third := obj(t, putDoc(t, a, "recovery", "recoverable base").Success(t), "document")
+	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
+	saved := obj(t, putDoc(t, a, "unpublished", "backed-up queue").Success(t), "document")
 	replaceShared(t, a, third, "backed-up change")
 	source := filepath.Join(t.TempDir(), "backup")
-	backup := a.Run(t, "workspace", "backup", "--to", source, "--format=json").Success(t)
+	backup := a.Run(t, "workspace", "backup", "--to", source, "--json").Success(t)
 	backupHead := strings.Trim(string(backup.Data["head"]), "\"")
 
 	b := joinDevice(t, a, true)
-	b.Run(t, "project", "bind", b.Dir, "--project", "checkout", "--format=json").Success(t)
+	b.Run(t, "project", "bind", b.Dir, "--project", "checkout", "--json").Success(t)
 	winner := replaceShared(t, b, first, "newer published")
 	lateProject := filepath.Join(t.TempDir(), "late")
 	if err := os.Mkdir(lateProject, 0700); err != nil {
 		t.Fatal(err)
 	}
-	b.Run(t, "project", "bind", lateProject, "--slug", "added-after-backup", "--format=json").Success(t)
-	added := obj(t, putDoc(t, b, "introduced later", "discarded from live view", "shared", "full").Success(t), "document")
-	b.Run(t, "sync", "--format=json").Success(t)
+	b.Run(t, "project", "bind", lateProject, "--slug", "added-after-backup", "--json").Success(t)
+	added := obj(t, putDoc(t, b, "introduced-later", "discarded from live view").Success(t), "document")
+	b.Run(t, "sync", "--json").Success(t)
 	expected := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 	replaceShared(t, b, winner, "peer conflicting")
 	replaceShared(t, b, second, "peer independent")
@@ -125,13 +125,13 @@ func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 	// Model loss of A's live catalog by recovering only from the selected
 	// snapshot, with no copied auth and no checkout from the original device.
 	a.DataDir = filepath.Join(t.TempDir(), "recovered")
-	a.Run(t, "workspace", "recover-local", "--from", source, "--format=json").Success(t)
+	a.Run(t, "workspace", "recover-local", "--from", source, "--json").Success(t)
 	if got := workspaceBody(t, a, saved["id"].(string)); got["body"] != "backed-up queue" {
 		t.Fatal(got)
 	}
-	failure(t, a.Run(t, "workspace", "restore", "--from", source, "--if-head", expected, "--format=json"), "usage")
-	failure(t, a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", backupHead, "--format=json"), "stale-head")
-	args := []string{"workspace", "restore", "--from", source, "--new-epoch", "--if-head", expected, "--format=json"}
+	failure(t, a.Run(t, "workspace", "restore", "--from", source, "--if-head", expected, "--json"), "usage")
+	failure(t, a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", backupHead, "--json"), "stale-head")
+	args := []string{"workspace", "restore", "--from", source, "--new-epoch", "--if-head", expected, "--json"}
 	a.ExtraEnv = append(a.ExtraEnv, "CTXFERRY_TEST_PUSH_FAULT="+filepath.Join(t.TempDir(), "lost-response"))
 	failure(t, a.Run(t, args...), "push-pending")
 	after := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
@@ -142,8 +142,8 @@ func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 	if got := git(t, a, "--git-dir", remote, "rev-parse", after+"^"); got != expected {
 		t.Fatalf("restore lost published history: %s", got)
 	}
-	a.Run(t, "sync", "--format=json").Success(t)
-	peer := b.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
+	peer := b.Run(t, "sync", "--json").Success(t)
 	if string(peer.Data["state"]) != "\"conflict\"" || !bytes.Equal(peer.Data["epoch"], restored.Data["epoch"]) {
 		t.Fatal(peer)
 	}
@@ -154,14 +154,14 @@ func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 		{first["id"].(string), "newer published", "peer conflicting", "baseline"},
 		{added["id"].(string), "discarded from live view", "peer edit to removed record", "discarded from live view"},
 	} {
-		conflict := b.Run(t, "sync", "conflicts", check.id, "--format=json").Success(t)
+		conflict := b.Run(t, "sync", "conflicts", check.id, "--json").Success(t)
 		for side, body := range map[string]string{"base": check.base, "local": check.local, "remote": check.remote} {
 			if payload := obj(t, conflict, side)["payload"].(map[string]any); payload["body"] != body {
 				t.Fatalf("lost %s for conflict %s: %v", side, check.id, payload)
 			}
 		}
 	}
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	for _, check := range []struct {
 		h    *testcli.Harness
 		doc  map[string]any
@@ -173,23 +173,23 @@ func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	if listed := b.Run(t, "project", "list", "--all", "--format=json").Success(t); bytes.Contains(listed.Data["projects"], []byte("added-after-backup")) {
+	if listed := b.Run(t, "project", "list", "--all", "--json").Success(t); bytes.Contains(listed.Data["projects"], []byte("added-after-backup")) {
 		t.Fatal("post-backup Project remains visible", listed)
 	}
-	failure(t, a.Run(t, "context", "get", added["id"].(string), "--project", "checkout", "--format=json"), "document-not-found")
+	failure(t, a.Run(t, "context", "get", added["id"].(string), "--project", "checkout", "--json"), "document-not-found")
 }
 
 func TestWorkspaceLocalOnlyRecoveryValidatesAndDoesNotOverwrite(t *testing.T) {
 	a := contextHarness(t)
-	local := obj(t, putDoc(t, a, "private", "local-only backup", "local-only", "full").Success(t), "document")
+	local := obj(t, putDoc(t, a, "private", "local-only backup", "--local").Success(t), "document")
 	path := filepath.Join(t.TempDir(), "backup")
-	r := a.Run(t, "workspace", "backup", "--to", path, "--include-local-only", "--format=json").Success(t)
+	r := a.Run(t, "workspace", "backup", "--to", path, "--include-local-only", "--json").Success(t)
 	if r.Data["head"] != nil {
 		t.Fatal(r)
 	}
-	failure(t, a.Run(t, "workspace", "recover-local", "--from", path, "--format=json"), "destination-exists")
+	failure(t, a.Run(t, "workspace", "recover-local", "--from", path, "--json"), "destination-exists")
 	a.DataDir = filepath.Join(t.TempDir(), "recovered")
-	a.Run(t, "workspace", "recover-local", "--from", path, "--format=json").Success(t)
+	a.Run(t, "workspace", "recover-local", "--from", path, "--json").Success(t)
 	if got := workspaceBody(t, a, local["id"].(string)); got["body"] != "local-only backup" {
 		t.Fatal(got)
 	}
@@ -201,15 +201,15 @@ func TestWorkspaceLocalOnlyRecoveryValidatesAndDoesNotOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	failure(t, a.Run(t, "workspace", "recover-local", "--from", path, "--format=json"), "invalid-backup")
+	failure(t, a.Run(t, "workspace", "recover-local", "--from", path, "--json"), "invalid-backup")
 }
 
 func TestWorkspaceRestoreWhileDaemonOwnsSync(t *testing.T) {
 	a, remote, doc := initializedSync(t)
 	source := filepath.Join(t.TempDir(), "backup")
-	a.Run(t, "workspace", "backup", "--to", source, "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", source, "--json").Success(t)
 	replaceShared(t, a, doc, "newer shared body")
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	expected := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 
 	log := filepath.Join(t.TempDir(), "fetch")
@@ -249,19 +249,19 @@ func TestWorkspaceRestoreWhileDaemonOwnsSync(t *testing.T) {
 func TestWorkspaceEpochReplansUnacknowledgedOldPush(t *testing.T) {
 	a, remote, doc := initializedSync(t)
 	source := filepath.Join(t.TempDir(), "backup")
-	a.Run(t, "workspace", "backup", "--to", source, "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", source, "--json").Success(t)
 	replaceShared(t, a, doc, "newer base")
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	b := joinDevice(t, a, true)
-	b.Run(t, "project", "bind", b.Dir, "--project", "checkout", "--format=json").Success(t)
+	b.Run(t, "project", "bind", b.Dir, "--project", "checkout", "--json").Success(t)
 	id := doc["id"].(string)
 	replaceShared(t, b, workspaceBody(t, b, id), "won before restore")
 	b.ExtraEnv = append(b.ExtraEnv, "CTXFERRY_TEST_PUSH_FAULT="+filepath.Join(t.TempDir(), "lost-peer-response"))
-	failure(t, b.Run(t, "sync", "--format=json"), "push-pending")
+	failure(t, b.Run(t, "sync", "--json"), "push-pending")
 	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
-	a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", head, "--format=json").Success(t)
-	b.Run(t, "sync", "--format=json").Success(t)
-	detail := b.Run(t, "sync", "conflicts", id, "--format=json").Success(t)
+	a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", head, "--json").Success(t)
+	b.Run(t, "sync", "--json").Success(t)
+	detail := b.Run(t, "sync", "conflicts", id, "--json").Success(t)
 	for side, want := range map[string]string{"base": "newer base", "local": "won before restore", "remote": "baseline"} {
 		if got := obj(t, detail, side)["payload"].(map[string]any)["body"]; got != want {
 			t.Fatalf("lost %s while reconciling old push: %v", side, got)
@@ -283,7 +283,7 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 	writeArtifactFile(t, orphan, "unreferenced artifact body")
 
 	defaultBackup := filepath.Join(t.TempDir(), "default")
-	a.Run(t, "workspace", "backup", "--to", defaultBackup, "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", defaultBackup, "--json").Success(t)
 	if _, err := os.Stat(filepath.Join(defaultBackup, "artifacts")); !os.IsNotExist(err) {
 		t.Fatal("default backup included artifact objects", err)
 	}
@@ -298,7 +298,7 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 	db.Close()
 
 	withArtifacts := filepath.Join(t.TempDir(), "with-artifacts")
-	a.Run(t, "workspace", "backup", "--to", withArtifacts, "--include-local-only", "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", withArtifacts, "--include-local-only", "--json").Success(t)
 	saved := filepath.Join(withArtifacts, "artifacts", filepath.FromSlash(first.Payload.Location))
 	entries, err := os.ReadDir(filepath.Dir(saved))
 	if err != nil || len(entries) != 1 || entries[0].Name() != first.Payload.SHA256 {
@@ -309,26 +309,26 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 	}
 	writeArtifactFile(t, object, tampered)
 	badBackup := filepath.Join(t.TempDir(), "failed")
-	failure(t, a.Run(t, "workspace", "backup", "--to", badBackup, "--include-local-only", "--format=json"), "artifact-hash-mismatch")
+	failure(t, a.Run(t, "workspace", "backup", "--to", badBackup, "--include-local-only", "--json"), "artifact-hash-mismatch")
 	if _, err := os.Stat(filepath.Join(badBackup, "manifest.json")); !os.IsNotExist(err) {
 		t.Fatal("failed artifact snapshot published a completion manifest", err)
 	}
 
 	a.DataDir = filepath.Join(t.TempDir(), "recovered")
-	a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--format=json").Success(t)
-	list := artifactData[app.ArtifactList](t, a.Run(t, "artifact", "list", "--project", "checkout", "--format=json").Success(t))
+	a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--json").Success(t)
+	list := artifactData[app.ArtifactList](t, a.Run(t, "artifact", "list", "--project", "checkout", "--json").Success(t))
 	if len(list.Artifacts) != 2 {
 		t.Fatal("recovery lost artifact manifests")
 	}
 	fetched := filepath.Join(t.TempDir(), "fetched.json")
-	a.Run(t, "artifact", "fetch", first.ID, "--project", "checkout", "--output", fetched, "--format=json").Success(t)
+	a.Run(t, "artifact", "fetch", first.ID, "--project", "checkout", "--output", fetched, "--json").Success(t)
 	if b, err := os.ReadFile(fetched); err != nil || string(b) != payload {
 		t.Fatalf("recovery lost artifact payload: %q %v", b, err)
 	}
 
 	writeArtifactFile(t, saved, tampered)
 	a.DataDir = filepath.Join(t.TempDir(), "no-partial-recovery")
-	failure(t, a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--format=json"), "artifact-hash-mismatch")
+	failure(t, a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--json"), "artifact-hash-mismatch")
 	if _, err := os.Stat(store.Path(a.DataDir)); !os.IsNotExist(err) {
 		t.Fatal("recovery exposed a catalog with corrupt payloads", err)
 	}
@@ -337,12 +337,12 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 func TestWorkspaceRestoreKeepsPrivateSkillAddedAfterBackup(t *testing.T) {
 	a, remote, _ := initializedSync(t)
 	source := filepath.Join(t.TempDir(), "backup")
-	a.Run(t, "workspace", "backup", "--to", source, "--format=json").Success(t)
+	a.Run(t, "workspace", "backup", "--to", source, "--json").Success(t)
 	skill := t.TempDir()
 	writeSkillFixture(t, filepath.Join(skill, "SKILL.md"), skillFixtureBody("late-private", "added after the backup"), 0600)
-	a.Run(t, "skill", "add", "--share", "private", "--local", skill, "--format=json").Success(t)
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "skill", "add", "--share", "private", "--local", skill, "--json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
-	a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", head, "--format=json").Success(t)
-	a.Run(t, "sync", "--format=json").Success(t)
+	a.Run(t, "workspace", "restore", "--from", source, "--new-epoch", "--if-head", head, "--json").Success(t)
+	a.Run(t, "sync", "--json").Success(t)
 }

@@ -46,10 +46,10 @@ type DoctorBinding struct {
 
 type DoctorPaths struct {
 	DoctorCheck
-	Directory        string      `json:"directory"`
-	GitCheckout      string      `json:"gitCheckout"`
-	Checkout         string      `json:"checkout"`
-	WorkingDirectory DoctorCheck `json:"workingDirectory"`
+	Directory          string      `json:"directory"`
+	GitCheckout        string      `json:"gitCheckout"`
+	Checkout           string      `json:"checkout"`
+	CheckoutResolution DoctorCheck `json:"checkoutResolution"`
 }
 
 type DoctorGitAuth struct {
@@ -107,7 +107,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 		ObservedAt: time.Now().UTC(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		CLI:              DoctorCheck{"available", "CtxFerry CLI is running"},
 		DirectoryBinding: DoctorBinding{DoctorCheck: unknown},
-		PathResolution:   DoctorPaths{WorkingDirectory: unknown},
+		PathResolution:   DoctorPaths{CheckoutResolution: unknown},
 		GitAuth:          DoctorGitAuth{DoctorCheck: DoctorCheck{"unknown", "Live Git authentication is unverified"}, Mechanisms: gitAuthMechanisms()},
 		ProviderAuth:     DoctorProviders{DoctorCheck: unknown, Profiles: []DoctorProvider{}},
 		LastSync:         DoctorSync{DoctorCheck: unknown, State: "unknown", StaleAfterSeconds: int(syncStaleAfter.Seconds())},
@@ -267,47 +267,33 @@ func (a App) doctorProject(ctx context.Context, db *sql.DB, selector string, loc
 		r.CredentialStore, _ = a.doctorCredentialStorage(ctx, nil)
 		r.ProviderAuth.Evidence = "A resolved Project is required to identify provider profiles"
 		r.Resources.Evidence = "A resolved Project is required to inspect resource routes"
-		r.PathResolution.WorkingDirectory.Evidence = "A resolved Project is required to determine the working directory"
+		r.PathResolution.CheckoutResolution.Evidence = "A resolved Project is required to resolve its checkout"
 		return
 	}
-	config, configErr := configurationAt(ctx, db, selected)
+	config, configErr := configurationAt(ctx, db, selected, selector != "")
 	if configErr != nil {
 		r.CredentialStore, _ = a.doctorCredentialStorage(ctx, nil)
 		r.ProviderAuth.Evidence = "Could not access Project configuration"
 		r.Resources.Evidence = "Could not access Project configuration"
-		r.PathResolution.WorkingDirectory.Evidence = "Could not access Project configuration"
+		r.PathResolution.CheckoutResolution.Evidence = "Could not access Project configuration"
 		return
 	}
 
-	r.PathResolution.readWorkingDirectory(ctx, db, config)
+	r.PathResolution.readCheckout(ctx, db, config, loc.Directory, selector != "")
 	r.Resources = doctorResources(ctx, db, selected.Project, loc.Directory)
 	r.ProviderAuth, r.CredentialStore = a.doctorProviderAuth(ctx, db, config)
 }
 
-func (p *DoctorPaths) readWorkingDirectory(ctx context.Context, db *sql.DB, loc configurationLocation) {
-	if loc.checkout != nil {
-		p.Checkout = loc.checkout.Path
-	}
-	explanation, err := explainConfigurationAt(ctx, db, loc, "")
-	if err != nil {
-		switch Classify(err).Code {
-		case "invalid-config-path", "checkout-required":
-			p.WorkingDirectory = DoctorCheck{"unavailable", "The effective workingDirectory cannot be resolved on this device"}
-		default:
-			p.WorkingDirectory = DoctorCheck{"unknown", "Could not read effective Project configuration"}
-		}
-		return
-	}
-	for _, value := range explanation.Values {
-		if value.Field == "workingDirectory" {
-			p.WorkingDirectory = DoctorCheck{"available", "The effective workingDirectory resolves on this device"}
-			return
-		}
-	}
-	if loc.checkout != nil {
-		p.WorkingDirectory = DoctorCheck{"available", "The checkout resolves and no workingDirectory override is set"}
-	} else {
-		p.WorkingDirectory = DoctorCheck{"unavailable", "No local checkout or workingDirectory override matched"}
+func (p *DoctorPaths) readCheckout(ctx context.Context, db *sql.DB, loc configurationLocation, cwd string, explicit bool) {
+	checkout, err := requireCheckout(ctx, db, loc, cwd, explicit)
+	switch {
+	case err == nil:
+		p.Checkout = checkout.Root
+		p.CheckoutResolution = DoctorCheck{"available", "The Project's checkout resolves from " + checkout.Source}
+	case Classify(err).Code == "checkout-not-found" || Classify(err).Code == "ambiguous-checkout":
+		p.CheckoutResolution = DoctorCheck{"unavailable", Classify(err).Message}
+	default:
+		p.CheckoutResolution = DoctorCheck{"unknown", "Could not resolve the Project's checkout"}
 	}
 }
 
@@ -344,7 +330,7 @@ func (a App) doctorProviderAuth(ctx context.Context, db *sql.DB, loc configurati
 	sortProviderProfiles(profiles)
 	keys := make([]provider.SessionKey, 0, len(profiles))
 	for _, p := range profiles {
-		keys = append(keys, provider.SessionKey{WorkspaceID: loc.workspace, DeviceID: loc.device, Profile: p})
+		keys = append(keys, provider.SessionKey{WorkspaceID: loc.workspace, DeviceID: loc.device.ID, Profile: p})
 	}
 	storage, sessions := a.doctorCredentialStorage(ctx, keys)
 	out.DoctorCheck = DoctorCheck{"unknown", "Live authentication is unverified; see the evidence for each provider profile"}
@@ -398,21 +384,23 @@ func (a App) doctorProviderProfile(key provider.SessionKey, storage DoctorCheck,
 }
 
 func doctorResources(ctx context.Context, db *sql.DB, project *Project, cwd string) DoctorResources {
-	out := DoctorResources{DoctorCheck: DoctorCheck{"available", "Read local resource routes and recorded TCP reachability"}, Items: []DoctorResource{}}
-	list, err := listProjectResources(ctx, db, *project)
+	out := DoctorResources{DoctorCheck: DoctorCheck{"available", "Read local resource routes and recorded reachability"}, Items: []DoctorResource{}}
+	resources, err := projectResources(ctx, db, project.ID)
 	if err != nil {
 		out.DoctorCheck = DoctorCheck{"unknown", "Could not read Project resources"}
 		return out
 	}
-	for _, resource := range list.Resources {
+	root := ""
+	if loc, err := resolveCheckout(ctx, db, *project, cwd, false); err == nil {
+		root = loc.Root
+	}
+	for _, resource := range resources {
 		fact := DoctorResource{ID: resource.ID, Route: "unknown", TCPReachability: "unknown", ServiceIdentity: "unknown"}
 		detail, err := resourceDetail(ctx, db, project.ID, cwd, resource.ID)
 		if err == nil {
 			fact.Route = detail.Route.Status
-			obs, err := latestServiceObservation(ctx, db, detail)
-			if err == nil && obs != nil {
-				stamp, err := time.Parse(time.RFC3339Nano, obs.ObservedAt)
-				if err == nil {
+			if obs, err := latestObservation(ctx, db, detail, root); err == nil && obs != nil {
+				if stamp, err := time.Parse(time.RFC3339Nano, obs.ObservedAt); err == nil {
 					fact.TCPReachability, fact.TCPObservedAt = obs.Status, &stamp
 				}
 			}

@@ -14,7 +14,7 @@ import (
 
 func bootstrapRun(t *testing.T, h *testcli.Harness, action string, args ...string) testcli.Result {
 	t.Helper()
-	return h.Run(t, append([]string{"skill", "bootstrap", action, "--format", "json"}, args...)...)
+	return h.Run(t, append([]string{"skill", "bootstrap", action, "--json"}, args...)...)
 }
 
 func bootstrapPlan(t *testing.T, result testcli.Result) app.AgentEntryPlan {

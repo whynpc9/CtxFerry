@@ -51,7 +51,7 @@ jobs:
             -v "$PWD/ctxferry:/ctxferry:ro" -v "$RUNNER_TEMP/ctxferry-offline:/data" alpine:3.22 sh -ec '
               env -i /ctxferry --data-dir /data init >/dev/null
               env -i /ctxferry --data-dir /data project bind . >/dev/null
-              env -i /ctxferry --data-dir /data doctor --format json' |
+              env -i /ctxferry --data-dir /data doctor --json' |
             jq -se 'length == 1 and .[0].ok and (.[0].data | .cli.status == "available" and
               .directoryBinding.status == "available" and .credentialStorage.status == "unavailable" and
               .backgroundSync.status == "unavailable")'

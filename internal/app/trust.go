@@ -17,69 +17,50 @@ import (
 
 // trustFormat versions the reviewed field set. Adding a reviewed field changes
 // every digest, so devices review again rather than trusting unseen fields.
-const trustFormat = "ctxferry-execution-trust-v1"
+const trustFormat = "ctxferry-execution-trust-v2"
 
-// ReviewedDefinition is the part of an execution definition a device reviews
-// and enables. Descriptive text (Task purpose and inputs, names, aliases) and
-// record revisions are excluded, so editing them keeps the enabled state.
+// ReviewedDefinition is what a device reviews before a Profile may deliver
+// secrets in a repository: the effective env templates, which of them are
+// literal text from configuration rather than templates, the bindings they
+// reference, and every persistent binding of the Project (so exec --use can
+// attach any reviewed one). Secret values are never part of it.
 type ReviewedDefinition struct {
-	Format             string               `json:"format"`
-	TaskID             string               `json:"taskId"`
-	MembershipID       string               `json:"membershipId"`
-	RepositoryID       string               `json:"repositoryId"`
-	CheckoutRoot       string               `json:"checkoutRoot"`
-	MembershipRoot     string               `json:"membershipRoot"`
-	WorkingDirectory   string               `json:"workingDirectory"`
-	Program            string               `json:"program"`
-	Argv               []string             `json:"argv"`
-	AllowCustomCommand bool                 `json:"allowCustomCommand"`
-	ProfileID          string               `json:"profileId"`
-	Credentials        []ReviewedCredential `json:"credentials"`
+	Format    string            `json:"format"`
+	ProfileID string            `json:"profileId"`
+	Profile   string            `json:"profile,omitempty"`
+	RepoScope string            `json:"repoScope"`
+	Subdir    string            `json:"subdir"`
+	Env       map[string]string `json:"env"`
+	Literal   []string          `json:"literal"`
+	Bindings  []ReviewedBinding `json:"bindings"`
 }
 
-// ReviewedCredential is one reviewed delivery: the requirement, the Profile's
-// Resource and SecretBinding mapping, the binding's provider profile and
-// locator, and the Resource purpose. A standalone credential has no Resource;
-// its Resource fields are omitted, so slot-attached credentials keep the
-// encoding, and the digest, they had before standalone credentials existed.
-type ReviewedCredential struct {
-	Requirement     string           `json:"requirement"`
-	Env             string           `json:"env"`
-	Purpose         string           `json:"purpose"`
-	Type            string           `json:"type"`
-	ResourceSlot    string           `json:"resourceSlot,omitempty"`
-	ResourceID      string           `json:"resourceId,omitempty"`
-	ResourcePurpose string           `json:"resourcePurpose,omitempty"`
-	BindingID       string           `json:"bindingId"`
+type ReviewedBinding struct {
+	ID              string           `json:"id"`
+	Ref             string           `json:"ref"`
+	ResourceID      string           `json:"resourceId"`
+	TrustMode       string           `json:"trustMode"`
 	ProviderProfile provider.Profile `json:"providerProfile"`
 	Locator         provider.Locator `json:"locator"`
 }
 
-// Reviewed returns the fields that the device trust decision covers.
-func (d ExecutionDefinition) Reviewed() ReviewedDefinition {
-	r := ReviewedDefinition{Format: trustFormat, TaskID: d.TaskID, MembershipID: d.MembershipID, RepositoryID: d.RepositoryID,
-		CheckoutRoot: d.CheckoutRoot, MembershipRoot: d.MembershipRoot, WorkingDirectory: d.WorkingDirectory, Program: d.Program,
-		Argv: slices.Clone(d.Argv), AllowCustomCommand: d.AllowCustomCommand, ProfileID: d.ProfileID,
-		Credentials: make([]ReviewedCredential, 0, len(d.Credentials))}
-	if r.Argv == nil {
-		r.Argv = []string{}
-	}
-	for _, c := range d.Credentials {
-		r.Credentials = append(r.Credentials, ReviewedCredential{Requirement: c.Requirement, Env: c.Env, Purpose: c.Purpose,
-			Type: c.Type, ResourceSlot: c.ResourceSlot, ResourceID: c.ResourceID, ResourcePurpose: c.ResourcePurpose,
-			BindingID: c.BindingID, ProviderProfile: c.ProviderProfile, Locator: c.Locator})
-	}
-	slices.SortFunc(r.Credentials, func(a, b ReviewedCredential) int { return strings.Compare(a.Requirement, b.Requirement) })
-	return r
+func reviewedBinding(b SecretBinding) ReviewedBinding {
+	return ReviewedBinding{ID: b.ID, Ref: b.Ref(), ResourceID: b.ResourceID, TrustMode: b.TrustMode, ProviderProfile: b.ProviderProfile, Locator: b.Locator}
 }
 
 // Digest identifies a reviewed definition. It is also the preview token that
-// enabling must present, so a definition that changed after the preview is
-// never enabled by mistake.
+// enabling may present, so a definition that changed after the preview is
+// never enabled by mistake. The display-only Profile name and binding refs
+// are excluded.
 func (r ReviewedDefinition) Digest() string {
+	r.Profile = ""
+	r.Bindings = slices.Clone(r.Bindings)
+	for i := range r.Bindings {
+		r.Bindings[i].Ref = ""
+	}
 	raw, err := json.Marshal(r)
 	if err != nil {
-		panic(err) // Plain strings and slices always encode.
+		panic(err) // Plain strings, maps and slices always encode.
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
@@ -93,23 +74,19 @@ type ExecutionChange struct {
 	Current json.RawMessage `json:"current,omitempty"`
 }
 
-// ExecutionReview is the configuration-change preview for one Task, Profile
-// and checkout on this device.
+// ExecutionReview is trust preview and trust enable for one Profile and
+// repository scope on this device.
 type ExecutionReview struct {
-	TaskID  string `json:"taskId"`
-	Task    string `json:"task"`
-	Profile string `json:"profile,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+	RepoScope string `json:"repoScope"`
 	// State is enabled, not-enabled, execution-definition-changed or
-	// not-required (the Task receives no credentials).
+	// not-required (nothing delivers secrets).
 	State      string              `json:"state"`
 	Preview    string              `json:"preview,omitempty"`
 	Definition *ReviewedDefinition `json:"definition,omitempty"`
 	Enabled    *ReviewedDefinition `json:"enabled,omitempty"`
 	EnabledAt  string              `json:"enabledAt,omitempty"`
 	Changes    []ExecutionChange   `json:"changes"`
-	// CustomCommands states that exec may run any caller-chosen program with
-	// these credentials once this definition is enabled.
-	CustomCommands bool `json:"customCommands"`
 }
 
 type trustRecord struct {
@@ -117,102 +94,48 @@ type trustRecord struct {
 	definition        ReviewedDefinition
 }
 
-// LocalTrust is the device-local ExecutionTrust backed by the local store.
-// Its records are never exported to the sync repository.
-func LocalTrust(dataDir string) ExecutionTrust { return localTrust{dataDir} }
-
-type localTrust struct{ dataDir string }
-
-func (t localTrust) Enabled(ctx context.Context, d ExecutionDefinition) error {
-	if d.CustomCommand != nil && !d.AllowCustomCommand {
-		return Fail("custom-command-not-allowed", "Task does not allow custom commands")
+// trustKey identifies an approval within a device and repository: the
+// Profile, or the Project when no Profile is in effect, so Projects sharing
+// one clone (a monorepo) keep separate approvals.
+func (p ExecPlan) trustKey() string {
+	if p.reviewed.ProfileID != "" {
+		return p.reviewed.ProfileID
 	}
-	db, err := store.Open(ctx, t.dataDir, false)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	reviewed := d.Reviewed()
-	record, err := loadTrust(ctx, db, reviewed)
-	if err != nil {
-		return err
-	}
-	if record != nil && record.digest == reviewed.Digest() {
-		return nil
-	}
-	return trustFailure(d, reviewed, record)
+	return "project:" + p.Project.ID
 }
 
-func trustFailure(d ExecutionDefinition, current ReviewedDefinition, record *trustRecord) error {
-	details := map[string]any{"taskId": d.TaskID, "profile": d.Profile, "checkoutRoot": d.CheckoutRoot,
-		"membershipRoot": d.MembershipRoot, "state": "not-enabled"}
-	message := "credentialed execution of this Task definition is not enabled on this device; review it with ctxferry task trust preview"
-	if record != nil {
-		details["state"] = "execution-definition-changed"
-		fields := []string{}
-		for _, change := range executionChanges(record.definition, current) {
-			fields = append(fields, change.Field)
-		}
-		details["changedFields"] = fields
-		message = "the Task's execution definition changed since it was enabled on this device; review it with ctxferry task trust preview"
-	}
-	return &Error{Code: "execution-definition-changed", Message: message, Details: details}
-}
-
-// loadTrust returns this device's approval for exactly this Task, Profile,
-// checkout and membership root. When there is none, it returns the latest
-// approval of the same Task and Profile that this definition replaces: one in
-// the same checkout whose membership root moved (an in-place subdirectory
-// change or a move to another membership of the Repository), or one for
-// another Repository. Another checkout of the same Repository is a separate
-// approval, not a change.
-// Authorization still requires the exact record.
-func loadTrust(ctx context.Context, q rowQuerier, r ReviewedDefinition) (*trustRecord, error) {
-	record, err := scanTrust(q.QueryRowContext(ctx, `SELECT t.digest,t.definition,t.enabled_at FROM execution_trust t JOIN device d ON d.id=t.device_id
-		WHERE t.task_id=? AND t.profile_id=? AND t.checkout_root=? AND t.membership_root=?`, r.TaskID, r.ProfileID, r.CheckoutRoot, r.MembershipRoot))
-	if record != nil || err != nil {
-		return record, err
-	}
-	return scanTrust(q.QueryRowContext(ctx, `SELECT t.digest,t.definition,t.enabled_at FROM execution_trust t JOIN device d ON d.id=t.device_id
-		WHERE t.task_id=? AND t.profile_id=? AND (t.checkout_root=? OR coalesce(json_extract(t.definition,'$.repositoryId'),'')<>?)
-		ORDER BY t.enabled_at DESC, t.checkout_root, t.membership_root LIMIT 1`, r.TaskID, r.ProfileID, r.CheckoutRoot, r.RepositoryID))
-}
-
-// trustStamp uses a fixed-width UTC timestamp so that approvals order
-// correctly as text, including several within one second.
-func trustStamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
-
-func scanTrust(row *sql.Row) (*trustRecord, error) {
+func loadTrust(ctx context.Context, q rowQuerier, device, key string, r ReviewedDefinition) (*trustRecord, error) {
 	var out trustRecord
 	var raw string
-	err := row.Scan(&out.digest, &raw, &out.enabledAt)
+	err := q.QueryRowContext(ctx, `SELECT digest,definition,enabled_at FROM execution_trust WHERE device_id=? AND profile_id=? AND repo_scope=?`,
+		device, key, r.RepoScope).Scan(&out.digest, &raw, &out.enabledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(raw), &out.definition); err != nil {
-		// An unreadable record is treated as a changed definition.
-		out.definition = ReviewedDefinition{}
+	if json.Unmarshal([]byte(raw), &out.definition) != nil {
+		out.definition = ReviewedDefinition{} // An unreadable record reads as changed.
 	}
 	return &out, nil
 }
 
-// executionChanges lists reviewed fields that differ, keyed by requirement for
-// credential deliveries.
+// trustStamp uses a fixed-width UTC timestamp so approvals order as text.
+func trustStamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
+
+// executionChanges lists reviewed fields that differ.
 func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 	flat := func(r ReviewedDefinition) map[string]any {
-		m := map[string]any{"format": r.Format, "taskId": r.TaskID, "membershipId": r.MembershipID, "repositoryId": r.RepositoryID,
-			"checkoutRoot": r.CheckoutRoot, "membershipRoot": r.MembershipRoot, "workingDirectory": r.WorkingDirectory, "program": r.Program, "argv": r.Argv,
-			"allowCustomCommand": r.AllowCustomCommand, "profileId": r.ProfileID}
-		for _, c := range r.Credentials {
-			prefix := "credentials." + c.Requirement + "."
-			for k, v := range map[string]any{"env": c.Env, "purpose": c.Purpose, "type": c.Type, "resourceSlot": c.ResourceSlot,
-				"resourceId": c.ResourceID, "resourcePurpose": c.ResourcePurpose, "bindingId": c.BindingID,
-				"providerProfile": c.ProviderProfile, "locator": c.Locator} {
-				m[prefix+k] = v
-			}
+		m := map[string]any{"format": r.Format, "profileId": r.ProfileID, "repoScope": r.RepoScope, "subdir": r.Subdir}
+		for k, v := range r.Env {
+			m["env."+k] = v
+		}
+		for _, k := range r.Literal {
+			m["literal."+k] = true
+		}
+		for _, b := range r.Bindings {
+			m["bindings."+b.ID] = ReviewedBinding{ID: b.ID, ResourceID: b.ResourceID, TrustMode: b.TrustMode, ProviderProfile: b.ProviderProfile, Locator: b.Locator}
 		}
 		return m
 	}
@@ -243,27 +166,45 @@ func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 	return out
 }
 
-// PreviewExecution shows the execution definition that run would use for this
-// Task, Profile and checkout, compared with what this device enabled. Its
-// preview token is required to enable exactly this definition.
-func (a App) PreviewExecution(ctx context.Context, project, cwd, task, checkout, profile string) (ExecutionReview, error) {
-	plan, err := a.PrepareTask(ctx, project, cwd, task, checkout, profile)
+// trustFailure explains why a reviewed definition is not enabled here.
+func trustFailure(current ReviewedDefinition, record *trustRecord) error {
+	details := map[string]any{"profile": current.Profile, "repoScope": current.RepoScope, "state": "not-enabled", "preview": current.Digest()}
+	if record == nil {
+		return &Error{Code: "trust-required", Message: "secret delivery for this Profile is not enabled in this repository on this device; review it with ctxferry trust preview, then ctxferry trust enable", Details: details}
+	}
+	details["state"] = "execution-definition-changed"
+	fields := []string{}
+	for _, change := range executionChanges(record.definition, current) {
+		fields = append(fields, change.Field)
+	}
+	details["changedFields"] = fields
+	return &Error{Code: "execution-definition-changed", Message: "the Profile's execution definition changed since it was enabled on this device; review it with ctxferry trust preview", Details: details}
+}
+
+// PreviewTrust shows the definition exec would deliver secrets under, compared
+// with what this device enabled.
+func (a App) PreviewTrust(ctx context.Context, selector, cwd, profile string) (ExecutionReview, error) {
+	plan, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Profile: profile}, nil)
 	if err != nil {
 		return ExecutionReview{}, err
 	}
-	review := ExecutionReview{TaskID: plan.Task.ID, Task: plan.Task.Name, Profile: plan.Profile, Changes: []ExecutionChange{}}
-	if len(plan.credentials) == 0 {
+	return a.review(ctx, plan)
+}
+
+func (a App) review(ctx context.Context, plan ExecPlan) (ExecutionReview, error) {
+	current := plan.reviewed
+	review := ExecutionReview{Profile: current.Profile, RepoScope: current.RepoScope, Changes: []ExecutionChange{}}
+	if !plan.trustApplies {
 		review.State = "not-required"
 		return review, nil
 	}
-	current := plan.Definition().Reviewed()
-	review.Definition, review.Preview, review.CustomCommands = &current, current.Digest(), current.AllowCustomCommand
+	review.Definition, review.Preview = &current, current.Digest()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return review, err
 	}
 	defer db.Close()
-	record, err := loadTrust(ctx, db, current)
+	record, err := loadTrust(ctx, db, plan.device, plan.trustKey(), current)
 	if err != nil {
 		return review, err
 	}
@@ -284,30 +225,21 @@ func (a App) PreviewExecution(ctx context.Context, project, cwd, task, checkout,
 // is taken, enableLocked once it is held.
 var enableDiscovered, enableLocked = func() {}, func() {}
 
-// EnableExecution enables the previewed definition on this device. Git and
-// filesystem discovery run first; the definition is then prepared again from
-// the catalog with that checkout pinned while this device's store write lock is
-// held, so no local or synchronized catalog change can commit between the
-// check and the stored approval, and no Git command runs under the lock. It is
-// refused with preview-stale when the definition no longer matches the
-// preview; the stored record is exactly the previewed one.
-func (a App) EnableExecution(ctx context.Context, project, cwd, task, checkout, profile, preview string) (ExecutionReview, error) {
-	if preview == "" {
-		return ExecutionReview{}, Fail("usage", "enable requires --preview from ctxferry task trust preview")
-	}
-	discovered, err := a.PrepareTask(ctx, project, cwd, task, checkout, profile)
+// EnableTrust enables the current definition on this device. With a preview
+// token it is refused (preview-stale) unless the definition is unchanged. The
+// definition is prepared again while the store write lock is held, so no
+// catalog change can commit between the check and the stored approval.
+func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview string) (ExecutionReview, error) {
+	discovered, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Profile: profile}, nil)
 	if err != nil {
 		return ExecutionReview{}, err
 	}
-	stale := func(plan TaskExecution) error {
-		return &Error{Code: "preview-stale", Message: "the execution definition differs from the preview; preview it again",
-			Details: map[string]string{"taskId": plan.Task.ID, "task": plan.Task.Name}}
+	if !discovered.trustApplies {
+		return ExecutionReview{}, Fail("trust-not-required", "nothing in this Project delivers secrets; exec runs without enabling")
 	}
-	if len(discovered.credentials) == 0 {
-		return ExecutionReview{}, Fail("trust-not-required", "Task receives no credentials; it runs without enabling")
-	}
-	if discovered.Definition().Reviewed().Digest() != preview {
-		return ExecutionReview{}, stale(discovered)
+	stale := Fail("preview-stale", "the execution definition differs from the preview; preview it again")
+	if preview != "" && discovered.reviewed.Digest() != preview {
+		return ExecutionReview{}, stale
 	}
 	enableDiscovered()
 	db, err := store.Open(ctx, a.DataDir, false)
@@ -318,31 +250,144 @@ func (a App) EnableExecution(ctx context.Context, project, cwd, task, checkout, 
 	var out ExecutionReview
 	err = store.Write(ctx, db, func(c *sql.Conn) error {
 		enableLocked()
-		pin := discovered.checkout
-		plan, err := a.prepareTask(ctx, discovered.Task.Scope.ID, cwd, discovered.Task.ID, "", profile, nil, &pin)
+		plan, err := prepareExecAt(ctx, c, discovered.request, discovered.location)
 		if err != nil {
 			return err
 		}
-		if len(plan.credentials) == 0 {
-			return Fail("trust-not-required", "Task receives no credentials; it runs without enabling")
-		}
-		current := plan.Definition().Reviewed()
-		if current.Digest() != preview {
-			return stale(plan)
+		current := plan.reviewed
+		digest := current.Digest()
+		if digest != discovered.reviewed.Digest() || preview != "" && digest != preview {
+			return stale
 		}
 		raw, err := json.Marshal(current)
 		if err != nil {
 			return err
 		}
 		stamp := trustStamp(time.Now())
-		if _, err := c.ExecContext(ctx, `INSERT INTO execution_trust SELECT id,?,?,?,?,?,?,? FROM device WHERE singleton=1
-			ON CONFLICT(device_id,task_id,profile_id,checkout_root,membership_root) DO UPDATE SET digest=excluded.digest,definition=excluded.definition,enabled_at=excluded.enabled_at`,
-			current.TaskID, current.ProfileID, current.CheckoutRoot, current.MembershipRoot, preview, string(raw), stamp); err != nil {
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_trust VALUES(?,?,?,?,?,?)
+			ON CONFLICT(device_id,profile_id,repo_scope) DO UPDATE SET digest=excluded.digest,definition=excluded.definition,enabled_at=excluded.enabled_at`,
+			plan.device, plan.trustKey(), current.RepoScope, digest, string(raw), stamp); err != nil {
 			return err
 		}
-		out = ExecutionReview{TaskID: plan.Task.ID, Task: plan.Task.Name, Profile: plan.Profile, State: "enabled", Preview: preview,
-			Definition: &current, EnabledAt: stamp, Changes: []ExecutionChange{}, CustomCommands: current.AllowCustomCommand}
+		out = ExecutionReview{Profile: current.Profile, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
+			Definition: &current, EnabledAt: stamp, Changes: []ExecutionChange{}}
 		return nil
+	})
+	return out, err
+}
+
+// requireTrust checks the persistent approval of a plan that delivers secrets.
+func requireTrust(ctx context.Context, q rowQuerier, plan ExecPlan) error {
+	record, err := loadTrust(ctx, q, plan.device, plan.trustKey(), plan.reviewed)
+	if err != nil {
+		return err
+	}
+	if record != nil && record.digest == plan.reviewed.Digest() {
+		return nil
+	}
+	return trustFailure(plan.reviewed, record)
+}
+
+// MaxLeaseTTL bounds a trust grant.
+const MaxLeaseTTL = time.Hour
+
+// LeaseRequest is what a human approves with trust grant: the confirm-each-run
+// bindings an execution needs, in which repository and Profile.
+type LeaseRequest struct {
+	Profile   string            `json:"profile,omitempty"`
+	RepoScope string            `json:"repoScope"`
+	Command   []string          `json:"command"`
+	Bindings  []ReviewedBinding `json:"bindings"`
+}
+
+type LeaseReceipt struct {
+	Token     string       `json:"token"`
+	Request   LeaseRequest `json:"request"`
+	GrantedAt string       `json:"grantedAt"`
+	ExpiresAt string       `json:"expiresAt"`
+	// Uses is the number of executions left, or -1 for any number until expiry.
+	Uses int `json:"uses"`
+}
+
+// leaseToken identifies the approval a confirm-each-run execution needs. It
+// covers the definition and the bindings, not the command.
+func leaseToken(device string, plan ExecPlan) string {
+	h := sha256.New()
+	for _, part := range []string{trustFormat, device, plan.reviewed.ProfileID, plan.reviewed.RepoScope, plan.reviewed.Digest()} {
+		h.Write([]byte(part + "\x00"))
+	}
+	for _, b := range plan.confirm {
+		h.Write([]byte(b.ID + "@" + b.Revision + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+// consumeLease spends one use of an active grant for the plan's
+// confirm-each-run bindings. Without one it records the request and fails
+// with approval-required, naming the token a human grants.
+func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
+	token := leaseToken(plan.device, plan)
+	var grantedAt, expiresAt string
+	var remaining int
+	err := c.QueryRowContext(ctx, "SELECT granted_at,expires_at,remaining FROM trust_leases WHERE token=?", token).Scan(&grantedAt, &expiresAt, &remaining)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && grantedAt != "" && remaining != 0 {
+		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && time.Now().Before(expiry) {
+			if remaining > 0 {
+				_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", token)
+				return err
+			}
+			return nil
+		}
+	}
+	request := plan.leaseRequest()
+	raw, _ := json.Marshal(request)
+	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,profile_id,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0`,
+		token, plan.device, plan.trustKey(), plan.reviewed.RepoScope, string(raw), now()); err != nil {
+		return err
+	}
+	refs := []string{}
+	for _, b := range request.Bindings {
+		refs = append(refs, b.Ref)
+	}
+	return &Error{Code: "approval-required", Message: "this command uses confirm-each-run secrets (" + strings.Join(refs, ", ") +
+		"); ask a human to run: ctxferry trust grant " + token + " [--ttl <duration>]",
+		Details: map[string]any{"token": token, "request": request}}
+}
+
+// GrantLease approves a recorded request for one execution or, with a TTL,
+// any number of executions until it expires (at most one hour).
+func (a App) GrantLease(ctx context.Context, token string, ttl time.Duration) (LeaseReceipt, error) {
+	out := LeaseReceipt{Token: token}
+	if ttl < 0 || ttl > MaxLeaseTTL {
+		return out, Fail("usage", "--ttl must be positive and at most 1h")
+	}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	err = store.Write(ctx, db, func(c *sql.Conn) error {
+		var raw string
+		err := c.QueryRowContext(ctx, "SELECT request FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Fail("lease-not-found", "no pending approval has this token; run the command again to get a current one")
+		}
+		if err != nil {
+			return err
+		}
+		_ = json.Unmarshal([]byte(raw), &out.Request)
+		granted := time.Now()
+		expiry, uses := granted.Add(MaxLeaseTTL), 1
+		if ttl > 0 {
+			expiry, uses = granted.Add(ttl), -1
+		}
+		out.GrantedAt, out.ExpiresAt, out.Uses = granted.UTC().Format(time.RFC3339Nano), expiry.UTC().Format(time.RFC3339Nano), uses
+		_, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, token)
+		return err
 	})
 	return out, err
 }

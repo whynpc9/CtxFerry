@@ -26,7 +26,7 @@ cd /path/to/CtxFerry/cmd/ctxferry-desktop
 go run .
 ```
 
-The desktop honors `CTXFERRY_DATA_DIR`; passing `--data-dir` only to a CLI command does not change the desktop location. Every CLI handoff shown by the app includes the current root explicitly.
+The desktop honors `CTXFERRY_DATA_DIR`, the same variable the CLI uses to select its data root. Every CLI handoff shown by the app includes the current root explicitly.
 
 ## Open or create a Workspace
 
@@ -52,31 +52,30 @@ The Bound Projects card shows real local directories and flags unavailable paths
 
 Projects are grouped by subscription and then name. An unsubscribed Project retains its identity and offers `ctxferry project subscribe`; the app never substitutes another writable target.
 
-A subscribed Project overview lists its local Checkouts. Select the exact Checkout before changing its saved Profile. A Profile change shows the affected Checkout and resulting scope before saving, then reloads Configuration, Context and Task trust.
+A subscribed Project overview lists its local Checkouts. Select the exact Checkout before changing its saved Profile. A Profile change shows the affected Checkout before saving, then reloads Configuration and Context.
 
 Configuration provides:
 
-- effective values and their origins;
-- ordered Workspace-default, Project, Profile, Device and Checkout contributions;
-- an explicit writable layer and its shared or local-only scope;
-- previews of affected local Checkouts, retained or inherited values, and publication effects;
-- a read-only preview ID bound to the core's stale-write check;
+- effective values with the scope that supplies each one;
+- the scopes each value overrides, in global → tag → project → profile → local order;
+- an explicit writing scope (Global, Project, the Checkout's Profile, or Local);
+- a review of the change and its publication effect before saving, and new keys or Profiles;
 - a Written / Read back / Published receipt.
 
-The first three layers are shared. Device and Checkout layers stay on each device, so another device can override a shared value locally in ways this device cannot see. A shared write is queued locally until a confirmed commit includes it.
+Only the Local scope stays on this device, so another device can override a shared value locally in ways this device cannot see. A shared write is queued locally until a confirmed sync includes it.
 
-Context keeps the same Checkout and resolved Profile for listing, opening and pagination. Tasks resolve Resource slots through that Profile. A Task shows the mapped Resource, exact TCP target and latest target-specific observation time separately from provider authentication and execution trust. Task → Resource and Task → Credential links preserve the calling scope, and Back restores it.
+Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & routes.
 
-![Configuration preview for removing the Device override on atlas-api](assets/desktop-configuration-preview.png)
+![Configuration review for removing the local override on atlas-api](assets/desktop-configuration-preview.png)
 
-*Removing the Device override is still a preview here. Review the affected Checkout and the value it would inherit before confirming.*
+*Removing the local override is still a review here. It names the scope that supplies the value afterwards.*
 
 ## Catalog
 
 Catalog links four tools with an explicit subscribed-Project scope:
 
-- **Resources & environments:** configured endpoints, local overrides, per-environment routes and observations, and confirmed TCP probes. Unknown evidence remains unknown, especially for another device.
-- **Credential bindings:** Project, Profile, Task and requirement scope, compatible shared references, provider locators, and separate authentication, entry-readability and reachability checks. Secret values never enter drafts, results or copied commands.
+- **Resources & routes:** configured endpoints, tags and required device tags, local overrides, per-device routes and observations, and confirmed TCP probes. Unknown evidence remains unknown, especially for another device.
+- **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the Profiles that use them; new bindings; and separate authentication, entry-readability and route checks on this device. Secret values never enter drafts, results or copied commands.
 - **Skills:** approved pins, installed receipts, candidate selection, install/update/rollback/recovery previews, and per-file diffs. A drifted file offers both installed-to-local drift and installed-to-candidate comparisons. Drift blocks confirmation until reconciled and rescanned.
 - **Run artifacts:** run/source/content filters, provenance, full digests, content availability and metadata-only explanations. Available bytes can be verified and exported to a new file.
 

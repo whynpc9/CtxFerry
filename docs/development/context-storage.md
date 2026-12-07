@@ -1,61 +1,56 @@
 # Context storage and query contracts
 
-`context put` is the explicit write command chosen for issue #4. It creates a
-Project-scoped ContextDoc without an ID, or replaces the complete document when
-an ID and its current `--if-revision` are provided. A stale replacement fails
-with `revision-conflict`. Each successful write preserves the document ID and
-creates UUID revision and operation IDs; clocks do not determine revisions.
+[ADR 0002](../adr/0002-profile-environments-and-topology.md) replaced
+UUID-addressed Project notes and agent-disclosure modes with named documents in
+scopes. Disclosure policy and the Task index are gone.
 
-All commands accept `--project <uuid-or-slug>`; otherwise they use the shared
-Project resolver used by `project inspect`. Unbound directories report
-`project-unbound` with `error.details.candidates:[]` when no candidates are detected. Document
-IDs cannot bypass project resolution or retrieve another Project's document.
-Git common-directory and remote candidate detection come from that shared resolver.
-Only Project scope is supported in this slice. Scope is ownership, not an ACL.
+## Names and scopes
 
-Title, purpose and source are agent-visible metadata in every mode. Source is
-explicit, never inferred from a body file path. `local-tool` records a policy;
-there is no body-revealing local-tool execution command in this slice. Disclosure
-controls CLI responses, not filesystem access by processes running as the same
-OS user. Context notes are not a secret store.
+A ContextDoc has a `name`: a lowercase slug of at most 63 characters, unique among
+the live documents of one scope. The scope is `project` (the resolved Project),
+`tag:<name>` or `global` (the Workspace). `context put <name>` is an upsert
+within one scope. A nil title or summary keeps the current value; a new
+document's title defaults to its name. Every lookup also accepts the document's
+UUID in place of its name, which `context restore` requires.
 
-`put` returns a metadata receipt without summary or body. `show` never returns
-bodies; `search` returns a metadata index with approved summaries, not bodies or
-body snippets. Restricted bodies are never placed in the agent-facing FTS5 index,
-so even match presence cannot reveal a hidden term. Policy changes and index
-replacement commit together. Search words are literal AND terms, not raw MATCH
-syntax; input is limited to 1024 bytes and results to 100 entries. Search also matches Task names and returns them in an
-optional `tasks` array.
+`get` without `--scope` searches the Project scope, then each of the Project's
+tags, then global, and returns the first match. A Project document therefore
+overrides a tag or global document with the same name. `search` and `show`
+consider the same visible scopes.
 
-A single document with `purpose=project-summary` supplies the Project's explicit
-summary. Reference/local-tool disclosure suppresses it. No summary is synthesized
-from a body. `source`, `updatedAt`, nullable `observedAt`, `revision` and `freshness`
-accompany documents. Freshness is `unknown` unless an explicit RFC3339
-`--valid-until` has expired, when it is `stale`. Aggregate provenance uses
-`source:local-store`, the Project creation timestamp, and null revision,
-observation and last-sync timestamps: an aggregate has no persisted revision and
-no claim of verified or synced state. The environment reports current device
-ID, OS, architecture and calling directory.
+`--local` stores the document with `local-only` storage. It never enters the
+sync export. Every other document is shared and published in full. The internal
+policy keeps `agentDisclosure: "full"` for schema compatibility. No CLI response
+hides a body or summary.
 
-`show` indexes documents, Resource purposes and Task entry points for the current
-Project. The
-combined response is limited to 8192 emitted bytes, including the JSON envelope
-and newline or the indented text rendering. Index fields and summaries are
-shortened at UTF-8 boundaries; complete entries are removed until the budget fits.
-`truncated:true` and `nextCursor` indicate more entries. Continue with
-`context show --cursor <nextCursor>`; `get` returns the complete approved fields.
-One UUID cursor advances through all three indexes. Pagination is a live view, not
-a snapshot across writes.
+## Writes
 
-Size decisions: structured metadata (the ContextDoc JSON excluding separately
-stored Markdown) is limited to 262144 bytes; raw UTF-8 Markdown is independently
-limited to 1048576 bytes. Oversize or invalid UTF-8 input fails before mutation.
-`--body-file -` reads stdin; `--summary-file` supports large explicit summaries
-without command-line length limits and is mutually exclusive with `--summary`.
-Updates must supply the complete replacement, including policy and body.
+Each successful change creates UUID revision and operation IDs; clocks do not
+determine revisions. An unchanged put returns `changed: false` and writes
+nothing. `--if-revision` is optional. A stale value fails with
+`revision-conflict`, with the current revision in `error.details`. A record in
+conflict refuses ordinary edits until it is resolved.
 
-Local schema v3 migrates v1 and v2 transactionally, preserving existing identities and
-bindings. `records` stores structured document metadata and `context_bodies`
-stores Markdown separately in the same database transaction. FTS is a derived
-agent-visible index. Unknown newer database schemas fail without replacement.
+Titles are one line of at most 1024 bytes and summaries plain text of at most
+4096 bytes. Bodies are valid UTF-8 Markdown of at most 1048576 bytes, stored in
+`context_bodies` in the same transaction as the `records` metadata, which is
+limited to 262144 bytes. Oversize or invalid input fails before mutation.
+
+## Reads
+
+`search` takes 1 to 1024 bytes of literal AND terms, never raw MATCH syntax. It
+returns at most 100 entries with a cursor. The FTS5 index is derived and covers
+names, titles, summaries and bodies. Documents of unsubscribed Projects are not
+indexed.
+
+`show` is the agent landing page. It never returns bodies. Page 1 contains the
+Project, environment, topology, preferences and Profiles, followed by Resource
+and document indexes. The combined response is limited to 8192 emitted bytes,
+including the JSON envelope and newline or the text rendering. Index fields are
+shortened at UTF-8 boundaries. Complete index entries are then removed until
+the page fits. `truncated: true` and `nextCursor` indicate more entries, and
+`context show --cursor <nextCursor>` continues the indexes. Pagination is a
+live view, not a snapshot across writes. Required page-1 metadata that cannot
+fit fails with `size-limit`.
+
 No source-checkout files are written.

@@ -2,61 +2,81 @@ package cli
 
 import (
 	"context"
-	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-func resourceCommand(ctx context.Context, invoke func(func(app.App) (any, error)) func(*cobra.Command, []string) error, selector *string) *cobra.Command {
-	group := &cobra.Command{Use: "resource", Short: "Register and inspect Project services"}
-	run := func(cmd *cobra.Command, args []string, fn func(app.App, string) (any, error)) error {
-		return invoke(func(a app.App) (any, error) {
-			cwd, err := os.Getwd()
-			if err != nil {
-				return nil, err
+const resourceAddHelp = `Create or update a named Resource.
+
+Endpoints are typed URIs: tcp://host:port (or a bare host:port),
+local-tcp://127.0.0.1:port, http(s)://host[:port]/path, unix:///path and
+file://path. A shared Resource's endpoints must be routable from other
+devices; this device's own address goes in ctxferry resource route.
+
+--parent nests a Resource under another (a database under its server); a child
+without endpoints inherits its parent's route. --requires-tag limits the
+Resource to devices with every listed tag (see ctxferry device tag).
+
+Examples:
+  ctxferry resource add pg --endpoint tcp://db.internal:5432 --requires-tag corp-vpn
+  ctxferry resource add app-db --parent pg --attr database=app`
+
+func resourceCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
+	group := &cobra.Command{Use: "resource", Short: "Register, route and check Project services"}
+	var in app.ResourceInput
+	var attrs []string
+	add := &cobra.Command{Use: "add <name>", Short: "Create or update a Resource", Long: resourceAddHelp, Args: cobra.ExactArgs(1)}
+	add.Flags().StringVar(&in.Parent, "parent", "", "Parent Resource name")
+	add.Flags().StringVar(&in.Purpose, "purpose", "", "What the Project uses it for")
+	add.Flags().StringArrayVar(&in.Endpoints, "endpoint", nil, "Endpoint URI (repeatable)")
+	add.Flags().StringArrayVar(&in.Tags, "tag", nil, "Descriptive tag (repeatable)")
+	add.Flags().StringArrayVar(&in.RequiresTags, "requires-tag", nil, "Device tag required to use it (repeatable)")
+	add.Flags().StringArrayVar(&attrs, "attr", nil, "Non-secret attribute key=value (repeatable)")
+	add.Flags().BoolVar(&in.Local, "local", false, "Keep the Resource on this device")
+	add.RunE = func(cmd *cobra.Command, args []string) error {
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			in.Name = args[0]
+			in.Attributes = map[string]string{}
+			for _, kv := range attrs {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok || k == "" {
+					return nil, app.Fail("usage", "--attr requires key=value")
+				}
+				in.Attributes[k] = v
 			}
-			return fn(a, cwd)
+			return a.AddResource(ctx, *selector, cwd, in)
 		})(cmd, args)
 	}
-	group.RunE = func(cmd *cobra.Command, _ []string) error {
-		return invoke(func(app.App) (any, error) { return map[string]any{"help": cmd.UsageString()}, nil })(cmd, nil)
-	}
-	var spec app.ResourceSpec
-	var storage string
-	add := &cobra.Command{Use: "add", Aliases: []string{"register"}, Short: "Register a service and its non-secret configuration", Args: cobra.NoArgs}
-	add.Flags().StringVar(&spec.Identity, "identity", "", "Service identity")
-	add.Flags().StringVar(&spec.Kind, "kind", "", "Service kind")
-	add.Flags().StringVar(&spec.Stage, "stage", "", "Business stage")
-	add.Flags().StringVar(&spec.Purpose, "purpose", "", "Project purpose")
-	add.Flags().StringVar(&storage, "storage", "", "Required: local-only or shared")
-	add.Flags().StringArrayVar(&spec.Endpoints, "endpoint", nil, "Non-secret host:port (repeatable)")
-	add.Flags().StringVar(&spec.Network, "network", "", "Required network label, if applicable")
-	add.Flags().StringArrayVar(&spec.Platforms, "platform", nil, "Allowed os/arch pair (repeatable)")
-	add.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) { return a.AddResource(ctx, *selector, cwd, storage, spec) })
-	}
-	list := &cobra.Command{Use: "list", Short: "List configured services for the Project", Args: cobra.NoArgs}
-	list.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) { return a.ListResources(ctx, *selector, cwd) })
-	}
-	inspect := &cobra.Command{Use: "inspect <resource-uuid-or-identity>", Short: "Read service configuration, local route and probe history", Args: cobra.ExactArgs(1)}
+	var tag string
+	list := &cobra.Command{Use: "list", Short: "List the Project's Resources", Args: cobra.NoArgs,
+		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.ListResources(ctx, *selector, cwd, tag) })}
+	list.Flags().StringVar(&tag, "tag", "", "Only Resources with this tag")
+	inspect := &cobra.Command{Use: "inspect <name>", Short: "Show a Resource, its route on this device and probe history", Args: cobra.ExactArgs(1)}
 	inspect.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) { return a.InspectResource(ctx, *selector, cwd, args[0]) })
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.InspectResource(ctx, *selector, cwd, args[0]) })(cmd, args)
 	}
-	check := &cobra.Command{Use: "check <resource-uuid-or-identity>", Short: "Connect to the resolved TCP endpoint and record reachability", Args: cobra.ExactArgs(1)}
+	check := &cobra.Command{Use: "check <name>", Short: "Probe the resolved endpoint and record reachability", Args: cobra.ExactArgs(1)}
 	check.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) { return a.CheckResource(ctx, *selector, cwd, args[0]) })
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.CheckResource(ctx, *selector, cwd, args[0]) })(cmd, args)
 	}
-	var endpoint, proxy, network string
-	route := &cobra.Command{Use: "route <resource-uuid-or-identity>", Short: "Replace or clear this device's route facts", Args: cobra.ExactArgs(1)}
-	route.Flags().StringVar(&endpoint, "endpoint", "", "Device-local service host:port")
+	var proxy string
+	var clearRoute bool
+	route := &cobra.Command{Use: "route <name> [endpoint]", Short: "Set or clear this device's endpoint and proxy for a Resource", Args: cobra.RangeArgs(1, 2)}
 	route.Flags().StringVar(&proxy, "proxy", "", "Device-local proxy host:port")
-	route.Flags().StringVar(&network, "network", "", "Network label for this device")
+	route.Flags().BoolVar(&clearRoute, "clear", false, "Remove this device's route")
 	route.RunE = func(cmd *cobra.Command, args []string) error {
-		return run(cmd, args, func(a app.App, cwd string) (any, error) {
-			return a.SetResourceRoute(ctx, *selector, cwd, args[0], endpoint, proxy, network)
-		})
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			endpoint := ""
+			if len(args) > 1 {
+				endpoint = args[1]
+			}
+			if clearRoute && (endpoint != "" || proxy != "") {
+				return nil, app.Fail("usage", "--clear takes no endpoint or proxy")
+			}
+			return a.SetResourceRoute(ctx, *selector, cwd, args[0], endpoint, proxy, clearRoute)
+		})(cmd, args)
 	}
 	group.AddCommand(add, list, inspect, check, route)
 	return group

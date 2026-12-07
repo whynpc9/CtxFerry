@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -16,82 +17,55 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 	ctx := t.Context()
 	bound := bind(t, h, "--slug=checkout")
 	project := obj(t, bound, "project")["id"].(string)
-	membership := obj(t, bound, "binding")["membershipId"].(string)
-	h.Run(t, "profile", "create", "dev", "--format=json").Success(t)
-	task := resourceString(t, addTask(t, h, "check", membership, "unused", "shared",
-		"--resource-slot="+dbSlot, "--credential-requirement="+dbCredential).Success(t), "id")
-	resource := resourceString(t, addResource(t, h, "test-db", "Integration service", "shared").Success(t), "id")
-	h.Run(t, "profile", "map-resource", "dev", task, "db", resource, "--format=json").Success(t)
+	h.Run(t, "profile", "create", "dev", "--json").Success(t)
+	resource := resourceString(t, h.Run(t, "resource", "add", "test-db", "--purpose", "Integration service", "--json").Success(t), "id")
 
 	profile := provider.Profile{Provider: "fake", Name: "team", Method: "machine"}
 	ref := provider.Locator{ProjectID: "backend", Environment: "sandbox", Path: "/apps", Key: "BACKEND_DB"}
 	fake := &providertest.Fake{
 		Methods: []provider.MethodCapabilities{{Method: profile.Method}},
-		Entries: map[providertest.Reference]string{{Profile: profile, Locator: ref}: secretValue},
+		Entries: map[providertest.Reference]string{{Profile: profile, Locator: ref}: dbPassword},
 	}
 	core := app.App{DataDir: h.DataDir, Providers: provider.Services{
 		Adapters: map[string]provider.Adapter{profile.Provider: fake}, Credentials: &providertest.MemoryStore{},
 	}}
-	target := app.SecretTarget{Profile: "dev", Task: task, Requirement: "login"}
-	read := func() app.DesktopCredentialSlot {
+	if _, err := core.AddProvider(ctx, "team", app.NamedProvider{Provider: "fake", Method: "machine", ProjectID: "backend", Environment: "sandbox"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.BindSecret(ctx, project, "", app.SecretBindInput{Alias: "login", From: "fake://team/apps#BACKEND_DB", Resource: "test-db"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ChangeProfile(ctx, project, "", "dev", app.ProfileChange{SetEnv: map[string]string{"DB_PASSWORD": "{{secret.test-db:login}}"}}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := core.DesktopSecrets(ctx, project)
+	if err != nil || len(view.Bindings) != 1 || view.Bindings[0].Ref() != "test-db:login" || len(view.Resources) != 1 ||
+		len(view.Providers) != 1 || len(view.Profiles) != 1 || !slices.Equal(view.Profiles[0].Secrets, []string{"test-db:login"}) ||
+		fake.LoginCount() != 0 || len(fake.Lookups()) != 0 {
+		t.Fatalf("desktop secret metadata: %+v, %v", view, err)
+	}
+	check := func(code string) app.SecretStatus {
 		t.Helper()
-		slot, err := core.DesktopSecretSlot(ctx, project, target)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wire, err := json.Marshal(slot)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertNoProviderData(t, string(wire))
-		return slot
-	}
-
-	catalog, err := core.DesktopCredentials(ctx, project)
-	if err != nil || !slices.Equal(catalog.Profiles, []string{"dev"}) || len(catalog.Tasks) != 1 ||
-		catalog.Tasks[0].ID != task || len(catalog.Tasks[0].Slots) != 1 {
-		t.Fatalf("desktop selection metadata: %+v, %v", catalog, err)
-	}
-	before := read()
-	if before.Issue != "binding-missing" || before.Resource.ID != resource || before.Status.Bound {
-		t.Fatal("missing mapping not isolated from resource metadata")
-	}
-	change := app.SecretBindingChange{Alias: "integration", ProviderProfile: profile, Locator: ref}
-	receipt, err := core.BindDesktopSecret(ctx, before, change)
-	if err != nil || receipt.Alias != change.Alias || receipt.State != "local" {
-		t.Fatalf("desktop save: %+v, %v", receipt, err)
-	}
-	if _, err := core.BindDesktopSecret(ctx, before, change); err == nil || app.Classify(err).Code != "selection-changed" {
-		t.Fatalf("obsolete mapping confirmation accepted: %v", err)
-	}
-	after := read()
-	if !after.Status.Bound || after.Status.Authenticated != nil || after.Status.EntryRetrievable != nil ||
-		len(after.Reusable) != 1 || after.Reusable[0].ID != after.Status.Binding.ID || fake.LoginCount() != 0 || len(fake.Lookups()) != 0 {
-		t.Fatal("reading binding metadata supplied inferred status or used the provider")
-	}
-	check := func(entry bool, code string) app.SecretStatus {
-		t.Helper()
-		status, err := core.CheckDesktopSecret(ctx, after, entry)
+		report, err := core.StatusSecret(ctx, project, "", "dev", "test-db:login")
 		if (code == "" && err != nil) || (code != "" && (err == nil || app.Classify(err).Code != code)) {
 			t.Fatalf("check returned unexpected status code: %v", err)
 		}
-		wire, err := json.Marshal(status)
-		if err != nil {
-			t.Fatal(err)
+		wire, _ := json.Marshal(report)
+		if strings.Contains(string(wire), dbPassword) || strings.Contains(string(wire), providertest.SyntheticSession) {
+			t.Fatal("status exposed provider data")
 		}
-		assertNoProviderData(t, string(wire))
-		return status
+		return report.Secrets[0]
 	}
-	signedOut := check(false, "authentication-required")
+	signedOut := check("authentication-required")
 	if signedOut.Authenticated == nil || *signedOut.Authenticated || signedOut.EntryRetrievable != nil {
 		t.Fatal("signed-out state conflated authentication and entry readability")
 	}
-	if _, err := core.LoginDesktopProvider(ctx, after); err != nil {
+	if _, err := core.LoginNamedProvider(ctx, "team"); err != nil {
 		t.Fatal(err)
 	}
-	authed := check(false, "")
-	if authed.Authenticated == nil || !*authed.Authenticated || authed.EntryRetrievable != nil || len(fake.Lookups()) != 0 {
-		t.Fatal("authentication alone read an entry or inferred availability")
+	if available := check(""); available.EntryRetrievable == nil || !*available.EntryRetrievable ||
+		!slices.Equal(fake.Lookups(), []providertest.Reference{{Profile: profile, Locator: ref}}) {
+		t.Fatal("entry check did not use the exact binding")
 	}
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -99,13 +73,14 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	h.Run(t, "resource", "route", resource, "--proxy", listener.Addr().String(), "--endpoint", "localhost:5432", "--format=json").Success(t)
+	h.Run(t, "resource", "route", "test-db", "localhost:5432", "--proxy", listener.Addr().String(), "--json").Success(t)
 	fleet, err := core.DesktopFleetView(ctx, project, resource)
 	if err != nil || fleet.Probe == nil || fleet.Probe.Scope.Kind != "proxy-endpoint" ||
 		fleet.Probe.Scope.Target != listener.Addr().String() || len(fleet.Devices) != 1 || len(fleet.Devices[0].Observations) != 0 {
 		t.Fatalf("passive fleet route and observation metadata: %+v, %v", fleet, err)
 	}
-	h.Run(t, "resource", "route", resource, "--endpoint", listener.Addr().String(), "--format=json").Success(t)
+	h.Run(t, "resource", "route", "test-db", "--clear", "--json").Success(t)
+	h.Run(t, "resource", "route", "test-db", listener.Addr().String(), "--json").Success(t)
 	if _, err := core.ProbeDesktopResource(ctx, *fleet.Probe); err == nil || app.Classify(err).Code != "selection-changed" {
 		t.Fatalf("obsolete probe target was accepted: %v", err)
 	}
@@ -114,16 +89,11 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 		t.Fatalf("reading the route performed or recorded a probe: %+v, %v", fleet, err)
 	}
 	observation, err := core.ProbeDesktopResource(ctx, *fleet.Probe)
-	if err != nil || observation.Status != "reachable" || observation.DeviceID != after.Status.DeviceID || observation.ServiceVerified {
+	if err != nil || observation.Status != "reachable" || observation.ServiceVerified {
 		t.Fatalf("local TCP probe: %+v, %v", observation, err)
 	}
 	fleet, err = core.DesktopFleetView(ctx, project, resource)
 	if err != nil || len(fleet.Devices[0].Observations) != 1 || fleet.Devices[0].Observations[0].ID != observation.ID {
 		t.Fatal("desktop did not reread its persisted observation", err)
-	}
-	available := check(true, "")
-	if available.EntryRetrievable == nil || !*available.EntryRetrievable || available.ResourceReachable == nil ||
-		!*available.ResourceReachable || !slices.Equal(fake.Lookups(), []providertest.Reference{{Profile: profile, Locator: ref}}) {
-		t.Fatal("entry check did not use the exact binding or maintain separate reachability evidence")
 	}
 }

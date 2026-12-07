@@ -45,15 +45,15 @@ func TestSkillUpdateAndRollback(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			h.Run(t, "init", "--format=json").Success(t)
-			h.Run(t, "skill", "add", "--local", source, "--format=json").Success(t)
-			apply := []string{"skill", "apply", "update-fixture", "--target", "codex", "--format=json"}
+			h.Run(t, "init", "--json").Success(t)
+			h.Run(t, "skill", "add", "--local", source, "--json").Success(t)
+			apply := []string{"skill", "apply", "update-fixture", "--target", "codex", "--json"}
 			if symlink {
 				apply = append(apply, "--symlink")
 			}
 			initial := skillPlan(t, h.Run(t, apply...))
-			update := []string{"skill", "update", "update-fixture", "--target", "codex", "--format=json"}
-			rollback := []string{"skill", "rollback", "update-fixture", "--target", "codex", "--format=json"}
+			update := []string{"skill", "update", "update-fixture", "--target", "codex", "--json"}
+			rollback := []string{"skill", "rollback", "update-fixture", "--target", "codex", "--json"}
 			failure(t, h.Run(t, rollback...), "skill-no-previous-version")
 			writeSkillFixture(t, filepath.Join(source, "SKILL.md"), v2, 0600)
 			writeSkillFixture(t, filepath.Join(source, "post-install.sh"), "#!/bin/sh\nexit 43\n", 0700)
@@ -137,21 +137,21 @@ func TestSkillGitUpdateRequiresPreviewOfResolvedCommit(t *testing.T) {
 	git(t, h, "add", "SKILL.md")
 	git(t, h, "commit", "-m", "version one")
 	v1 := git(t, h, "rev-parse", "HEAD")
-	h.Run(t, "skill", "add", "--git", h.Dir, "--ref", v1, "--format=json").Success(t)
-	initial := skillPlan(t, h.Run(t, "skill", "apply", "git-update", "--target", "codex", "--format=json"))
+	h.Run(t, "skill", "add", "--git", h.Dir, "--ref", v1, "--json").Success(t)
+	initial := skillPlan(t, h.Run(t, "skill", "apply", "git-update", "--target", "codex", "--json"))
 	writeSkillFixture(t, skill, "---\nname: git-update\n---\nv2\n", 0600)
 	git(t, h, "commit", "-am", "version two")
 	v2 := git(t, h, "rev-parse", "HEAD")
 	git(t, h, "tag", "reviewed")
 	update := []string{"skill", "update", "git-update", "--target", "codex"}
-	failure(t, h.Run(t, append(update, "--format=json")...), "usage")
-	failure(t, h.Run(t, append(update, "--ref", "HEAD", "--format=json")...), "usage")
+	failure(t, h.Run(t, append(update, "--json")...), "usage")
+	failure(t, h.Run(t, append(update, "--ref", "HEAD", "--json")...), "usage")
 	human := h.Run(t, append(update, "--ref", "refs/tags/reviewed")...)
 	if human.ExitCode != 0 || !strings.Contains(human.Stdout, v2) || !strings.Contains(human.Stdout, "- SKILL.md") ||
 		!strings.Contains(human.Stdout, "+ SKILL.md") || !strings.Contains(human.Stdout, "--confirm") {
 		t.Fatalf("missing human pin, diff or confirmation: %+v", human)
 	}
-	tag := append(update, "--ref", "refs/tags/reviewed", "--format=json")
+	tag := append(update, "--ref", "refs/tags/reviewed", "--json")
 	plan := skillChange(t, h.Run(t, tag...))
 	if plan.After.Commit != v2 || plan.After.Release != "reviewed" {
 		t.Fatalf("preview did not resolve tag: %+v", plan.After)
@@ -163,7 +163,7 @@ func TestSkillGitUpdateRequiresPreviewOfResolvedCommit(t *testing.T) {
 	h.Run(t, append(tag, "--confirm", plan.Confirmation)...).Success(t)
 	assertSkillFile(t, filepath.Join(initial.Path, "SKILL.md"), "---\nname: git-update\n---\nv2\n")
 
-	rollback := []string{"skill", "rollback", "git-update", "--target", "codex", "--format=json"}
+	rollback := []string{"skill", "rollback", "git-update", "--target", "codex", "--json"}
 	revert := skillChange(t, h.Run(t, rollback...))
 	if revert.After.Commit != v1 || revert.After.Release != "" {
 		t.Fatalf("rollback did not recover original commit metadata: %+v", revert.After)

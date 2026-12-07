@@ -4,150 +4,124 @@ title: CLI 参考
 
 [English](../cli-reference.md) · 简体中文
 
-本页列出当前 CLI 的命令和命令专用参数。完整工作流和安全检查请参阅链接的指南。运行 `ctxferry <command> --help` 或 `ctxferry help <command>` 可查看指定命令的帮助文本。
+本页列出当前 CLI 中的命令和命令专用参数。完整工作流和安全检查请参阅链接的指南。运行 `ctxferry <command> --help` 或 `ctxferry help <command>` 可查看特定命令的帮助文本。
 
 ## 调用、输出与选择
 
 ```sh
-ctxferry [全局参数] <command> [arguments] [命令参数]
+ctxferry [global flags] <command> [arguments] [command flags]
 ```
 
-在下表中，尖括号表示必需的位置参数，方括号表示可选参数。**可重复**参数可以通过重复传入该参数来提供多个值。每个命令还接受以下全局参数：
+下表中，尖括号表示必需的位置参数，方括号表示可选的位置参数。**可重复**参数可以通过重复该参数接受多个值。每个命令还接受以下全局参数：
 
 | 参数 | 含义 |
 | --- | --- |
-| `--data-dir <path>` | 使用指定的应用数据根目录，替代平台默认值或 `CTXFERRY_DATA_DIR`。显式参数优先于环境变量。 |
-| `--format <text\|json\|jsonl>` | 选择输出格式。默认值为 `text`；`jsonl` 仅对 `run` 和 `exec` 有效。 |
-| `--project <uuid-or-slug>` | 显式选择 Project。这不会将当前目录绑定到该 Project。 |
+| `--json` | 机器可读输出：一个 JSON 信封，`exec` 则为 JSONL 事件流。 |
+| `--project <slug-or-uuid>` | 显式选择 Project。这不会将当前目录绑定到该 Project。 |
 | `-h`、`--help` | 输出所选命令的帮助。 |
 
-大多数查询和管理命令接受 `--format json`。此时标准输出只包含一个 envelope，帮助和失败结果也是如此：
+设置 `CTXFERRY_DATA_DIR` 可使用平台默认值以外的应用数据根目录。使用 `--json` 时，标准输出只包含一个信封，帮助和失败也是如此：
 
 ```json
 {"schemaVersion":1,"ok":true,"data":{},"error":null}
 ```
 
-失败时包含 `ok: false`、`data: null`，以及具有稳定 `code`、人类可读 `message` 和可选结构化 `details` 的 `error`。诊断信息写入标准错误。`run` 和 `exec` 只接受 `text` 或 `jsonl`；请求 `json` 属于用法错误。它们的 JSONL 流包含执行事件，而不是上述 envelope。
+失败时包含 `ok: false`、`data: null`，以及带有稳定 `code`、人类可读 `message` 和可选结构化 `details` 的 `error`；消息也会写入标准错误。`exec --json` 改为写入执行事件，而不是该信封。
 
-一般退出码为：0 表示成功，1 表示应用、存储或执行控制面错误，2 表示用法错误。Task 或自定义命令成功启动后，`run` 或 `exec` 返回子进程的退出码。
+一般退出码为：0 表示成功，1 表示应用、存储或执行控制面错误，2 表示用法错误。程序启动后，`exec` 返回子进程的退出码。
+
+作用于 Project 的命令会根据工作目录解析 Project：已绑定的检出目录，或已绑定 Git 克隆的任意 worktree。使用 `--project` 时，若该 Project 在此设备上只有一个检出目录，则使用它。
 
 ## Workspace 和 Project
 
-### 初始化 Workspace
-
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry init` | — | 无需登录，创建或复用本地 Workspace 和 Device 身份。 |
-
-数据目录和绑定示例请参阅[安装并绑定你的第一个检出目录](getting-started.md)。
-
-### `project`
-
-| 命令 | 命令专用参数 | 用途 |
-| --- | --- | --- |
-| `ctxferry project bind <path>` | `--slug <slug>`、`--repository <uuid>`、`--remote <url>`（可重复） | 将目录绑定到新的或显式选择的 Project；可选择 Repository 或接受其远程别名。 |
-| `ctxferry project list` | `--all` | 列出本地已订阅的 Project；`--all` 还包含未订阅的 Project。 |
-| `ctxferry project inspect [uuid-or-slug]` | — | 检查所选 Project；未提供选择器时，从当前目录解析 Project。 |
-| `ctxferry project remote add <repository-uuid> <url>` | — | 显式接受一个远程 URL，作为现有 Repository 的别名。 |
+| `ctxferry init` | — | 创建或复用本地 Workspace 和 Device 身份，无需登录。 |
+| `ctxferry project bind [path]` | `--slug <slug>`、`--summary <text>` | 将目录（默认为当前目录）绑定到新 Project，或绑定到 `--project` 选择的 Project。记录检出目录的 Git 远程地址。 |
+| `ctxferry project list` | `--all` | 列出已订阅的本地 Project；`--all` 还包括未订阅的 Project。 |
+| `ctxferry project inspect [slug-or-uuid]` | — | 检查 Project、它在此设备上的检出目录及其关联。 |
+| `ctxferry project summary <text>` | — | 替换 Project 摘要。 |
+| `ctxferry project remote add <url>` | — | 添加不含凭据的 Git 远程地址。 |
+| `ctxferry project tag add\|remove <tag...>` | — | 添加或移除 Project 标签，标签选择 `tag:<name>` 作用域。 |
+| `ctxferry project link add <project>` | `--purpose <text>` | 关联一个相关 Project。 |
+| `ctxferry project link remove <project>` | — | 移除关联。 |
 | `ctxferry project subscribe <project>` | — | 让此 Device 订阅一个 Project。 |
-| `ctxferry project unsubscribe <project>` | — | 移除此 Device 的 Project 订阅，但不删除共享 Project。 |
-
-### `onboard`
-
-onboarding 命令会在所选应用数据根目录中保存进度。先运行 `onboard start`，再检查 `onboard status`，最后用 `onboard bind` 确认精确的预览结果。
-
-| 命令 | 命令专用参数 | 用途 |
-| --- | --- | --- |
-| `ctxferry onboard start <directory>` | `--repository <uuid>` | 保存目录并预览其 Project 解析结果。 |
-| `ctxferry onboard status` | `--repository <uuid>` | 恢复已保存的进度并检查当前 Project 预览。 |
-| `ctxferry onboard bind` | `--preview <id>`、`--repository <uuid>` | 确认预览并绑定已保存的目录。 |
-| `ctxferry onboard scan <note>` | — | 报告所选笔记中疑似凭据的发现。 |
-| `ctxferry onboard import <note>` | `--title <title>`、`--summary <text>`、`--storage <local-only\|shared>`、`--disclosure <full\|summary\|reference\|local-tool>` | 导入一篇显式分类的笔记。标题、存储策略和披露策略为必需项。 |
-| `ctxferry onboard scan-env <file>` | — | 列出 env 字段名及匹配的 Task 凭据要求，不导入值。 |
-| `ctxferry onboard import-env <file>` | `--field <name>`（可重复）、`--task <name-or-uuid>`、`--requirement <name>`、`--profile <name>`、`--resource <uuid>`、`--like <alias-or-uuid>`、`--alias <alias>`、`--provider <name>`、`--provider-profile <name>`、`--method <method>`、`--backend-project <id>`、`--environment <name>`、`--path <path>`、`--key <key>`、`--recover[=<field>]`（可重复）、`--confirm <preview-id>` | 预览一个或多个 env 字段的 Provider 导入和 Profile 映射；使用返回的预览 ID 和 `--confirm` 应用整批变更。多个字段会映射到交付变量同名的凭据需求；`--requirement`、`--alias` 和 `--key` 仅适用于单个字段。仅当 Profile 尚未映射对应槽位时才需要 `--resource`。默认值和 `--like` 与 `secret bind` 相同。`--recover` 会先根据来源验证现有后端条目：不带值时针对所有字段，带值时针对指定字段。 |
-| `ctxferry onboard finish` | — | 运行 `doctor` 并完成已保存的 onboarding 流程。 |
+| `ctxferry project unsubscribe <project>` | — | 移除此 Device 的 Project 订阅，不删除共享 Project。 |
+| `ctxferry device list` | — | 列出 Workspace 的设备及其操作系统、架构和标签。 |
+| `ctxferry device tag add\|remove <tag...>` | — | 添加或移除此设备的能力标签。操作系统和架构标签是隐式的。 |
 
 ## Context 和配置
 
 ### `context`
 
-即使代理披露策略受限，共享 Context 仍会发布完整文档正文。选择 `--storage shared` 前，请检查[编写和检索 Context](context.md)。
-
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry context put [document-uuid]` | `--body <markdown>`、`--body-file <path\|->`、`--title <title>`、`--purpose <purpose>`、`--source <description>`、`--summary <text>`、`--summary-file <path>`、`--storage <local-only\|shared>`、`--disclosure <full\|summary\|reference\|local-tool>`、`--valid-until <rfc3339>`、`--if-revision <revision>` | 创建文档，或按当前 revision 替换指定文档。`--body` 与 `--body-file` 必须二选一；`-` 从标准输入读取正文。新文档默认使用 `note`、`ctxferry CLI`、`local-only` 和 `full`；替换时必须提供完整文档。使用 `--purpose project-summary` 指定 Project 摘要。 |
-| `ctxferry context show` | `--cursor <uuid>`、`--sync` | 读取 Project 摘要、执行环境，以及大小受限的文档、Resource 和 Task 索引。使用返回的 cursor 获取下一页；`--sync` 会先等待一次成功同步。 |
-| `ctxferry context get <document-uuid-or-title>` | `--sync` | 按代理披露策略检索文档，也可先等待一次成功同步。标题有歧义时会报错。 |
-| `ctxferry context search <keywords>` | `--cursor <uuid>`、`--sync` | 使用字面关键词搜索代理可见内容，每页最多返回 100 个结果。使用返回的 cursor 获取下一页。 |
-| `ctxferry context delete <document-uuid>` | `--if-revision <revision>` | 按必需的当前 revision 删除文档。 |
-| `ctxferry context restore <document-uuid>` | `--from-commit <sha>`、`--if-revision <revision>` | 按当前 revision，从必需的祖先 commit 恢复文档。 |
-| `ctxferry context explain` | `--profile <name>` | 显示有效的普通配置及每个字段的来源。 |
-
-`--summary` 和 `--summary-file` 互斥。文档的标题、用途和来源属于代理可见的元数据。
+| `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global>`、`--local`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题和摘要，除非再次传入。`--local` 让文档只保留在此设备上。 |
+| `ctxferry context show` | `--profile <name>`、`--cursor <cursor>`、`--explain`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、偏好、Profile，以及 Resource 和文档索引。 |
+| `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 读取文档：依次查找 project 作用域、Project 的标签和 global。 |
+| `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
+| `ctxferry context delete <name>` | `--scope <scope>`、`--if-revision <revision>` | 删除文档。 |
+| `ctxferry context restore <document-uuid>` | `--from-commit <sha>`、`--if-revision <revision>` | 从必需的祖先提交恢复已同步的删除。 |
+| `ctxferry context import <file>` | `--scan`、`--name <name>`、`--title <title>`、`--scope <scope>`、`--local`、`--accept-field <field>`（可重复） | 经凭据扫描后导入 Markdown 笔记。`--scan` 只报告发现项。 |
 
 ### `config`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry config set <field> <json-value>` | `--layer <global\|project\|profile\|device\|checkout>`、`--profile <name>` | 在且仅在一个层级，将一个普通字段设置为 JSON 值。 |
-| `ctxferry config unset <field>` | `--layer <global\|project\|profile\|device\|checkout>`、`--profile <name>` | 从且仅从一个层级移除一个字段。 |
-
-对于 `profile` 层级，使用 `--profile` 提供 Profile 名称。
+| `ctxferry config set <key> <value>` | `--scope <global\|tag:<name>\|project\|profile:<name>\|local>` | 在一个作用域（默认 `project`）设置 `workflow.*`、`agent.*` 或 `env.<NAME>`。使用全局 `--json` 时，有效的 JSON 值按 JSON 存储。 |
+| `ctxferry config unset <key>` | `--scope <scope>` | 从一个作用域移除一个键。 |
+| `ctxferry config show` | `--profile <name>`、`--explain` | 显示生效值及其作用域；`--explain` 还会列出每个值覆盖的作用域。 |
 
 ### `profile`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
 | `ctxferry profile create <name>` | — | 创建 Project Profile。 |
+| `ctxferry profile list` | — | 列出 Profile 和当前生效的 Profile。 |
 | `ctxferry profile select <name>` | — | 为当前检出目录选择 Profile。 |
 | `ctxferry profile clear` | — | 清除当前检出目录的 Profile 选择。 |
-| `ctxferry profile map-resource <profile> <task> <slot> <resource-uuid>` | — | 在 Profile 中为 Task 的槽位设置显式 Resource 映射。 |
+| `ctxferry profile env set <NAME> <template>` | `--profile <name>` | 设置一个环境变量模板。不带 `--profile` 时编辑生效 Profile；Project 没有 Profile 时创建 `default`。 |
+| `ctxferry profile env unset <NAME...>` | `--profile <name>` | 移除环境变量条目。 |
+| `ctxferry profile branch set [pattern...]` | `--profile <name>` | 替换分支模式；不传模式则清除。 |
 
-## Resource、Task 和凭据
+占位符和 Profile 解析请参阅 [Profile、Resource 与 exec](profiles-and-resources.md)。
+
+## Resource、凭据和执行
 
 ### `resource`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry resource add` | `--identity <identity>`、`--kind <kind>`、`--purpose <purpose>`、`--stage <stage>`、`--storage <local-only\|shared>`、`--network <label>`、`--endpoint <host:port>`（可重复）、`--platform <os[/arch]>`（可重复） | 注册服务及其非密配置。存储策略为必需项；适用时提供网络标签。`resource register` 是别名。 |
-| `ctxferry resource list` | — | 列出 Project 中配置的 Resource。 |
-| `ctxferry resource inspect <resource-uuid>` | — | 读取服务配置、此 Device 解析到的路由和以往的探测历史，不建立连接。 |
-| `ctxferry resource route <resource-uuid>` | `--endpoint <host:port>`、`--network <label>`、`--proxy <host:port>` | 替换或清除此 Device 的路由信息。 |
-| `ctxferry resource check <resource-uuid>` | — | 与解析到的端点建立一个 TCP 连接，并记录一条 Observation。 |
+| `ctxferry resource add <name>` | `--endpoint <uri>`（可重复）、`--parent <name>`、`--purpose <text>`、`--tag <tag>`（可重复）、`--requires-tag <tag>`（可重复）、`--attr <key=value>`（可重复）、`--local` | 创建或更新 Resource。 |
+| `ctxferry resource list` | `--tag <tag>` | 列出 Project 的 Resource。 |
+| `ctxferry resource inspect <name>` | — | 显示 Resource、其父 Resource、合并后的属性、此设备的路由和探测历史，不建立连接。 |
+| `ctxferry resource route <name> [endpoint]` | `--proxy <host:port>`、`--clear` | 设置或清除此设备的端点和代理。 |
+| `ctxferry resource check <name>` | — | 向解析出的端点打开一个 TCP 连接，并记录一条 Observation。 |
 
-### `task`
-
-| 命令 | 命令专用参数 | 用途 |
-| --- | --- | --- |
-| `ctxferry task add <name>` | `--purpose <purpose>`、`--input <description>`（可重复）、`--slot <name:kind:stage>`（可重复）、`--credential <name:slot:purpose:type:ENV>`（可重复）、`--resource-slot <json>`（可重复）、`--credential-requirement <json>`（可重复）、`--membership <uuid>`、`--working-directory <path>`、`--program <executable>`、`--arg <argument>`（可重复）、`--platform <os[/arch]>`（可重复）、`--storage <local-only\|shared>`、`--allow-custom-command` | 注册 Task 及其执行定义。工作目录默认为 `.`；存储策略为必需项。对于以短横线开头的参数，使用 `--arg=VALUE`。将凭据的槽位留空（`name::purpose:type:ENV`）即声明独立凭据。带 `--allow-custom-command` 的 Task 可以省略命令；此时 `run` 会拒绝它，只能通过 `exec` 使用。 |
-| `ctxferry task list` | — | 列出 Task 及其要求。 |
-| `ctxferry task inspect <name-or-uuid>` | — | 检查一个 Task 及其要求。 |
-| `ctxferry task update <name-or-uuid>` | `--if-revision <revision>`、`--purpose <purpose>`、`--input <description>`（可重复）、`--resource-slot <json>`（可重复）、`--credential-requirement <json>`（可重复）、`--membership <uuid>`、`--working-directory <path>`、`--program <executable>`、`--arg <argument>`（可重复）、`--no-args`、`--platform <os[/arch]>`（可重复）、`--allow-custom-command[=<true\|false>]` | 在必需的当前 revision 上，仅替换提供的字段。重复的列表参数会替换整个列表；`--no-args` 清空参数，且不能与 `--arg` 组合。 |
-| `ctxferry task trust preview <task>` | `--checkout <path>`、`--profile <name>` | 显示执行定义，以及自此 Device 启用该定义以来发生的变更。 |
-| `ctxferry task trust enable <task>` | `--checkout <path>`、`--profile <name>`、`--preview <token>` | 在此 Device 上启用精确的已预览执行定义。 |
-
-Resource 槽位 JSON 包含 `name`、`kind` 和 `stage`。凭据要求 JSON 包含 `name`、`resourceSlot`、`purpose`、`type` 和 `env`。执行定义变更后，必须重新预览并启用信任，才能进行带凭据执行；信任记录仅保留在本地，不会同步。
-
-### `run` 和 `exec`
+### `provider` 和 `secret`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry run <task>` | `--checkout <path>`、`--profile <name>` | 从本地检出目录中 Task 的 Repository membership 运行已注册 Task。 |
-| `ctxferry exec --task <task> -- <program> [args...]` | `--task <name-or-uuid>`、`--checkout <path>`、`--profile <name>` | 当 Task 允许自定义命令时，使用其工作目录和凭据运行调用方选择的程序。`--` 后的参数以数组形式传递，绝不经过 shell。 |
+| `ctxferry provider add <name>` | `--provider <infisical\|bitwarden>`、`--method <method>`、`--backend-project <id>`、`--environment <name>` | 添加或更新命名 Provider（共享的非 Secret 设置）。 |
+| `ctxferry provider list` | — | 列出命名 Provider。 |
+| `ctxferry provider login <name>` | — | 在此 Device 上验证命名 Provider 的身份。 |
+| `ctxferry secret bind <alias>` | `--from <reference>`、`--resource <name>`、`--purpose <text>`、`--confirm-each-run` | 将别名绑定到确切的 Provider 条目，可以是独立的，也可以属于某个 Resource。 |
+| `ctxferry secret list` | — | 列出 SecretBinding，不联系 Provider。 |
+| `ctxferry secret status [alias]` | `--profile <name>` | 在此 Device 上检查生效 Profile 的 Secret，或一个别名（`<alias>` 或 `<resource>:<alias>`），不返回值。 |
+| `ctxferry secret import-env <file>` | `--from <reference-without-key>`、`--field <name>`（可重复）、`--resource <name>`、`--set-env`、`--confirm-each-run`、`--recover <field>`（可重复）、`--scan-only` | 根据 env 文件字段创建 Provider 条目并绑定它们。 |
 
-两个命令都接受 `--format text` 或 `--format jsonl`。文本格式流式转发子进程输出；JSONL 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件。转发输出中的已投递凭据值会替换为 `[REDACTED]`，但目标程序仍能读取、打印、编码或外泄这些值。Task 不是操作系统隔离机制。启用带凭据执行前，请参阅 [Resource 和 Task](tasks-and-resources.md#运行本地-task)及[凭据](credentials.md)。
+引用格式为 `infisical://<provider>[/<project>/<env>][/<path>]#<key>` 和 `bitwarden://<provider>/<item-uuid>`。Secret 值和 Provider 会话不会同步。
 
-### `secret` 和 `provider`
+### `exec` 和 `trust`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry secret bind <task> <requirement>` | `--binding <uuid>`、`--like <alias-or-uuid>`、`--alias <alias>`、`--profile <name>`、`--provider <name>`、`--provider-profile <name>`、`--method <method>`、`--entry-id <id>`、`--backend-project <id>`、`--environment <name>`、`--path <path>`、`--key <key>` | 创建并映射 SecretBinding，或按 UUID 复用现有共享绑定。新绑定的别名默认为需求名称，路径默认为 `/`，键默认为交付变量名；`--like` 从另一个绑定复制 Provider 和后端命名空间。Profile 默认为当前检出目录选择的 Profile，其次为 Project 中名为 `default` 的 Profile；若 Project 尚无任何 Profile，bind 会创建 `default`。 |
-| `ctxferry secret list` | — | 列出 SecretBinding 元数据，不联系 Provider。 |
-| `ctxferry secret status <task> <requirement>` | `--profile <name>` | 检查此 Device 上一个显式映射的凭据，不返回其值。 |
-| `ctxferry secret unmap <task> <requirement>` | `--profile <name>` | 从 Profile 中移除显式凭据映射。 |
-| `ctxferry provider login <provider>` | `--provider-profile <name>`、`--method <method>` | 在此 Device 上验证一个 Provider profile 的身份。 |
+| `ctxferry exec -- <program> [args...]` | `--profile <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Profile 的环境运行程序。`--` 之后的参数是数组，绝不是 shell 字符串。 |
+| `ctxferry trust preview` | `--profile <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
+| `ctxferry trust enable` | `--profile <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
+| `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |
 
-对于按名称定位的后端条目，使用该 Provider 对应的 Provider、项目、环境、路径和键字段；`--entry-id` 则选择精确稳定的后端条目。Secret 值和 Provider 会话不会同步。
+文本输出流式转发子进程输出；`--json` 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件。转发输出中已交付的值会替换为 `[REDACTED]`，但程序仍能读取、打印、编码或外泄这些值。启用信任前请参阅[凭据](credentials.md#执行信任)。
 
 ## Skill 和 Artifact
 
@@ -196,7 +170,7 @@ Resource 槽位 JSON 包含 `name`、`kind` 和 `stage`。凭据要求 JSON 包�
 | `ctxferry sync resolve <record-uuid>` | `--if-conflict <id>`、`--take <local\|remote>`、`--file <path>` | 使用必需的冲突 ID，并选择显式一方或包含内联正文的严格替换 JSON 来解决冲突。 |
 | `ctxferry sync serve` | — | 在前台运行同步服务。 |
 | `ctxferry sync install-service` | — | 为当前用户会话安装后台同步。 |
-| `ctxferry join <git-remote>` | `--branch <name>`、`--subscribe <uuid-or-slug>`（可重复）、`--all-projects` | 通过现有同步分支加入 Workspace，并创建新的本地 Device 身份。默认分支为 `ctxferry-v1`；可订阅所选 Project、全部 Project，或默认不订阅。 |
+| `ctxferry join <git-remote>` | `--branch <name>`、`--subscribe <slug-or-uuid>`（可重复）、`--all-projects` | 通过现有同步分支加入 Workspace，并创建新的本地 Device 身份。默认分支为 `ctxferry-v1`；可订阅所选 Project、全部 Project，或默认不订阅。 |
 
 ### `workspace`
 

@@ -35,7 +35,7 @@ func TestRecordKindsAreComplete(t *testing.T) {
 			t.Fatalf("record kind %q names missing projection table %q: %v", k.name, k.table, err)
 		}
 	}
-	for _, name := range []string{"project", "repository", "membership", "context", "configuration", "resource", "task", secretBindingKind, artifactKind, skillPinKind, skillGroupKind} {
+	for _, name := range []string{"project", "device", "context", "configuration", "resource", secretBindingKind, artifactKind, skillPinKind, skillGroupKind} {
 		if !seen[name] {
 			t.Fatalf("published kind %q is not registered", name)
 		}
@@ -54,9 +54,8 @@ func TestRecordKindsInstallDependenciesFirst(t *testing.T) {
 			t.Fatalf("%s must install before %s", dep, kind)
 		}
 	}
-	before("project", "membership")
-	before("repository", "membership")
-	before("membership", "task")
+	before("project", "context")
+	before("project", "resource")
 	before("resource", secretBindingKind)
 	before(skillPinKind, skillGroupKind)
 }

@@ -7,7 +7,7 @@ export const guideGroups = [
     label: { en: "Work in a project", "zh-CN": "在项目中工作" },
     pages: [
       "docs/context",
-      "docs/tasks-and-resources",
+      "docs/profiles-and-resources",
       "docs/credentials",
       "docs/skills-and-artifacts",
     ],

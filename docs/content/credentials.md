@@ -5,120 +5,107 @@ title: Credential references and execution trust
 English · [简体中文](zh-CN/credentials.md)
 
 CtxFerry stores and synchronizes credential **references**, not credential
-values. Each device authenticates to its own provider profile, and each device
-and checkout approves the execution definition before a Task receives values.
+values. A named provider describes one vault connection; a SecretBinding points
+an alias at one exact entry. Each device authenticates to its providers itself,
+and each device approves a Profile in a repository before `exec` delivers
+values.
 
-## Standalone credentials: API keys
-
-An API key such as `OPENAI_API_KEY` is not tied to a service CtxFerry can route
-to or probe. Declare it as a **standalone** requirement by leaving the slot
-empty. It needs no Resource, slot mapping or `resource check`:
+## Add a provider
 
 ```sh
-ctxferry task add agent --purpose 'Coding agent' --storage shared \
-  --credential openai::model-api:api-key:OPENAI_API_KEY \
-  --credential anthropic::model-api:api-key:ANTHROPIC_API_KEY \
-  --allow-custom-command
-ctxferry secret bind agent openai --provider infisical --provider-profile team \
-  --method universal-auth --backend-project <infisical-project-id> --environment dev
-ctxferry secret bind agent anthropic --like openai
+ctxferry provider add team --provider infisical --method universal-auth \
+  --backend-project <infisical-project-id> --environment dev
+ctxferry provider add vault --provider bitwarden --method personal
+ctxferry provider list
 ```
 
-A new binding's alias defaults to the requirement name, its path to `/`, and
-its key to the delivery variable. `--like <alias-or-uuid>` copies the provider,
-provider profile, method, backend project, environment and path from a binding
-the Project can see; flags you pass override the copied values.
+A provider's name, type, method and optional default backend project and
+environment are shared, non-secret Workspace configuration. Sessions are not:
+see [Authenticate this device](#authenticate-this-device).
 
-Without `--profile`, credential commands use the checkout's selected Profile,
-then the Project's Profile named `default`. When neither exists and the Project
-has no Profiles, `secret bind` creates `default`, so a single-environment
-Project needs no `profile create` or `profile select`.
+## Bind an entry
 
-Because the Task allows custom commands and has no command of its own, it only
-lends its credentials to `exec`; `run` stops with `command-required`. Then
-authenticate and enable trust as below and run, for example,
-`ctxferry exec --task agent -- python agent.py`.
-
-A standalone requirement accepts only a binding without a Resource, and a
-requirement with a slot only a binding for its mapped Resource. Reusing a
-binding across Tasks or Projects still needs an explicit `--binding <uuid>`.
-See [ADR 0001](https://github.com/whynpc9/CtxFerry/blob/main/docs/adr/0001-standalone-credentials.md) for the design.
-
-## Declare the requirement and Resource mapping
-
-Start with the Resource and Git membership setup in
-[Resources and Tasks](tasks-and-resources.md). The following Task declares a
-Resource slot named `db` and a credential requirement named `login`. The backend
-key is deliberately independent of the delivered variable `DATABASE_URL`.
+`secret bind <alias> --from <reference>` creates or updates a binding:
 
 ```sh
-ctxferry task add integration-check --purpose 'Run integration checks' \
-  --membership <membership-uuid> --working-directory . --program go \
-  --arg=test --arg=./... --storage shared \
-  --resource-slot '{"name":"db","kind":"database","stage":"dev"}' \
-  --credential-requirement '{"name":"login","resourceSlot":"db","purpose":"integration-tests","type":"connection-string","env":"DATABASE_URL"}' \
-  --format json
-ctxferry profile create development
-ctxferry profile map-resource development integration-check db <resource-uuid>
-ctxferry profile select development
+ctxferry secret bind openai --from infisical://team/agents#OPENAI_API_KEY
+ctxferry secret bind password --from infisical://team/db#DB_PASSWORD \
+  --resource app-db --purpose "Application login"
+ctxferry secret bind admin --from infisical://team/db#DB_ADMIN \
+  --resource pg --confirm-each-run
+ctxferry secret bind deploy --from bitwarden://vault/<item-uuid>
+ctxferry secret list
 ```
 
-The Resource's kind and stage must match the slot. The requirement's purpose,
-type, and selected Resource must also match the eventual SecretBinding; a
-similarly named entry is never substituted.
+| Reference | Entry |
+| --- | --- |
+| `infisical://<provider>/<path>#<key>` | The key in that folder, in the provider's default backend project and environment. |
+| `infisical://<provider>/<project>/<env>/<path>#<key>` | The same, for a provider without defaults. |
+| `bitwarden://<provider>/<item-uuid>` | The password of that exact login item. |
 
-## Bind an exact provider entry
+A binding without `--resource` is a **standalone** credential, such as an API
+key, referenced as `{{secret.<alias>}}`. With `--resource <name>` it belongs to
+that [Resource](profiles-and-resources.md) and is referenced as
+`{{secret.<resource>:<alias>}}`; a Resource can carry several aliases, such as
+`app` and `admin`. A child Resource without a binding of an alias uses its
+parent's. Bindings sync to the Project's other devices; the value never
+leaves the provider.
 
-Create a binding only after the Task requirement and Profile Resource mapping
-exist. Replace the locator placeholders with the exact Infisical US Cloud
-namespace and key:
+Reference a binding from a Profile env template to deliver it:
 
 ```sh
-ctxferry secret bind integration-check login --profile development \
-  --alias integration-db --provider infisical --provider-profile team \
-  --method universal-auth --backend-project <infisical-project-id> \
-  --environment dev --path /api --key API_DB_URL --format json
+ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}' --profile dev
 ```
 
-The result contains the shared SecretBinding metadata and the new Profile
-mapping, not a value. The backend environment is a provider namespace and is
-not implicitly the Resource's business stage.
+`--confirm-each-run` marks a binding that every run must approve, such as an
+administrator login; see [Execution trust](#execution-trust).
 
-When a backend supplies a stable entry ID, use `--entry-id <entry-id>` instead
-of `--backend-project`, `--environment`, `--path`, and `--key`. For Bitwarden,
-create the binding instead with `--provider bitwarden`, provider profile
-`default`, method `personal`, and the exact login item UUID as `--entry-id`; the
-adapter resolves that item's password field.
+## Import an env file
 
-To reuse an existing binding from another Project, map the Task's Resource slot
-to the same shared Resource UUID and pass `--binding <binding-uuid>` instead of
-all new-binding fields. To move a mapped slot to another Resource, first run
-`secret unmap <task> <requirement> --profile <name>` for each credential mapped
-to that slot, change the Resource mapping, and bind the credentials again.
-Unmapping does not delete the reusable SecretBinding.
+```sh
+ctxferry secret import-env .env --scan-only
+ctxferry secret import-env .env --from infisical://team/api --field DATABASE_URL \
+  --field OPENAI_API_KEY --set-env
+```
+
+`--scan-only` lists the field names. An import creates one provider entry per
+selected field (all fields by default), keyed by the field name under the
+`--from` location, and binds it with the lowercased field name as alias
+(`DATABASE_URL` becomes `database_url`). Fields whose aliases would collide
+are refused before anything is created. `--resource` attaches the bindings to a Resource and `--set-env` also maps each field in the
+active Profile's env. Entries are created only when absent. If a batch fails
+part-way, the error lists the fields already created in `error.details.created`;
+run the import again with `--recover <field>` to verify an existing entry
+against the file and bind it.
+
+The parser accepts UTF-8 single-line `NAME=value` assignments, optional
+`export`, comments and matching quotes, and rejects duplicate names, multiline
+values and shell expansions. Import needs a provider that can create entries,
+such as Infisical with Universal Auth.
 
 ## Authenticate this device
 
-Authentication is per Workspace, Device, and provider profile. Catalog sync
-does not require provider login.
+Authentication is per Workspace, Device and provider. Catalog sync does not
+require provider login.
 
 ### Infisical US Cloud
 
 For a personal session, first sign in with the official Infisical CLI using the
-same named profile, then let CtxFerry adopt its current access token:
+profile name as the provider, then let CtxFerry adopt its current access token:
 
 ```sh
 infisical login
-ctxferry provider login infisical --provider-profile team --method personal
+ctxferry provider add team --provider infisical --method personal
+ctxferry provider login team
 ```
 
 For a machine identity, supply `INFISICAL_CLIENT_ID` and
 `INFISICAL_CLIENT_SECRET` through your existing protected launcher and run the
 command below. If the launcher also sets `CTXFERRY_INFISICAL_PROFILE`, login
-uses the client credentials only for that provider profile:
+uses the client credentials only for that provider:
 
 ```sh
-ctxferry provider login infisical --provider-profile team --method universal-auth
+ctxferry provider login team
 ```
 
 Both login methods require network access and store the resulting access token
@@ -129,24 +116,25 @@ restrictions can apply earlier.
 
 On a headless host without a keyring, a protected launcher can instead supply a
 current machine token as `CTXFERRY_INFISICAL_ACCESS_TOKEN` to `secret status`
-and credentialed runs. It must also set `CTXFERRY_INFISICAL_WORKSPACE_ID`,
+and `exec`. It must also set `CTXFERRY_INFISICAL_WORKSPACE_ID`,
 `CTXFERRY_INFISICAL_DEVICE_ID`, and `CTXFERRY_INFISICAL_PROFILE` to the exact
-local IDs and profile. Find the IDs with `ctxferry init --format json`. The
+local IDs and provider name. Find the IDs with `ctxferry init --json`. The
 scoped token remains under the launcher's control and is not passed to the
-Task's child.
+child.
 
 ### Bitwarden Password Manager
 
 Install the official `bw` executable, sign in and unlock Bitwarden on this
 device, and supply the resulting `BW_SESSION` through a protected environment.
-Use provider profile `default`, or set `CTXFERRY_BITWARDEN_PROFILE` to the
-profile you selected. To adopt the unlock key into the OS credential store, run:
+Name the provider `default`, or set `CTXFERRY_BITWARDEN_PROFILE` to the
+provider name. To adopt the unlock key into the OS credential store, run:
 
 ```sh
-ctxferry provider login bitwarden --provider-profile default --method personal
+ctxferry provider add default --provider bitwarden --method personal
+ctxferry provider login default
 ```
 
-For headless status checks and runs, a protected launcher can supply `BW_SESSION`
+For headless status checks and `exec`, a protected launcher can supply `BW_SESSION`
 together with `CTXFERRY_BITWARDEN_WORKSPACE_ID`,
 `CTXFERRY_BITWARDEN_DEVICE_ID`, and `CTXFERRY_BITWARDEN_PROFILE`, scoped to the
 exact local installation. The launcher must establish the valid unlock session
@@ -156,92 +144,84 @@ Bitwarden reports login, unlock, and session validity separately. A valid key
 can read previously synced vault items offline, but that does not prove current
 server access or freshness. Infisical does not report an offline read
 capability. Neither provider's authentication material enters sync or the
-Task's child environment.
+child environment.
 
 ## Inspect state without exposing a value
 
 ```sh
-ctxferry secret list --format json
-ctxferry secret status integration-check login --profile development --format json
+ctxferry secret status --json
+ctxferry secret status app-db:password --profile staging --json
 ```
 
-`secret list` reads catalog metadata only and does not contact a provider.
-`secret status` validates the selected Task, Profile, Resource mapping, exact
-SecretBinding, and locator before checking this device.
-
-Treat the returned facts independently:
+Without an alias, `secret status` checks every binding the effective Profile's
+env references; with one, only that binding. `secret list` reads catalog
+metadata and contacts no provider. Treat the returned facts independently:
 
 | Field | What it establishes |
 | --- | --- |
-| `bound` | The requirement has an explicit compatible mapping |
-| `authenticated` | The selected provider authentication check succeeded; `null` means unknown |
+| `binding` | The reference resolved to this SecretBinding |
+| `routeStatus` | The route of the binding's Resource on this device |
+| `authenticated` | The provider authentication check succeeded; `null` means unknown |
 | `entryRetrievable` | The exact entry could be read; no value is returned |
-| `resourceReachable` | This device's latest matching `resource check` observation, not a new probe; always `null` for a standalone credential |
-| `authentication` and `capabilities` | Method-specific login details and offline or execution capabilities |
+| `authentication`, `capabilities` | Method-specific login details and offline or execution capabilities |
 
-A failure can retain these facts in `error.details` when the Task and Project
-can be evaluated. `binding-missing`, `binding-conflict`, `incompatible`,
-`authentication-required`, and `secret-unavailable` identify different missing
-conditions. See [Diagnostics](diagnostics.md) for the next check for each state.
+`ready` is true when every checked secret is available. A single failing alias
+returns its error with the report in `error.details`. `binding-missing`,
+`binding-conflict`, `provider-not-found`, `authentication-required` and
+`secret-unavailable` identify different conditions; see
+[Diagnostics](diagnostics.md).
 
-## Review and enable execution trust
+## Execution trust
 
-Credentialed execution is blocked until this device and checkout enable the
-current definition. Preview it, inspect every field, and then enable exactly
-that preview:
-
-```sh
-ctxferry task trust preview integration-check --profile development --format json
-ctxferry task trust enable integration-check --profile development \
-  --preview <preview> --format json
-```
-
-Use the token in `data.preview`. Pass the same `--profile` and, when needed, the
-same `--checkout <git-root>` to preview, enable, and run.
-
-The definition covers the program and arguments, custom-command permission,
-Repository membership, resolved checkout and working directory, Resource
-mapping, SecretBinding mapping, provider profile, locator, and Resource purpose.
-The preview state is `not-enabled`, `enabled`,
-`execution-definition-changed`, or `not-required` for a Task without
-credentials. For a changed definition, compare `definition`, `enabled`, and the
-named `changes`.
-
-`enable` returns `preview-stale` if the definition changed after the preview;
-preview it again. Trust records never sync. Every device, including the device
-that made a synchronized edit, reviews the new execution-relevant fields.
-Purpose and other descriptive-only edits do not invalidate an enabled
-definition.
-
-## Run with credentials
-
-After checking the Resource and provider state and enabling trust, run:
+`exec` delivers secrets only when this device trusts the effective Profile in
+this repository. Preview the definition, inspect it, then enable exactly that
+preview:
 
 ```sh
-ctxferry run integration-check --profile development --format jsonl
+ctxferry trust preview --profile dev --json
+ctxferry trust enable --profile dev --preview <preview>
 ```
 
-CtxFerry resolves only this Task's requirements. The child receives a minimal
-base environment plus the Task's delivered variables, not other Tasks' values,
-Git authentication, provider tokens, or the caller's whole environment. Values
-stay in memory for the invocation, are not written to a general secret cache,
-and are replaced with `[REDACTED]` in output CtxFerry forwards.
+Trust is keyed by device, Profile and repository: every worktree of one Git
+clone shares it, while another clone of the same repository needs its own
+approval. The reviewed definition covers the Profile's env templates, the
+effective `env.*` values and which of them are literal text (listed in
+`literal`), the Project subdirectory and every SecretBinding the
+Profile can deliver, with its Resource, trust mode, provider and locator. The
+state is `not-enabled`, `enabled`, `execution-definition-changed` or
+`not-required` when the Profile delivers no secrets. For a changed definition,
+compare `definition`, `enabled` and the named `changes`.
 
-A missing or unusable route can stop the run with `resource-unreachable` before
-provider resolution; CtxFerry does not silently substitute a local Resource with
-the same name. An interruption during value resolution reports `interrupted`.
+`enable` returns `preview-stale` if the definition changed after the preview.
+After a synchronized or local change to a reviewed field, `exec` stops with
+`execution-definition-changed` until this device previews and enables it again.
+Trust records never sync and are not included in backups.
 
-The target program can still read, encode, print, or exfiltrate every value it
-receives. Output replacement is not a guarantee, and a Task is not OS isolation.
+### Confirm each run
 
-A Task registered or updated with `--allow-custom-command` also permits:
+A binding marked `--confirm-each-run` is never covered by trust alone. On an
+interactive terminal, `exec` prints the command, Resource and locator and asks
+`[y/N]`. Without a terminal, as for an agent, it fails with
+`approval-required`; `error.details.token` names the request and a human
+approves it:
 
 ```sh
-ctxferry exec --task integration-check --profile development --format jsonl \
-  -- go test ./...
+ctxferry trust grant <token>             # the next identical run
+ctxferry trust grant <token> --ttl 30m   # identical runs for 30 minutes (at most 1h)
 ```
 
-`exec` uses the same Profile, checkout, trust, environment, redaction, and exit
-code rules. Enabling a definition with `customCommands: true` approves arbitrary
-caller-chosen programs with those credentials. Without the explicit Task
-opt-in, the command stops with `custom-command-not-allowed`.
+The agent then repeats the same command. Grants are device-local and never
+sync. A declined prompt reports `approval-denied`.
+
+## What the child receives
+
+`exec` resolves only the bindings the Profile env and `--use` reference. The
+child receives a neutral base environment plus the rendered variables, not
+provider tokens, Git authentication or the caller's whole environment. Values
+stay in memory for the invocation and are not cached. Each value, and each
+rendered variable containing it, is replaced with `[REDACTED]` in the output
+CtxFerry forwards.
+
+The program can still read, encode, print or exfiltrate every value it
+receives. Output replacement is not a guarantee and `exec` is not OS
+isolation. See [Profiles, Resources and exec](profiles-and-resources.md).
