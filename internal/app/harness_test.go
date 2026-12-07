@@ -155,3 +155,40 @@ func TestBootstrapManagesInstructionsAndHook(t *testing.T) {
 		t.Fatalf("unmatched markers: %v", err)
 	}
 }
+
+// A configuration file linked from a dotfiles repository stays a link; the
+// file it names receives the change.
+func TestWriteUserFileKeepsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	dotfiles := filepath.Join(dir, "dotfiles", "CLAUDE.md")
+	if err := os.MkdirAll(filepath.Dir(dotfiles), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dotfiles, []byte("# Mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "CLAUDE.md")
+	if err := os.Symlink(dotfiles, link); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if err := writeUserFile(link, []byte("# Mine\nmanaged\n")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", info, err)
+	}
+	got, err := os.ReadFile(dotfiles)
+	if err != nil || string(got) != "# Mine\nmanaged\n" {
+		t.Fatalf("link target: %q %v", got, err)
+	}
+	if info, _ := os.Stat(dotfiles); info.Mode().Perm() != 0o600 {
+		t.Fatalf("target mode: %v", info.Mode())
+	}
+	dangling := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(filepath.Join(dir, "missing", "settings.json"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeUserFile(dangling, []byte("{}")); Classify(err).Code != "invalid-path" {
+		t.Fatalf("dangling link: %v", err)
+	}
+}

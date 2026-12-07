@@ -337,8 +337,17 @@ func planInstructions(path string, remove bool) ([]byte, HarnessChange, error) {
 	return []byte(text[:start] + InstructionSnippet + text[end:]), change, nil
 }
 
-// writeUserFile replaces a user's file atomically, keeping its mode.
+// writeUserFile replaces a user's file atomically, keeping its mode. A
+// symlink, such as one into a dotfiles repository, is kept: the file it
+// names is replaced instead.
 func writeUserFile(path string, data []byte) error {
+	if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return Fail("invalid-path", path+" is a symlink whose target cannot be resolved; fix or remove the link, then retry")
+		}
+		path = target
+	}
 	mode := fs.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
