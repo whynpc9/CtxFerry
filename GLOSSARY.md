@@ -19,7 +19,7 @@ A catalog row with no sync tombstone for its own ID or the IDs it depends on. `l
 The 8192-byte limit on one agent-facing `context show` page. `FitContextPage` enforces it. The caller measures its own rendering of the page.
 
 **Scope**
-Where a context document applies: `global`, `tag:<name>` or `project`. `context get` reads a reference document from the project scope first, then tags, then global. Overlay documents of every visible scope are all injected, in that order reversed (global first). `--local` keeps a document on the device in any scope; it is not a scope.
+Where a context document applies: `project` (default), `tag:<name>`, `global` or `device` (stays on this device and never syncs). `context get` reads a reference document from the device scope first, then project, then tags, then global. Overlay documents of every visible scope are all injected, in that order reversed (global first, device last).
 _Avoid_: layer.
 
 **Overlay document**

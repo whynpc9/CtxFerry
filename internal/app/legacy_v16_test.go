@@ -108,16 +108,19 @@ func TestV16ConvertsConfigurationProfilesAndResources(t *testing.T) {
 	}
 
 	docs := map[string]string{
-		"workspace/preferences":       "- `agent.model`: fast",
-		"project/preferences":         "- `workflow.test`: go test ./...",
-		"project/preferences-dameng":  "- `agent.reviewer`: careful",
-		"workspace/local-preferences": "- `workflow.local`: yes",
+		"workspace/preferences":      "- `agent.model`: fast",
+		"project/preferences":        "- `workflow.test`: go test ./...",
+		"project/preferences-dameng": "- `agent.reviewer`: careful",
+		"device/local-preferences":   "- `workflow.local`: yes",
 	}
 	for ref, want := range docs {
 		kind, name, _ := strings.Cut(ref, "/")
 		scope := Scope{"workspace", v15Workspace}
-		if kind == "project" {
+		switch kind {
+		case "project":
 			scope = Scope{"project", v15Project}
+		case "device":
+			scope = Scope{"device", v15Device}
 		}
 		d, body, err := findContext(ctx, db, scope, name)
 		if err != nil || !d.Overlay || !strings.Contains(body, want) {

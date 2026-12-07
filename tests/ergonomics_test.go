@@ -66,9 +66,10 @@ func TestContextPutAndGetByName(t *testing.T) {
 	if doc := obj(t, h.Run(t, "context", "get", "style", "--scope", "global", "--json").Success(t), "document"); doc["body"] != "global style" {
 		t.Fatal(doc)
 	}
-	// --local keeps a document on this device.
-	local := obj(t, h.Run(t, "context", "put", "scratch", "--local", "--body", "mine", "--json").Success(t), "document")
-	if local["policy"].(map[string]any)["storage"] != "local-only" {
+	// --scope device keeps a document on this device; --local is no longer a flag.
+	failure(t, h.Run(t, "context", "put", "scratch", "--local", "--body", "mine", "--json"), "usage")
+	local := obj(t, h.Run(t, "context", "put", "scratch", "--scope", "device", "--body", "mine", "--json").Success(t), "document")
+	if local["policy"].(map[string]any)["storage"] != "local-only" || local["scope"].(map[string]any)["kind"] != "device" {
 		t.Fatal(local)
 	}
 	h.Run(t, "context", "delete", "scratch", "--json").Success(t)

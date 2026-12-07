@@ -103,15 +103,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 		syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
 	// Detect --json before parsing so usage errors also obey the JSON contract.
-	requestedJSON := false
-	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
-		if arg == "--json" || arg == "--json=true" {
-			requestedJSON = true
-		}
-	}
+	requestedJSON := detectRequestedJSON(args)
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		ran = true
 		help := cmd.UsageString()
@@ -304,6 +296,42 @@ func renderJSON(w io.Writer, v any) error {
 	}
 	_, err = fmt.Fprintln(w, string(b))
 	return err
+}
+
+// detectRequestedJSON reports whether ctxferry itself (not a child program
+// passed to exec) was given --json.
+func detectRequestedJSON(args []string) bool {
+	inExec, seenCmd := false, false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false
+		}
+		if arg == "--json" || arg == "--json=true" {
+			return true
+		}
+		if arg == "--project" || arg == "--data-dir" {
+			i++
+			continue
+		}
+		if inExec {
+			if arg == "--variant" || arg == "--use" {
+				i++
+				continue
+			}
+			if !strings.HasPrefix(arg, "-") {
+				return false
+			}
+			continue
+		}
+		if !seenCmd && !strings.HasPrefix(arg, "-") {
+			seenCmd = true
+			if arg == "exec" {
+				inExec = true
+			}
+		}
+	}
+	return false
 }
 
 // Cobra treats an unknown word under a nested group as an argument and shows

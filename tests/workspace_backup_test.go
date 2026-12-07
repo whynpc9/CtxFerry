@@ -24,7 +24,7 @@ func TestWorkspaceBackupContents(t *testing.T) {
 	id := doc["id"].(string)
 	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	replaceShared(t, a, doc, "unpublished body")
-	putDoc(t, a, "local-only-title", "private-local-sentinel", "--local").Success(t)
+	putDoc(t, a, "local-only-title", "private-local-sentinel", "--scope", "device").Success(t)
 	for path, value := range map[string]string{
 		filepath.Join(a.Home, ".git-credentials"):                 "git-auth-sentinel",
 		filepath.Join(a.DataDir, "synthetic-provider-session"):    "provider-session-sentinel",
@@ -181,7 +181,7 @@ func TestWorkspaceRestoreEpochWithPendingEdits(t *testing.T) {
 
 func TestWorkspaceLocalOnlyRecoveryValidatesAndDoesNotOverwrite(t *testing.T) {
 	a := contextHarness(t)
-	local := obj(t, putDoc(t, a, "private", "local-only backup", "--local").Success(t), "document")
+	local := obj(t, putDoc(t, a, "private", "local-only backup", "--scope", "device").Success(t), "document")
 	path := filepath.Join(t.TempDir(), "backup")
 	r := a.Run(t, "workspace", "backup", "--to", path, "--include-local-only", "--json").Success(t)
 	if r.Data["head"] != nil {

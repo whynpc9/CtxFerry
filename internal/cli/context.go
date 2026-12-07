@@ -15,27 +15,27 @@ import (
 
 const putHelp = `Create or replace a context document addressed by name.
 
-A name is unique within its scope: project (the default), tag:<name> or
-global. --body gives the Markdown inline, --file reads it from a file (- reads
-stdin). --title and --summary are optional and agent-visible; a replacement
-keeps the title, summary and overlay setting unless they are passed again.
---local keeps the document on this device instead of synchronizing it.
+A name is unique within its scope: project (the default), tag:<name>, global,
+or device (stays on this device and never synchronizes). --body gives the
+Markdown inline, --file reads it from a file (- reads stdin). --title and
+--summary are optional and agent-visible; a replacement keeps the title,
+summary and overlay setting unless they are passed again.
 
 --overlay makes the document part of the private AGENTS.md overlay: context
 inject prints its whole body at the start of every agent session in the
-scope's Projects (global: everywhere). Use it for personal working agreements
-you would otherwise commit to AGENTS.md; --overlay=false makes it a reference
-document again. Everything in a document is agent-visible: keep secrets in
-SecretBindings.`
+scope's Projects (global and device: everywhere). Use it for personal working
+agreements you would otherwise commit to AGENTS.md; --overlay=false makes it a
+reference document again. Everything in a document is agent-visible: keep
+secrets in SecretBindings.`
 
 const injectHelp = `Print the private AGENTS.md overlay for the current directory.
 
 The output is Markdown for an agent harness to add at session start: the
-overlay documents of the global scope, the Project's tags and the Project, then
-a short block of live facts (checkout, branch, devices, exec and reference
-documents). Outside a bound Project only global overlays are printed, and with
-nothing to print the output is empty. It reads the local catalog only: no
-network, no writes, no migration.
+overlay documents of the global scope, the Project's tags, the Project and this
+device, then a short block of live facts (checkout, branch, devices, exec and
+reference documents). Outside a bound Project only global and device overlays
+are printed, and with nothing to print the output is empty. It reads the local
+catalog only: no network, no writes, no migration.
 
 Deliver it with ctxferry hook install claude-code (a SessionStart hook), or
 let the ctxferry Skill and user-level instructions run it
@@ -44,10 +44,9 @@ let the ctxferry Skill and user-level instructions run it
 func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
 	group := &cobra.Command{Use: "context", Short: "Read and write Project context"}
 	var scope, title, summary, body, file, ifRevision string
-	var local, overlay bool
+	var overlay bool
 	put := &cobra.Command{Use: "put <name>", Short: "Create or replace a named document", Long: putHelp, Args: cobra.ExactArgs(1)}
-	put.Flags().StringVar(&scope, "scope", "", "project (default), tag:<name> or global")
-	put.Flags().BoolVar(&local, "local", false, "Keep the document on this device")
+	put.Flags().StringVar(&scope, "scope", "", "project (default), tag:<name>, global or device (local-only)")
 	put.Flags().BoolVar(&overlay, "overlay", false, "Inject the whole document at agent session start (private AGENTS.md overlay)")
 	put.Flags().StringVar(&title, "title", "", "Agent-visible title")
 	put.Flags().StringVar(&summary, "summary", "", "Agent-visible one-paragraph summary")
@@ -85,7 +84,7 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 			if !utf8.Valid(b) {
 				return nil, app.Fail("invalid-document", "body must be UTF-8")
 			}
-			in := app.ContextInput{Name: args[0], Scope: sc, Local: local, Body: string(b), IfRevision: ifRevision}
+			in := app.ContextInput{Name: args[0], Scope: sc, Body: string(b), IfRevision: ifRevision}
 			if cmd.Flags().Changed("title") {
 				in.Title = &title
 			}
@@ -108,7 +107,7 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 	inject := &cobra.Command{Use: "inject", Short: "Print the private AGENTS.md overlay for this directory (for session hooks)", Long: injectHelp, Args: cobra.NoArgs,
 		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.InjectContext(ctx, cwd) })}
 	var getScope string
-	get := &cobra.Command{Use: "get <name>", Short: "Read a document by name (project, then tag, then global scope)", Args: cobra.ExactArgs(1)}
+	get := &cobra.Command{Use: "get <name>", Short: "Read a document by name (device, project, tag, then global scope)", Args: cobra.ExactArgs(1)}
 	get.Flags().StringVar(&getScope, "scope", "", "Read from this scope only")
 	get.RunE = func(cmd *cobra.Command, args []string) error {
 		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
@@ -162,8 +161,7 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 	imp := &cobra.Command{Use: "import <file>", Short: "Import a Markdown note as a document after a credential scan", Args: cobra.ExactArgs(1)}
 	imp.Flags().BoolVar(&in.ScanOnly, "scan", false, "Only report credential-like findings")
 	imp.Flags().StringVar(&in.Name, "name", "", "Document name (default: from the file name)")
-	imp.Flags().StringVar(&importScope, "scope", "", "project (default), tag:<name> or global")
-	imp.Flags().BoolVar(&in.Local, "local", false, "Keep the document on this device")
+	imp.Flags().StringVar(&importScope, "scope", "", "project (default), tag:<name>, global or device (local-only)")
 	imp.Flags().StringVar(&in.Title, "title", "", "Agent-visible title")
 	imp.Flags().StringArrayVar(&in.AcceptFields, "accept-field", nil, "Import although this credential-like field is present (repeatable)")
 	imp.RunE = func(cmd *cobra.Command, args []string) error {

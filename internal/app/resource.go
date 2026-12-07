@@ -43,12 +43,48 @@ type Resource struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
+// ResourceSecret summarizes one SecretBinding alias usable on a Resource
+// (directly bound or inherited from its parent) without revealing values.
+type ResourceSecret struct {
+	Alias          string `json:"alias"`
+	ConfirmEachRun bool   `json:"confirmEachRun,omitempty"`
+}
+
 // ResourceEntry is the bounded index entry context show lists.
 type ResourceEntry struct {
-	Identity string `json:"identity"`
-	Parent   string `json:"parent,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Purpose  string `json:"purpose"`
+	Identity string           `json:"identity"`
+	Parent   string           `json:"parent,omitempty"`
+	Endpoint string           `json:"endpoint,omitempty"`
+	Secrets  []ResourceSecret `json:"secrets,omitempty"`
+	Purpose  string           `json:"purpose"`
+}
+
+// resourceSecrets returns the sorted SecretBinding aliases usable on r,
+// including aliases inherited from r's parent when r has no binding of the
+// same alias.
+func resourceSecrets(bindings []SecretBinding, r Resource) []ResourceSecret {
+	byAlias := map[string]ResourceSecret{}
+	if r.ParentID != "" {
+		for _, b := range bindings {
+			if b.ResourceID == r.ParentID {
+				byAlias[b.Alias] = ResourceSecret{Alias: b.Alias, ConfirmEachRun: b.TrustMode == trustConfirmEachRun}
+			}
+		}
+	}
+	for _, b := range bindings {
+		if b.ResourceID == r.ID {
+			byAlias[b.Alias] = ResourceSecret{Alias: b.Alias, ConfirmEachRun: b.TrustMode == trustConfirmEachRun}
+		}
+	}
+	if len(byAlias) == 0 {
+		return nil
+	}
+	out := make([]ResourceSecret, 0, len(byAlias))
+	for _, s := range byAlias {
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(a, b ResourceSecret) int { return strings.Compare(a.Alias, b.Alias) })
+	return out
 }
 
 type ResourceList struct {

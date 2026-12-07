@@ -82,9 +82,8 @@ func compactContextPage(r *ContextResult) {
 	r.Resources = append([]ResourceEntry(nil), r.Resources...)
 	for i := range r.Resources {
 		r.Resources[i].Purpose = CompactText(r.Resources[i].Purpose)
-	}
-	for i := range r.Resources {
 		r.Resources[i].Endpoint = CompactText(r.Resources[i].Endpoint)
+		r.Resources[i].Secrets = nil
 	}
 	// The active variant is in Environment; the rest keep their names, and
 	// env list shows their branches and templates.

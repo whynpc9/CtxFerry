@@ -548,7 +548,7 @@ func migratePreferences(ctx context.Context, c *sql.Conn, workspace, device stri
 		}
 		if hasPreferences(v.Values, true) {
 			docs = append(docs, doc{id: preferenceDocID("local/" + id), name: "local-preferences", title: "Preferences on this device",
-				revision: v.Revision, updatedAt: v.UpdatedAt, scope: Scope{"workspace", workspace}, local: true, body: preferenceBody(v.Values, "", true)})
+				revision: v.Revision, updatedAt: v.UpdatedAt, scope: Scope{"device", device}, local: true, body: preferenceBody(v.Values, "", true)})
 		}
 	}
 	err = rows.Err()

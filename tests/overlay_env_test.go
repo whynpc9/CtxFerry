@@ -118,10 +118,10 @@ func TestOverlayInjection(t *testing.T) {
 		h.Run(t, append([]string{"context", "put", name, "--overlay", "--body", body, "--json"}, flags...)...).Success(t)
 	}
 	putOverlay("habits", "Global habit.", "--scope", "global")
-	putOverlay("mine", "Global local habit.", "--scope", "global", "--local")
-	// Outside a Project only global overlays apply.
+	putOverlay("mine", "Device habit.", "--scope", "device")
+	// Outside a Project only global and device overlays apply.
 	out := inject(t, h)
-	if !strings.Contains(out, "Global habit.") || !strings.Contains(out, "Global local habit.") || strings.Contains(out, "## CtxFerry") {
+	if !strings.Contains(out, "Global habit.") || !strings.Contains(out, "Device habit.") || strings.Contains(out, "## CtxFerry") {
 		t.Fatalf("outside a Project: %q", out)
 	}
 
@@ -132,7 +132,7 @@ func TestOverlayInjection(t *testing.T) {
 	putDoc(t, h, "runbook", "Reference only.").Success(t)
 	h.Run(t, "env", "set", "LOG_LEVEL", "debug", "--json").Success(t)
 	out = inject(t, h)
-	order := []string{"Global habit.", "Global local habit.", "Tag rule.", "Project rule.", "## CtxFerry", "`api`", "LOG_LEVEL", "`runbook`"}
+	order := []string{"Global habit.", "Tag rule.", "Project rule.", "Device habit.", "## CtxFerry", "`api`", "LOG_LEVEL", "`runbook`"}
 	last := -1
 	for _, want := range order {
 		i := strings.Index(out, want)
@@ -178,7 +178,7 @@ func TestEnvAndOverlaySyncAcrossDevices(t *testing.T) {
 	a.Run(t, "env", "set", "LOG_LEVEL", "debug", "--json").Success(t)
 	a.Run(t, "env", "set", "--variant", "ci", "--branch", "ci/*", "LOG_LEVEL", "warn", "--json").Success(t)
 	a.Run(t, "context", "put", "habits", "--overlay", "--scope", "global", "--body", "Shared habit.", "--json").Success(t)
-	a.Run(t, "context", "put", "private", "--overlay", "--local", "--body", "local-sentinel", "--json").Success(t)
+	a.Run(t, "context", "put", "private", "--overlay", "--scope", "device", "--body", "local-sentinel", "--json").Success(t)
 	a.Run(t, "sync", "--json").Success(t)
 	b.Run(t, "sync", "--json").Success(t)
 
@@ -229,5 +229,72 @@ func TestEnvAndOverlaySyncAcrossDevices(t *testing.T) {
 	failure(t, b.Run(t, "sync", "--json"), "incomplete")
 	if got := stringMap(t, envList(t, b)["env"])["LOG_LEVEL"]; got != "trace" {
 		t.Fatal("an invalid snapshot changed the env", got)
+	}
+}
+
+func TestContextInjectAndShowSurfaceResourceSecretsAndVariantEnv(t *testing.T) {
+	h := gitHarness(t)
+	h.Run(t, "project", "bind", ".", "--slug", "unidmr", "--json").Success(t)
+	h.Run(t, "provider", "add", "team", "--provider", "infisical", "--method", "universal-auth",
+		"--backend-project", "proj-1", "--environment", "dev", "--json").Success(t)
+	h.Run(t, "resource", "add", "dameng-dev", "--endpoint", "dm://dmr_app@10.0.1.50:5236", "--purpose", "Dameng server", "--json").Success(t)
+	h.Run(t, "resource", "add", "dameng-biz", "--parent", "dameng-dev", "--endpoint", "/DMR_BIZ", "--purpose", "Business database", "--json").Success(t)
+	h.Run(t, "resource", "add", "sqlite-sample", "--endpoint", "sqlite://fixtures/sample.db", "--purpose", "SQLite fixture", "--json").Success(t)
+	h.Run(t, "secret", "bind", "app", "--resource", "dameng-dev", "--from", "infisical://team/dameng#APP_PW", "--purpose", "App DB", "--json").Success(t)
+	h.Run(t, "secret", "bind", "admin", "--resource", "dameng-dev", "--from", "infisical://team/dameng#ADMIN_PW", "--confirm-each-run", "--purpose", "Admin DB", "--json").Success(t)
+
+	// No base env; only the dameng variant sets ConnectionStrings__Biz.
+	h.Run(t, "env", "set", "--variant", "dameng", "--branch", "dameng/*",
+		"ConnectionStrings__Biz", "Server={{res.dameng-biz.host}};Database={{res.dameng-biz.path}};Password={{secret.dameng-biz:app}}", "--json").Success(t)
+	git(t, h, "checkout", "-b", "dameng/feature")
+
+	out := inject(t, h)
+	for _, want := range []string{
+		"it delivers ConnectionStrings__Biz",
+		"Variant `dameng` applies on this branch",
+		"`dameng-biz` (secrets: `admin` [confirm-each-run], `app`) — Business database",
+		"`sqlite-sample` — SQLite fixture",
+		"`ctxferry secret list`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("context inject missing %q:\n%s", want, out)
+		}
+	}
+
+	show := h.Run(t, "context", "show", "--json").Success(t)
+	resources := string(show.Data["resources"])
+	if !strings.Contains(resources, `"alias":"admin","confirmEachRun":true`) || !strings.Contains(resources, `"alias":"app"`) {
+		t.Fatalf("context show resources missing secret aliases: %s", resources)
+	}
+}
+
+func TestExecWithoutDoubleDash(t *testing.T) {
+	h := contextHarness(t)
+	h.Run(t, "env", "set", "GREETING", "hello-no-dash", "--json").Success(t)
+	h.Run(t, "env", "set", "--variant", "alt", "GREETING", "hello-variant", "--json").Success(t)
+	if err := os.WriteFile(filepath.Join(h.Dir, "fixture-location"), []byte("root"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := childFixture(t)
+
+	// Child --json passes through to the child without triggering ctxferry JSONL.
+	r := h.Run(t, "exec", child, "inspect", "--json", "--", "--flag")
+	if r.ExitCode != 17 {
+		t.Fatalf("exec without -- failed: %+v", r)
+	}
+	if strings.Contains(r.Stdout, `"type":"start"`) {
+		t.Fatalf("child --json mistakenly triggered ctxferry JSONL: %s", r.Stdout)
+	}
+	if !strings.Contains(r.Stdout, `["root","--json","--","--flag"]`) {
+		t.Fatalf("unexpected child args: %s", r.Stdout)
+	}
+
+	// ctxferry --json and --variant before the program emit JSONL and deliver variant env.
+	jr := h.Run(t, "exec", "--json", "--variant", "alt", child, "credentials", "GREETING")
+	if jr.ExitCode != 0 {
+		t.Fatalf("exec --json without -- failed: %+v", jr)
+	}
+	if !strings.Contains(jr.Stdout, `"type":"start"`) || !strings.Contains(jr.Stdout, `GREETING`) {
+		t.Fatalf("unexpected JSONL output: %s", jr.Stdout)
 	}
 }

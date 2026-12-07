@@ -291,7 +291,18 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 		if res.Parent != "" {
 			name = res.Parent + "/" + name
 		}
-		resources = append(resources, []string{name, oneLine(res.Endpoint), dash(oneLine(res.Purpose))})
+		secrets := ""
+		if len(res.Secrets) > 0 {
+			parts := make([]string, len(res.Secrets))
+			for i, s := range res.Secrets {
+				parts[i] = s.Alias
+				if s.ConfirmEachRun {
+					parts[i] += " [confirm-each-run]"
+				}
+			}
+			secrets = "secrets: " + strings.Join(parts, ", ")
+		}
+		resources = append(resources, []string{name, oneLine(res.Endpoint), secrets, dash(oneLine(res.Purpose))})
 	}
 	p.table("Resources", resources)
 	docs := [][]string{}

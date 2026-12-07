@@ -100,6 +100,10 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd stri
 		}
 		return out, err
 	}
+	device, err := readDevice(ctx, tx)
+	if err != nil {
+		return out, err
+	}
 	scopes := []Scope{{"workspace", workspace}}
 	if project != nil {
 		out.Project = project.Slug
@@ -108,6 +112,7 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd stri
 		}
 		scopes = append(scopes, Scope{"project", project.ID})
 	}
+	scopes = append(scopes, Scope{"device", device.ID})
 	docs, err := overlayDocs(ctx, tx, scopes)
 	if err != nil {
 		return out, err
@@ -115,7 +120,7 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd stri
 	var b strings.Builder
 	for _, d := range docs {
 		ref := ScopeName(d.Scope) + "/" + d.Name
-		if d.Policy.Storage == "local-only" {
+		if d.Policy.Storage == "local-only" && d.Scope.Kind != "device" {
 			ref += " (local)"
 		}
 		out.Overlays = append(out.Overlays, ref)
@@ -205,11 +210,15 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string)
 	if err != nil {
 		return "", err
 	}
+	bindings, err := projectBindings(ctx, q, p.ID)
+	if err != nil {
+		return "", err
+	}
 	var workspace string
 	if err := q.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
 		return "", err
 	}
-	entries, err := contextEntries(ctx, q, visibleScopes(workspace, p), nil)
+	entries, err := contextEntries(ctx, q, visibleScopes(workspace, device.ID, p), nil)
 	if err != nil {
 		return "", err
 	}
@@ -240,9 +249,14 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string)
 		}
 	}
 	head += "\n- This device: " + deviceLine(device.Name, device.OS, device.Arch, device.Tags)
-	exec := "- Run commands with this Project's env and secrets: `ctxferry exec -- <program> [args...]`"
-	if len(p.Env) > 0 {
-		exec += "; it delivers " + strings.Join(slices.Sorted(maps.Keys(p.Env)), ", ")
+	exec := "- Run commands with this Project's env and secrets: `ctxferry exec <program> [args...]`"
+	delivered := map[string]string{}
+	maps.Copy(delivered, p.Env)
+	if active != nil {
+		maps.Copy(delivered, p.Variants[active.Name].Env)
+	}
+	if len(delivered) > 0 {
+		exec += "; it delivers " + strings.Join(slices.Sorted(maps.Keys(delivered)), ", ")
 	}
 	switch {
 	case variantErr != nil:
@@ -253,11 +267,11 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string)
 	if names := slices.Sorted(maps.Keys(p.Variants)); len(names) > 0 {
 		exec += ". Variants: " + strings.Join(names, ", ") + " (`ctxferry env list`)"
 	}
-	head += "\n" + exec + ". Check credentials with `ctxferry secret status`."
+	head += "\n" + exec + ". List secrets with `ctxferry secret list`; check readiness with `ctxferry secret status`."
 	sections := []*section{
 		{head: "- Linked Projects:", more: "ctxferry project inspect"},
 		{head: "- Other devices:", more: "ctxferry device list"},
-		{head: "- Resources (`ctxferry exec --use <k>=<resource>[:<alias>]`):", more: "ctxferry resource list"},
+		{head: "- Resources (`ctxferry exec --use <k>=<resource>[:<alias>]`):", more: "ctxferry resource list / ctxferry secret list"},
 		{head: "- Reference documents (`ctxferry context get <name>`):", more: "ctxferry context show"},
 	}
 	for _, l := range links {
@@ -272,6 +286,16 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string)
 	}
 	for _, r := range resources {
 		item := "`" + r.Identity + "`"
+		if secrets := resourceSecrets(bindings, r); len(secrets) > 0 {
+			parts := make([]string, len(secrets))
+			for i, s := range secrets {
+				parts[i] = "`" + s.Alias + "`"
+				if s.ConfirmEachRun {
+					parts[i] += " [confirm-each-run]"
+				}
+			}
+			item += " (secrets: " + strings.Join(parts, ", ") + ")"
+		}
 		if r.Purpose != "" {
 			item += " — " + oneLineText(r.Purpose, 160)
 		}
