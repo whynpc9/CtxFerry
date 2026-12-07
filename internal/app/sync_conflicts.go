@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -70,6 +71,18 @@ func dependencies(r remoteRecord) []string {
 	return ids
 }
 
+// samePayload reports whether two versions of a record carry the same
+// content. Each device stamps its own provenance and operation, so those are
+// not compared.
+func samePayload(a, b remoteRecord) bool {
+	strip := func(r remoteRecord) remoteRecord {
+		r.Provenance.DeviceID, r.Provenance.UpdatedAt = "", ""
+		r.OperationID, r.PreviousRevision, r.Data = "", "", nil
+		return r
+	}
+	return reflect.DeepEqual(strip(a), strip(b))
+}
+
 // Pending dependencies form commit units; unchanged parents do not couple unrelated edits.
 func planOperations(remote, local map[string][]byte, ops []operation) (map[string][]byte, []operation, map[string]bool, map[string]string, error) {
 	conflicts := map[string]bool{}
@@ -79,12 +92,16 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 	for _, o := range ops {
 		pending[o.id] = true
 	}
+	// published holds proposals whose content another device already
+	// published; the remote record stays as it is.
+	published := map[string]bool{}
 	for _, o := range ops {
 		r, err := decodeRecord(o.proposed)
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		var baseRev, remoteRev string
+		var baseRev string
+		var current *remoteRecord
 		for i, b := range [][]byte{o.base, remote[recordPath(o.id)]} {
 			if len(b) > 0 {
 				v, e := decodeRecord(b)
@@ -94,13 +111,27 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				if i == 0 {
 					baseRev = v.Revision
 				} else {
-					remoteRev = v.Revision
+					current = &v
 				}
 			}
 		}
-		// A proposal whose revision is already published (a deterministic
-		// migration another device published first) is not a conflict.
-		if !bytes.Equal(remote[recordPath(o.id)], o.proposed) && baseRev != remoteRev && r.Revision != remoteRev {
+		remoteRev := ""
+		if current != nil {
+			remoteRev = current.Revision
+		}
+		switch {
+		case bytes.Equal(remote[recordPath(o.id)], o.proposed):
+		case current != nil && r.Revision == remoteRev:
+			// A deterministic migration gives every device the same revision,
+			// but each folds only the legacy records it had, so the published
+			// content may differ from this device's.
+			if samePayload(*current, r) {
+				published[o.id] = true
+			} else {
+				conflicts[o.id] = true
+				blocked[o.id] = "record-conflict"
+			}
+		case baseRev != remoteRev:
 			conflicts[o.id] = true
 			blocked[o.id] = "record-conflict"
 		}
@@ -139,7 +170,7 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			f[p] = b
 		}
 		for _, o := range ops {
-			if blocked[o.id] == "" {
+			if blocked[o.id] == "" && !published[o.id] {
 				f[recordPath(o.id)] = o.proposed
 			}
 		}
