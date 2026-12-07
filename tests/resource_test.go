@@ -220,3 +220,15 @@ func textField(text, prefix string) string {
 	}
 	return ""
 }
+
+// A parent with a path-only child keeps a service URI endpoint, shared or
+// overridden on this device, so the child still resolves.
+func TestParentEndpointKeepsPathOnlyChildrenResolvable(t *testing.T) {
+	h := contextHarness(t)
+	addResource(t, h, "dm", "Dameng", "shared", "--endpoint", "dm://SYSDBA@10.0.0.5:5236").Success(t)
+	addResource(t, h, "biz", "Business schema", "shared", "--parent", "dm", "--endpoint", "/DMR_BIZ").Success(t)
+	failure(t, addResource(t, h, "dm", "Dameng", "shared", "--endpoint", "tcp://localhost:13306"), "invalid-endpoint")
+	failure(t, h.Run(t, "resource", "override", "dm", "tcp://localhost:13306", "--json"), "invalid-endpoint")
+	h.Run(t, "resource", "override", "dm", "dm://SYSDBA@127.0.0.1:15236", "--json").Success(t)
+	h.Run(t, "resource", "list", "--json").Success(t)
+}

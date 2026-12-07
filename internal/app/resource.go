@@ -491,6 +491,9 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 			if err := requireNoConflict(ctx, c, existing.ID); err != nil {
 				return false, err
 			}
+			if err := childrenFit(resources, existing.ID, spec.Endpoint); err != nil {
+				return false, err
+			}
 			for _, r := range resources {
 				if r.ParentID == existing.ID && spec.ParentID != "" {
 					return false, Fail("invalid-resource", "a Resource with children cannot have a parent")
@@ -542,6 +545,24 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 		return !in.Local || wasShared, nil
 	})
 	return out, err
+}
+
+// childrenFit checks that every path-only child of parent still resolves
+// under the parent's new endpoint, as adding that child under it would.
+func childrenFit(resources []Resource, parent, endpoint string) error {
+	if endpoint == "" {
+		return nil
+	}
+	for _, r := range resources {
+		if r.ParentID != parent || !strings.HasPrefix(r.Endpoint, "/") {
+			continue
+		}
+		if _, err := withPath(endpoint, r.Endpoint); err != nil {
+			return &Error{Code: "invalid-endpoint", Message: "child Resource " + r.Identity + " has the path-only endpoint " + r.Endpoint +
+				", which needs a service URI parent such as dm://user@host:5236; give it a full endpoint first, or keep a service URI here"}
+		}
+	}
+	return nil
 }
 
 func reflectEqualSpec(a, b ResourceSpec) bool {
@@ -742,6 +763,9 @@ func (a App) SetResourceOverride(ctx context.Context, selector, cwd, ref, endpoi
 			return err
 		}
 		id = r.ID
+		if err := childrenFit(resources, r.ID, endpoint); err != nil {
+			return err
+		}
 		if clearOverride {
 			_, err := c.ExecContext(ctx, "DELETE FROM resource_overrides WHERE resource_id=? AND device_id=(SELECT id FROM device)", id)
 			return err
