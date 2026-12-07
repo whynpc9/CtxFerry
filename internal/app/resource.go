@@ -244,9 +244,14 @@ func parseEndpoint(raw string, shared bool) (Endpoint, error) {
 	return Endpoint{}, endpointFail("endpoint scheme must be tcp, local-tcp, http, https, file or unix")
 }
 
-// resolvePath anchors a relative file or socket endpoint at the checkout root.
+// resolvePath anchors a relative file or socket endpoint at the checkout root
+// and gives an absolute one this platform's form. The URL keeps the URI.
 func (e Endpoint) resolvePath(root string) Endpoint {
-	if e.Path == "" || strings.HasPrefix(e.Path, "/") {
+	if e.Path == "" {
+		return e
+	}
+	if strings.HasPrefix(e.Path, "/") {
+		e.Path = nativeAbsolutePath(e.Path)
 		return e
 	}
 	if root == "" {
@@ -258,6 +263,21 @@ func (e Endpoint) resolvePath(root string) Endpoint {
 		e.URL = e.Scheme + ":///" + filepath.ToSlash(e.Path)
 	}
 	return e
+}
+
+// windowsPaths reports whether native paths are Windows paths.
+var windowsPaths = runtime.GOOS == "windows"
+
+// nativeAbsolutePath turns the path of an absolute file:// or unix:// URI
+// into a native path: on Windows /C:/data/db.sqlite is C:\data\db.sqlite.
+func nativeAbsolutePath(p string) string {
+	if !windowsPaths {
+		return p
+	}
+	if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ('A' <= p[1] && p[1] <= 'Z' || 'a' <= p[1] && p[1] <= 'z') {
+		p = p[1:]
+	}
+	return strings.ReplaceAll(p, "/", `\`)
 }
 
 func validAttributes(attrs map[string]string) bool {

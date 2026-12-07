@@ -13,3 +13,27 @@ func TestRelativeProbeNeedsACheckoutRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestAbsoluteFileEndpointsUseNativePaths(t *testing.T) {
+	defer func(old bool) { windowsPaths = old }(windowsPaths)
+	cases := []struct {
+		raw               string
+		windows           bool
+		wantPath, wantURL string
+	}{
+		{"file:///C:/data/db.sqlite", true, `C:\data\db.sqlite`, "file:///C:/data/db.sqlite"},
+		{"unix:///run/app.sock", true, `\run\app.sock`, "unix:///run/app.sock"},
+		{"file:///C:/data/db.sqlite", false, "/C:/data/db.sqlite", "file:///C:/data/db.sqlite"},
+		{"file:///srv/db.sqlite", false, "/srv/db.sqlite", "file:///srv/db.sqlite"},
+	}
+	for _, c := range cases {
+		windowsPaths = c.windows
+		e, err := parseEndpoint(c.raw, false)
+		if err != nil {
+			t.Fatal(c.raw, err)
+		}
+		if e = e.resolvePath(""); e.Path != c.wantPath || e.URL != c.wantURL {
+			t.Errorf("%s (windows %v): path %q url %q", c.raw, c.windows, e.Path, e.URL)
+		}
+	}
+}

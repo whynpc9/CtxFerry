@@ -35,6 +35,7 @@ updates the one with that name. Endpoints are typed URIs:
 | `https://host/path`, `http://…` | A credential-free URL, such as a package feed. |
 | `unix:///path` | A local socket. |
 | `file://relative/path` | A file inside the checkout, such as a SQLite fixture. |
+| `file:///absolute/path` | A file on this device, in a device-local Resource or route. On Windows write `file:///C:/data/db.sqlite`. |
 
 Endpoints and attributes must not contain usernames, passwords or tokens; bind
 those as [SecretBindings](credentials.md). Resources sync to the Project's

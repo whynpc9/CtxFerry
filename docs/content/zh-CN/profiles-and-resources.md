@@ -28,6 +28,7 @@ Resource 通过名称寻址。`resource add` 创建 Resource，或更新同名�
 | `https://host/path`、`http://…` | 不含凭据的 URL，例如软件包源。 |
 | `unix:///path` | 本地套接字。 |
 | `file://relative/path` | 检出目录中的文件，例如 SQLite 测试数据。 |
+| `file:///absolute/path` | 此设备上的文件，用于仅本设备的 Resource 或路由。在 Windows 上写作 `file:///C:/data/db.sqlite`。 |
 
 端点和属性不得包含用户名、密码或令牌；请把它们绑定为 [SecretBinding](credentials.md)。Resource 会同步到 Project 的其他设备，除非用 `--local` 添加。带有同步子 Resource 或 SecretBinding 的 Resource 必须保持同步。
 
