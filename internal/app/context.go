@@ -297,6 +297,13 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 			if in.Overlay == nil {
 				d.Overlay = existing.Overlay
 			}
+			// A document kept local-only before the device scope existed
+			// (--local in another scope) stays local-only: an edit must never
+			// publish its body.
+			if existing.Policy.Storage == "local-only" {
+				storage = "local-only"
+				d.Policy.Storage, shared = storage, false
+			}
 			same := d.Title == existing.Title && body == in.Body && existing.Policy.Storage == storage && d.Overlay == existing.Overlay &&
 				(d.Summary == nil) == (existing.Summary == nil) && (d.Summary == nil || *d.Summary == *existing.Summary)
 			if same {

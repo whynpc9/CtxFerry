@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -270,5 +271,42 @@ func TestSyncRoundRetriesAfterLostLease(t *testing.T) {
 	}
 	if got := contextBody(t, second, mine.ID); got != "from first" {
 		t.Fatalf("retried publication missing on second device: %q", got)
+	}
+}
+
+// A document kept local-only in the Project scope (the --local flag before the
+// device scope existed) stays local-only when edited: its body never syncs.
+func TestEditKeepsALegacyLocalOnlyDocumentOffTheRemote(t *testing.T) {
+	ctx := t.Context()
+	remote := newMemoryRemote()
+	a := publishWorkspace(t, remote)
+	r, err := a.PutContext(ctx, "shared", "", ContextInput{Name: "private", Scope: ContextScope{Kind: scopeDevice}, Body: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE records SET project_id=(SELECT id FROM projects WHERE slug='shared'),
+		metadata=json_set(metadata,'$.scope.kind','project','$.scope.id',(SELECT id FROM projects WHERE slug='shared')) WHERE id=?`, r.Document.ID)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edited, err := a.PutContext(ctx, "shared", "", ContextInput{Name: "private", Scope: ContextScope{Kind: scopeProject}, Body: "local-sentinel"})
+	if err != nil || !edited.Changed || edited.Document.ID != r.Document.ID || edited.Document.Policy.Storage != "local-only" {
+		t.Fatalf("edit: %+v, %v", edited, err)
+	}
+	if s, err := a.Sync(ctx); err != nil || s.State != "synced" {
+		t.Fatalf("sync: %+v, %v", s, err)
+	}
+	for _, c := range remote.commits {
+		for path, body := range c.files {
+			if strings.Contains(string(body), "local-sentinel") {
+				t.Fatal("a local-only document left the device", path)
+			}
+		}
 	}
 }

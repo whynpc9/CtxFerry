@@ -11,6 +11,9 @@ import (
 // that context inject prints whole at session start (ADR 0003).
 type overlayEditor struct {
 	open, review, isNew bool
+	// local is a document kept local-only: the device scope, or one marked
+	// local-only before that scope existed, which an edit keeps local-only.
+	local bool
 	// scope is project, global, device or tag:<name>.
 	name, scope, scopeChoice string
 	body, revision           string
@@ -71,7 +74,7 @@ func (p *projectPage) openOverlay(ref string) {
 		return func() {
 			p.overlay = overlayEditor{open: true, name: name, scope: scope, err: err}
 			if doc := result.Document; err == nil && doc != nil {
-				p.overlay.revision = doc.Revision
+				p.overlay.revision, p.overlay.local = doc.Revision, doc.Policy.Storage == "local-only"
 				if doc.Body != nil {
 					p.overlay.body, p.overlay.original = *doc.Body, *doc.Body
 				}
@@ -82,7 +85,7 @@ func (p *projectPage) openOverlay(ref string) {
 
 func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProject) {
 	e := &p.overlay
-	local := e.scope == "device"
+	local := e.local || e.scope == "device"
 	ref := overlayRef(e.scope, strings.TrimSpace(e.name))
 	if e.review {
 		effects := []effect{{toneAccent, ref, "New overlay document"}}
@@ -163,7 +166,7 @@ func (p *projectPage) saveOverlay() {
 				return
 			}
 			storage := "queued for publication"
-			if e.scope == "device" {
+			if e.local || e.scope == "device" {
 				storage = "local only"
 			}
 			p.receipt = nil
