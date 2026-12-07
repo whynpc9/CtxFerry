@@ -156,7 +156,7 @@ func (p *projectPage) saveOverlay() {
 		return
 	}
 	overlay := true
-	in := app.ContextInput{Name: strings.TrimSpace(e.name), Scope: scope, Local: e.local, Overlay: &overlay, Body: e.body, IfRevision: e.revision}
+	in := app.ContextInput{Name: strings.TrimSpace(e.name), Scope: scope, Local: e.local, Overlay: &overlay, Body: e.body, IfRevision: e.revision, CreateOnly: e.isNew}
 	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
 	p.work(func() func() {
 		_, err := p.core.PutContext(p.ctx, project, cwd, in)

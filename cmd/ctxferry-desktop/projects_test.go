@@ -142,6 +142,22 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	if !strings.Contains(d.project.env.Overlay.Markdown, "Run go vet first.") {
 		t.Fatal("the overlay preview was not reread")
 	}
+
+	// A new overlay never replaces a document of the same name, such as a
+	// reference document the overlay list does not show.
+	if _, err := core.PutContext(ctx, project.Project.ID, checkout, app.ContextInput{Name: "runbook", Body: "Deploy from main."}); err != nil {
+		t.Fatal(err)
+	}
+	click("New overlay document…")
+	d.project.overlay.name, d.project.overlay.body = "runbook", "Overlay text."
+	window.Frame()
+	click("Review change")
+	click("Save overlay")
+	access("A document with this name already exists in this scope, possibly a reference document. Choose another name, or open that document to edit it. (document-exists)")
+	ref, err := core.GetContext(ctx, project.Project.ID, checkout, "runbook", "project")
+	if err != nil || ref.Document == nil || ref.Document.Overlay || ref.Document.Body == nil || *ref.Document.Body != "Deploy from main." {
+		t.Fatalf("the reference document was replaced: %+v %v", ref.Document, err)
+	}
 }
 
 func TestProjectManagementLinksUseRegisteredRoutes(t *testing.T) {

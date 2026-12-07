@@ -200,6 +200,9 @@ type ContextInput struct {
 	Summary    *string
 	Body       string
 	IfRevision string
+	// CreateOnly refuses a name already used in the scope with
+	// document-exists instead of replacing that document.
+	CreateOnly bool
 }
 
 type ContextReceipt struct {
@@ -260,6 +263,10 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 			d.Overlay = *in.Overlay
 		}
 		shared := !in.Local
+		if existing != nil && in.CreateOnly {
+			return false, &Error{Code: "document-exists", Message: "a document named " + in.Name + " already exists in this scope; open it to edit",
+				Details: map[string]any{"revision": existing.Revision, "overlay": existing.Overlay}}
+		}
 		if existing != nil {
 			if err := requireNoConflict(ctx, c, existing.ID); err != nil {
 				return false, err
