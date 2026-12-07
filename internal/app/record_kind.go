@@ -406,8 +406,8 @@ var secretBindingRecordKind = recordKind{
 	table: "records",
 	// An alias is addressed per Resource (or standalone) within a Project, so
 	// two devices that bind one alias concurrently publish only the first.
-	// Converted legacy aliases can already share one; findBinding reports
-	// those as binding-conflict, so a snapshot holding them stays valid.
+	// Bindings published before ADR 0002 can already share one; findBinding
+	// reports those as binding-conflict, so a snapshot holding them stays valid.
 	uniqueKey: func(r remoteRecord) string {
 		return "secret-binding:" + r.Scope.ID + ":" + r.SecretBinding.ResourceID + ":" + r.SecretBinding.Alias
 	},
@@ -422,7 +422,7 @@ var secretBindingRecordKind = recordKind{
 				return err
 			}
 		}
-		return decodeSecretBinding(payload, &r.SecretBinding)
+		return decodeSecretBinding(r.ID, payload, &r.SecretBinding)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy != (Policy{"shared", "reference"}) || validateSecretBinding(r.SecretBinding) != nil {

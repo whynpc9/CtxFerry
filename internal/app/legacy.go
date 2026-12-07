@@ -84,14 +84,26 @@ func legacyDocName(title, id string) string {
 // record ID, like legacyDocName. It depends only on the record, so every
 // device derives the same name.
 func legacyResourceName(identity, id string) string {
-	if resourceName.MatchString(identity) {
-		return identity
+	return legacyIDName(identity, id, "resource")
+}
+
+// legacyAlias converts a SecretBinding alias published before ADR 0002 like
+// legacyResourceName: a valid alias is kept, and any other is slugged with the
+// start of its record ID, so "db.password" cannot become a second
+// "db-password" on the same Resource.
+func legacyAlias(alias, id string) string {
+	return legacyIDName(alias, id, "secret")
+}
+
+func legacyIDName(value, id, fallback string) string {
+	if resourceName.MatchString(value) {
+		return value
 	}
 	suffix := strings.ReplaceAll(id, "-", "")
 	suffix = suffix[:min(8, len(suffix))]
-	name := legacySlug(identity)
+	name := legacySlug(value)
 	if name == "x" {
-		return "resource-" + suffix
+		return fallback + "-" + suffix
 	}
 	if len(name) > 54 {
 		name = strings.TrimRight(name[:54], "-")
@@ -492,7 +504,7 @@ func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, er
 				payload = old.convert(r.id, env.Policy.Storage == "shared")
 			} else {
 				var spec SecretBindingSpec
-				if decodeSecretBinding(wire.Payload, &spec) != nil {
+				if decodeSecretBinding(r.id, wire.Payload, &spec) != nil {
 					return nil, store.ErrMigrationRequired
 				}
 				payload = spec

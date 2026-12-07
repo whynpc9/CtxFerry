@@ -113,8 +113,8 @@ func projectBindings(ctx context.Context, q projectReader, projectID string) ([]
 // findBinding finds alias on a Resource, inheriting from its parent when the
 // Resource has no binding of that alias. resourceID "" finds a standalone one.
 func findBinding(bindings []SecretBinding, resources []Resource, resourceID, alias string) (SecretBinding, error) {
-	// Two records can share an alias only through converted legacy aliases;
-	// neither is chosen silently.
+	// Two records can share an alias only when devices bound it concurrently
+	// before ADR 0002 held such bindings; neither is chosen silently.
 	ambiguous := false
 	find := func(id string) (SecretBinding, bool) {
 		var found []SecretBinding
@@ -376,7 +376,7 @@ func exactSecretFields(raw []byte, allowed ...string) error {
 
 // decodeSecretBinding reads a binding payload. A payload published before
 // ADR 0002 carries a type and no trust mode; it reads as a persistent binding.
-func decodeSecretBinding(raw []byte, spec *SecretBindingSpec) error {
+func decodeSecretBinding(id string, raw []byte, spec *SecretBindingSpec) error {
 	if err := exactSecretFields(raw, "alias", "resourceId", "purpose", "type", "trustMode", "providerProfile", "locator"); err != nil {
 		return err
 	}
@@ -396,13 +396,10 @@ func decodeSecretBinding(raw []byte, spec *SecretBindingSpec) error {
 		return err
 	}
 	if fields["trustMode"] == nil {
-		// Only a legacy payload has no trust mode. An alias outside the
-		// current grammar converts like the local migration; a valid one is
-		// kept as it is.
+		// Only a legacy payload has no trust mode. Its alias converts like
+		// the local migration does, with legacyAlias.
 		spec.TrustMode = trustPersistent
-		if !resourceName.MatchString(spec.Alias) {
-			spec.Alias = legacySlug(spec.Alias)
-		}
+		spec.Alias = legacyAlias(spec.Alias, id)
 	}
 	return nil
 }
