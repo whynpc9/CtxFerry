@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,28 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	after, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
 	if err != nil || len(after.Variants) != 0 || after.Env["LOG"] != "info" {
 		t.Fatalf("env after removing the variant's only entry: %#v, %v", after, err)
+	}
+
+	// Edit the overlay document through review.
+	click("Edit overlay document project/house-rules")
+	if d.project.overlay.body != "Prefer table-driven tests." {
+		t.Fatalf("overlay editor read %q", d.project.overlay.body)
+	}
+	d.project.overlay.body = "Prefer table-driven tests.\nRun go vet first."
+	window.Frame()
+	click("Review change")
+	access("Body replaced · 1 line → 2 lines")
+	click("Save overlay")
+	access("Saved overlay project/house-rules · queued for publication")
+	doc, err := core.GetContext(ctx, project.Project.ID, checkout, "house-rules", "project")
+	if err != nil || doc.Document == nil || doc.Document.Body == nil {
+		t.Fatalf("overlay after save: %+v %v", doc.Document, err)
+	}
+	if !doc.Document.Overlay || !strings.Contains(*doc.Document.Body, "Run go vet first.") {
+		t.Fatalf("overlay after save: %+v", doc.Document)
+	}
+	if !strings.Contains(d.project.env.Overlay.Markdown, "Run go vet first.") {
+		t.Fatal("the overlay preview was not reread")
 	}
 }
 

@@ -45,6 +45,7 @@ type projectPage struct {
 
 	related projectRelated
 	editor  projectEditor
+	overlay overlayEditor
 	receipt *envReceiptState
 	device  string
 }
@@ -116,6 +117,7 @@ func (p *projectPage) selectProject(id string) {
 func (p *projectPage) readSelection() {
 	p.actionErr = nil
 	p.editor = projectEditor{}
+	p.overlay = overlayEditor{}
 	p.related = projectRelated{}
 	p.env, p.envErr = app.DesktopProjectEnv{}, nil
 	p.checkoutChoice = noProjectCheckout

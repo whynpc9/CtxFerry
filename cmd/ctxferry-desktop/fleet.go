@@ -199,9 +199,12 @@ func (d *desktop) fleetTable(c *ui.Context) {
 		}
 		ui.Divider(c)
 		section(c, "Templates")
-		muted(c, "Use these in env templates (ctxferry env set) or export them with exec --use.")
-		for _, field := range []string{"url", "scheme", "user", "host", "port", "path"} {
+		muted(c, "Use these in env templates (ctxferry env set) or export them with exec --use. url is the whole URI; endpoint is host:port, or the socket or file path.")
+		for _, field := range []string{"url", "scheme", "user", "host", "port", "path", "endpoint"} {
 			mono(c, "{{res."+s.Resource.Identity+"."+field+"}}")
+		}
+		for _, k := range slices.Sorted(maps.Keys(s.Attributes)) {
+			mono(c, "{{res."+s.Resource.Identity+".attr."+k+"}}")
 		}
 	})
 }

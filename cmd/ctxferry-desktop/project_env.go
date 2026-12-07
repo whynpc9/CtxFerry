@@ -64,16 +64,22 @@ func (p *projectPage) environmentView(c *ui.Context) {
 	if project == nil {
 		return
 	}
-	if p.editor.open && p.host != nil && p.host.compact {
-		p.editorView(c, *project)
-		return
+	if p.host != nil && p.host.compact {
+		if p.editor.open {
+			p.editorView(c, *project)
+			return
+		}
+		if p.overlay.open {
+			p.overlayEditorView(c, *project)
+			return
+		}
 	}
 	ui.Row(c).FillWidth().Gap(sp2).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
 			section(c, "Execution environment")
 			muted(c, "exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
 		})
-		ui.Button(c, "New variant…").Disabled(p.busy || p.editor.open).OnClick(func() {
+		ui.Button(c, "New variant…").Disabled(p.overlayBusy()).OnClick(func() {
 			p.editor = projectEditor{open: true, mode: editBranches, newVariant: true}
 		})
 	})
@@ -84,11 +90,14 @@ func (p *projectPage) environmentView(c *ui.Context) {
 			p.envCard(c, name)
 		}
 	}, func() {
-		if p.editor.open {
+		switch {
+		case p.editor.open:
 			p.editorView(c, *project)
-			return
+		case p.overlay.open:
+			p.overlayEditorView(c, *project)
+		default:
+			p.overlayCard(c)
 		}
-		p.overlayCard(c)
 	})
 }
 
@@ -146,27 +155,27 @@ func (p *projectPage) envCard(c *ui.Context, variant string) {
 				ui.Row(c).FillWidth().Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
 					mono(c, name).Width(170).Shrink(0).NoWrap().Ellipsis("…")
 					mono(c, entries[name]).Grow(1).MinWidth(0).TruncateMiddle().Tooltip(entries[name])
-					ui.Button(c, "Edit…").Label("Edit " + name + " in " + scope).Disabled(p.busy || p.editor.open).OnClick(func() {
+					ui.Button(c, "Edit…").Label("Edit " + name + " in " + scope).Disabled(p.overlayBusy()).OnClick(func() {
 						p.editor = projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]}
 					})
-					ui.Button(c, "Remove…").Label("Remove " + name + " from " + scope).Disabled(p.busy || p.editor.open).OnClick(func() {
+					ui.Button(c, "Remove…").Label("Remove " + name + " from " + scope).Disabled(p.overlayBusy()).OnClick(func() {
 						p.editor = projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true}
 					})
 				})
 			}
 		})
 		ui.Row(c).Gap(sp2).Wrap().Children(func() {
-			ui.Button(c, "Add entry…").Label("Add entry to " + scope).Disabled(p.busy || p.editor.open).OnClick(func() {
+			ui.Button(c, "Add entry…").Label("Add entry to " + scope).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: editEntry, variant: variant}
 			})
 			if variant == "" {
 				return
 			}
-			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + scope).Disabled(p.busy || p.editor.open).OnClick(func() {
+			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + scope).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: editBranches, variant: variant,
 					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")}
 			})
-			ui.Button(c, "Remove variant…").Label("Remove " + scope).Disabled(p.busy || p.editor.open).OnClick(func() {
+			ui.Button(c, "Remove variant…").Label("Remove " + scope).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: removeVariant, variant: variant, review: true}
 			})
 		})
@@ -176,15 +185,13 @@ func (p *projectPage) envCard(c *ui.Context, variant string) {
 // overlayCard previews what context inject prints for this Checkout.
 func (p *projectPage) overlayCard(c *ui.Context) {
 	card(c).Children(func() {
-		cardHeader(c, icFile, "Private AGENTS.md overlay", "What ctxferry context inject gives an agent at session start here. Read-only.", nil)
+		cardHeader(c, icFile, "Private AGENTS.md overlay", "What ctxferry context inject gives an agent at session start here: your instructions kept outside Git.", nil)
 		if len(p.env.Overlay.Overlays) == 0 {
-			muted(c, "No overlay documents apply. A document marked --overlay is injected whole for its scope; the rest stay retrievable by name.")
+			muted(c, "No overlay documents apply. An overlay document is injected whole for its scope; other documents stay retrievable by name.")
 		} else {
-			ui.Text(c, "Overlay documents").FontSize(fsMeta).TextColor(tk.Muted)
-			for _, name := range p.env.Overlay.Overlays {
-				mono(c, name)
-			}
+			ui.Text(c, "Overlay documents, in injection order").FontSize(fsMeta).TextColor(tk.Muted)
 		}
+		p.overlayList(c)
 		if p.env.Overlay.Markdown != "" {
 			ui.Divider(c)
 			ui.Text(c, "Injected Markdown").FontSize(fsMeta).TextColor(tk.Muted)
@@ -194,8 +201,7 @@ func (p *projectPage) overlayCard(c *ui.Context) {
 		}
 		if d := p.host; d != nil {
 			ui.Divider(c)
-			muted(c, "Write an overlay document, or print the overlay as a session hook does:")
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "context", "put", "<name>", "--overlay", "--file", "<file.md>"), false)
+			muted(c, "Print the overlay as a session hook does:")
 			d.commandBlock(c, desktopCommand(d.core.DataDir, "context", "inject"), false)
 		}
 	})

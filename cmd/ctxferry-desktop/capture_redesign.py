@@ -195,7 +195,7 @@ def cli_fixture(root, server_port, binary, home):
         payload = checkout["b"] / name
         payload.write_text('{"status":"ok","synthetic":true}\n' if name.endswith("json") else "Synthetic deployment completed\n")
         call("b", "artifact", "add", name, "--project", "atlas-api", "--type", "text/plain", "--sensitivity", "internal",
-             "--source-revision", "synthetic-revision", "--dirty=false", "--profile", "staging", "--tool", "deploy@synthetic",
+             "--source-revision", "synthetic-revision", "--dirty=false", "--variant", "staging", "--tool", "deploy@synthetic",
              "--command", "deploy", "--exit-code", "0", "--summary", summary, "--completed", "synthetic-run")
 
     (skill / "SKILL.md").write_text("---\nname: release-notes\nlicense: MIT\n---\n# Release notes\n\nApproved candidate version.\n")
@@ -252,6 +252,10 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.click("Remove LOG_LEVEL from Variant staging")
         window.label("Review: remove from variant staging")
         window.capture(root, "05-environment-preview", "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply")
+        window.click("Cancel")
+        window.click("Edit overlay document project/house-rules")
+        window.label("Overlay Markdown")
+        window.capture(root, "05b-overlay-editor", "The project/house-rules overlay document open in the native editor, before review")
         window.click("Cancel")
         window.click("Context")
         window.label("Context documents")

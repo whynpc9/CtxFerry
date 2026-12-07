@@ -16,17 +16,19 @@ import (
 )
 
 type RunProvenance struct {
-	SourceRevision string   `json:"sourceRevision"`
-	Dirty          bool     `json:"dirty"`
-	DiffID         string   `json:"diffId,omitempty"`
-	Profile        string   `json:"profile"`
-	ToolVersions   []string `json:"toolVersions"`
-	Inputs         []string `json:"inputs"`
-	Command        []string `json:"command"`
-	ExitCode       int      `json:"exitCode"`
-	Summary        string   `json:"summary"`
-	Completed      []string `json:"completed"`
-	Uncompleted    []string `json:"uncompleted"`
+	SourceRevision string `json:"sourceRevision"`
+	Dirty          bool   `json:"dirty"`
+	DiffID         string `json:"diffId,omitempty"`
+	// Profile is the env variant the run used, or "none" for the base env.
+	// The field keeps its pre-ADR 0003 name so recorded runs stay readable.
+	Profile      string   `json:"profile"`
+	ToolVersions []string `json:"toolVersions"`
+	Inputs       []string `json:"inputs"`
+	Command      []string `json:"command"`
+	ExitCode     int      `json:"exitCode"`
+	Summary      string   `json:"summary"`
+	Completed    []string `json:"completed"`
+	Uncompleted  []string `json:"uncompleted"`
 }
 
 type ArtifactRun struct {
@@ -184,7 +186,7 @@ func makeArtifactRun(resolution Resolution, createdAt string, p RunProvenance) (
 		required = append(required, p.Command[0])
 	}
 	if len(p.Command) == 0 || slices.ContainsFunc(required, func(value string) bool { return strings.TrimSpace(value) == "" }) {
-		return ArtifactRun{}, Fail("usage", "a new run requires a source revision, Profile, command and summary")
+		return ArtifactRun{}, Fail("usage", "a new run requires a source revision, --variant (or none), command and summary")
 	}
 	if p.DiffID != "" && !p.Dirty {
 		return ArtifactRun{}, Fail("usage", "a diff identity requires dirty source")

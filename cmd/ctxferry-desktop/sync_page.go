@@ -221,7 +221,7 @@ func (d *desktop) queueInspector(c *ui.Context, r app.DesktopQueueRecord) {
 			{k: "Project ID", v: valueOr(r.ProjectID, "—"), mono: true},
 		})
 		if r.Revision != "" {
-			detail(c, "Local revision", r.Revision)
+			kvGrid(c, []kvRow{{k: "Local revision", v: r.Revision, mono: true}})
 			if r.Revision == d.resolvedRevision {
 				pill(c, tonePending, "New local revision · waiting")
 			}
