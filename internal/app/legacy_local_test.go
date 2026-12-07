@@ -424,7 +424,7 @@ INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s
 			if err := decodeResourceSpec(id, payload, &spec, false); Classify(err).Code != "migration-required" {
 				t.Fatalf("published Resource with platforms %s: %v", platforms, err)
 			}
-			if err := decodeResourceSpec(id, payload, &spec, true); err != nil || spec.Endpoint != "" {
+			if err := decodeResourceSpec(id, payload, &spec, true); err != nil || spec.Identity != "db" {
 				t.Fatalf("deleted Resource with platforms %s: %+v %v", platforms, spec, err)
 			}
 			continue
