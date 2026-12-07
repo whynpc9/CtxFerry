@@ -495,6 +495,8 @@ func projectError(c *ui.Context, err error) {
 		message = "The local Workspace could not be read or written. Refresh and retry."
 	case "conflict":
 		message = "The Project has an unresolved sync conflict. Resolve it before changing its env."
+	case "revision-conflict":
+		message = "This changed on another device or in the CLI since you opened it. Cancel, check the current value, and edit again."
 	case "binding-missing":
 		message = problem.Message + ". Add the Resource or SecretBinding the template names first."
 	case "store-busy":

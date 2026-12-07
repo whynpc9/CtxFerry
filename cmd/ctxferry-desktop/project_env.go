@@ -28,7 +28,20 @@ type projectEditor struct {
 	variant, name, input string
 	// entry and template are a new variant's optional first entry.
 	entry, template string
-	err             error
+	// expected is the edited scope as the editor opened it; the write
+	// refuses a scope that changed since.
+	expected app.Variant
+	err      error
+}
+
+// openEditor opens the env editor on the scope as last read.
+func (p *projectPage) openEditor(e projectEditor) {
+	if e.variant == "" {
+		e.expected = app.Variant{Env: maps.Clone(p.env.Project.Env)}
+	} else if v, ok := p.env.Project.Variants[e.variant]; ok {
+		e.expected = app.Variant{Env: maps.Clone(v.Env), BranchPatterns: slices.Clone(v.BranchPatterns)}
+	}
+	p.editor = e
 }
 
 // variantWouldVanish reports a branch-pattern change that leaves a variant
@@ -103,7 +116,7 @@ func (p *projectPage) environmentView(c *ui.Context) {
 			muted(c, "exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
 		})
 		ui.Button(c, "New variant…").Disabled(p.overlayBusy()).OnClick(func() {
-			p.editor = projectEditor{open: true, mode: editBranches, newVariant: true}
+			p.openEditor(projectEditor{open: true, mode: editBranches, newVariant: true})
 		})
 	})
 	p.variantStatus(c)
@@ -179,27 +192,27 @@ func (p *projectPage) envCard(c *ui.Context, variant string) {
 					mono(c, name).Width(170).Shrink(0).NoWrap().Ellipsis("…")
 					mono(c, entries[name]).Grow(1).MinWidth(0).TruncateMiddle().Tooltip(entries[name])
 					ui.Button(c, "Edit…").Label("Edit " + name + " in " + ref).Disabled(p.overlayBusy()).OnClick(func() {
-						p.editor = projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]}
+						p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]})
 					})
 					ui.Button(c, "Remove…").Label("Remove " + name + " from " + ref).Disabled(p.overlayBusy()).OnClick(func() {
-						p.editor = projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true}
+						p.openEditor(projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true})
 					})
 				})
 			}
 		})
 		ui.Row(c).Gap(sp2).Wrap().Children(func() {
 			ui.Button(c, "Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusy()).OnClick(func() {
-				p.editor = projectEditor{open: true, mode: editEntry, variant: variant}
+				p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant})
 			})
 			if variant == "" {
 				return
 			}
 			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusy()).OnClick(func() {
-				p.editor = projectEditor{open: true, mode: editBranches, variant: variant,
-					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")}
+				p.openEditor(projectEditor{open: true, mode: editBranches, variant: variant,
+					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")})
 			})
 			ui.Button(c, "Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusy()).OnClick(func() {
-				p.editor = projectEditor{open: true, mode: removeVariant, variant: variant, review: true}
+				p.openEditor(projectEditor{open: true, mode: removeVariant, variant: variant, review: true})
 			})
 		})
 	})
@@ -365,7 +378,13 @@ func (p *projectPage) applyChange() {
 	}
 	e := p.editor
 	variant, name := strings.TrimSpace(e.variant), strings.TrimSpace(e.name)
-	change := app.EnvChange{Variant: variant}
+	// A new variant must not exist yet; any other edit applies to the scope
+	// as the editor opened it.
+	expected := e.expected
+	if e.newVariant {
+		expected = app.Variant{}
+	}
+	change := app.EnvChange{Variant: variant, Expected: &expected}
 	switch e.mode {
 	case editEntry:
 		change.Set = map[string]string{name: strings.TrimSpace(e.input)}

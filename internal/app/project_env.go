@@ -308,6 +308,15 @@ type EnvChange struct {
 	BranchPatterns *[]string
 	// RemoveVariant deletes the variant.
 	RemoveVariant bool
+	// Expected, when set, is the edited scope as the caller read it: the base
+	// env, or the variant (empty for one that does not exist yet). A scope
+	// that changed since fails with revision-conflict instead of being
+	// overwritten.
+	Expected *Variant
+}
+
+func sameScope(a, b Variant) bool {
+	return maps.Equal(a.Env, b.Env) && slices.Equal(a.BranchPatterns, b.BranchPatterns)
 }
 
 type EnvReceipt struct {
@@ -356,6 +365,15 @@ func (a App) ChangeEnv(ctx context.Context, selector, cwd string, change EnvChan
 		before, _ := json.Marshal(p)
 		env := p.Env
 		v, exists := p.Variants[change.Variant]
+		if change.Expected != nil {
+			current := v
+			if change.Variant == "" {
+				current = Variant{Env: p.Env}
+			}
+			if !sameScope(current, *change.Expected) {
+				return false, Fail("revision-conflict", "the env changed since it was read; read it again before changing it")
+			}
+		}
 		if change.Variant != "" {
 			if !exists && (change.RemoveVariant || len(change.Set) == 0 && change.BranchPatterns == nil) {
 				return false, &Error{Code: "variant-not-found", Message: "Project " + p.Slug + " has no variant " + change.Variant,

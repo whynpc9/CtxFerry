@@ -106,6 +106,21 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		t.Fatalf("explicit-only variant: %#v, %v", created, err)
 	}
 
+	// A save refuses an entry that changed after its editor opened.
+	click("Edit LOG in base env")
+	if _, err := core.ChangeEnv(ctx, project.Project.ID, checkout, app.EnvChange{Set: map[string]string{"LOG": "warn"}}); err != nil {
+		t.Fatal(err)
+	}
+	d.project.editor.input = "debug"
+	window.Frame()
+	click("Review change")
+	click("Save to base env")
+	access("This changed on another device or in the CLI since you opened it. Cancel, check the current value, and edit again. (revision-conflict)")
+	if current, err := core.ListEnv(ctx, project.Project.ID, checkout, ""); err != nil || current.Env["LOG"] != "warn" {
+		t.Fatalf("a stale edit overwrote the env: %#v, %v", current, err)
+	}
+	click("Cancel")
+
 	// Edit the overlay document through review.
 	click("Edit overlay document project/house-rules")
 	if d.project.overlay.body != "Prefer table-driven tests." {
