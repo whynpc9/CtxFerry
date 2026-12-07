@@ -287,6 +287,22 @@ func (p *Project) normalize() {
 	}
 }
 
+// projectEnvelopeRoom is generous room for the envelope fields (IDs,
+// revisions, provenance, policy) around a published Project payload.
+const projectEnvelopeRoom = 1024
+
+// saveEditedProject stores a Project changed on this device. Each field can
+// pass validateProject while JSON escaping (< as \u003c) grows the record
+// past what a published record may hold, so the encoded size is checked
+// whether or not sync is configured yet.
+func saveEditedProject(ctx context.Context, c *sql.Conn, p Project) error {
+	p.normalize()
+	if payload, _ := json.Marshal(p); len(payload)+projectEnvelopeRoom > MetadataLimit {
+		return Fail("size-limit", "the Project record exceeds 256 KiB once encoded; shorten its links, tags or summary")
+	}
+	return saveProject(ctx, c, p)
+}
+
 func saveProject(ctx context.Context, c *sql.Conn, p Project) error {
 	p.normalize()
 	remotes, _ := json.Marshal(p.Remotes)
@@ -535,7 +551,7 @@ func adoptCheckout(ctx context.Context, c *sql.Conn, p *Project, git GitLocation
 	if err := requireNoConflict(ctx, c, p.ID); err != nil {
 		return false, err
 	}
-	return true, saveProject(ctx, c, *p)
+	return true, saveEditedProject(ctx, c, *p)
 }
 
 // requireUniqueRemote keeps (remote, subdir) pairs distinct across Projects,
@@ -641,7 +657,7 @@ func newProject(ctx context.Context, c *sql.Conn, dir, slug string, git GitLocat
 	if err := validateProject(p); err != nil {
 		return p, err
 	}
-	return p, saveProject(ctx, c, p)
+	return p, saveEditedProject(ctx, c, p)
 }
 
 const bindingColumns = "id,project_id,device_id,path,created_at,coalesce(git_common_dir,'')"
@@ -1009,7 +1025,7 @@ func (a App) ChangeProject(ctx context.Context, selector, cwd string, change Pro
 		if string(before) == string(after) {
 			return false, nil
 		}
-		return true, saveProject(ctx, c, p)
+		return true, saveEditedProject(ctx, c, p)
 	})
 	return out, err
 }
