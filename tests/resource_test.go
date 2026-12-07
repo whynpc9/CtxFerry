@@ -318,3 +318,18 @@ func TestCheckResolvesRelativeEndpointsInTheCheckout(t *testing.T) {
 		t.Fatalf("the checkout's fixture was not probed: %s", status)
 	}
 }
+
+// Every attribute fits its own limit, but JSON escapes each "<" as <,
+// so the encoded record would exceed what a published record may hold.
+func TestResourceAddRefusesARecordTooLargeToPublish(t *testing.T) {
+	h := contextHarness(t)
+	var args []string
+	for i := range 64 {
+		args = append(args, "--attr", "k"+string(rune('a'+i%26))+string(rune('a'+i/26))+"="+strings.Repeat("<", 1024))
+	}
+	failure(t, addResource(t, h, "wide", "Too wide to publish", "shared", args...), "size-limit")
+	if r := h.Run(t, "resource", "inspect", "wide", "--json"); r.ExitCode == 0 {
+		t.Fatal("the oversized Resource was stored")
+	}
+	addResource(t, h, "narrow", "Fits", "shared", args[:8]...).Success(t)
+}

@@ -471,6 +471,11 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 		if err != nil {
 			return false, err
 		}
+		// Each field can pass validation while JSON escaping (< as \u003c)
+		// grows the envelope past what a published record may hold.
+		if len(raw) > MetadataLimit {
+			return false, Fail("size-limit", "the Resource record exceeds 256 KiB once encoded; shorten its attributes or purpose")
+		}
 		if _, err = c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,'resource',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", env.ID, project.ID, string(raw)); err != nil {
 			return false, err
 		}
