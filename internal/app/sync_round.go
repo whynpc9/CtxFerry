@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -753,6 +754,12 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	// A snapshot from a client before ADR 0002 is republished without its
 	// retired records even when nothing else changed, so new devices can join.
 	retired := retiredRecords(remote)
+	var fetched map[string][]byte
+	if retired {
+		// validateSnapshot drops retired records from remote; the legacy
+		// coverage check below needs them.
+		fetched = maps.Clone(remote)
+	}
 	workspace, records, err := validateSnapshot(remote, conf.WorkspaceID, "")
 	if err != nil {
 		return result, err
@@ -774,7 +781,7 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 		if err != nil {
 			return result, err
 		}
-		if !legacyChangesCovered(base, remote) {
+		if !legacyChangesCovered(base, fetched) {
 			return result, Fail("migration-required", "a device running a CtxFerry version before Profile environments published Project topology or credential mappings after this device last synced; upgrade that device and sync it first")
 		}
 	}

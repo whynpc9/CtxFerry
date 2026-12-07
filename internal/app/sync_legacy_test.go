@@ -108,3 +108,50 @@ func TestLegacyChangesCovered(t *testing.T) {
 		}
 	}
 }
+
+// Retired records this device already migrated stay covered when a later
+// commit leaves them unchanged.
+func TestSyncConvertsLegacyRecordsItMigrated(t *testing.T) {
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	head := remote.heads["main"]
+	files := maps.Clone(remote.commits[head].files)
+	files["records/0a1b2c3d-0000-4000-8000-000000000001.json"] = []byte(`{"kind":"repository","id":"0a1b2c3d-0000-4000-8000-000000000001"}`)
+	legacy, err := remote.Stage(t.Context(), files, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmAt(t, first, legacy)
+	later, err := remote.Stage(t.Context(), maps.Clone(files), legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.heads["main"] = later
+	if r, err := first.Sync(t.Context()); err != nil || r.State != "synced" {
+		t.Fatalf("sync over unchanged legacy records: %+v %v", r, err)
+	}
+	if retiredRecords(remote.commits[remote.heads["main"]].files) {
+		t.Fatal("sync kept the retired records")
+	}
+}
+
+// A client before ADR 0002 added a retired record on top of a converted
+// snapshot this device confirmed.
+func TestSyncRefusesLegacyRecordsAddedAfterConversion(t *testing.T) {
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	head := remote.heads["main"]
+	files := maps.Clone(remote.commits[head].files)
+	files["records/0a1b2c3d-0000-4000-8000-000000000002.json"] = []byte(`{"kind":"membership","id":"0a1b2c3d-0000-4000-8000-000000000002"}`)
+	later, err := remote.Stage(t.Context(), files, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.heads["main"] = later
+	if _, err := first.Sync(t.Context()); err == nil || Classify(err).Code != "migration-required" {
+		t.Fatalf("sync over a membership added after conversion: %v", err)
+	}
+	if remote.heads["main"] != later {
+		t.Fatal("sync published over the unmigrated change")
+	}
+}
