@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,5 +177,41 @@ func TestHeldResourceHoldsTheProfileNamingIt(t *testing.T) {
 		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "configuration" && len(rec.Config.Env) > 0 {
 			t.Fatalf("the Profile naming the held Resource was published: %s", b)
 		}
+	}
+}
+
+// A checkout is identified by remote and subdir. Two devices that give one
+// pair to different Projects concurrently publish only the first.
+func TestConcurrentProjectsDoNotShareARemote(t *testing.T) {
+	ctx := t.Context()
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	second := joinWorkspace(t, remote)
+	for _, x := range []struct {
+		a    App
+		slug string
+	}{{first, "alpha"}, {second, "beta"}} {
+		if _, err := x.a.BindProject(ctx, t.TempDir(), x.slug); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.a.ChangeProject(ctx, x.slug, "", ProjectChange{AddRemote: "https://github.com/team/app.git"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("first sync: %+v %v", r, err)
+	}
+	r, err := second.Sync(ctx)
+	if err != nil || r.State != "pending" {
+		t.Fatalf("second sync must hold its Project: %+v %v", r, err)
+	}
+	using := 0
+	for path, b := range remote.commits[remote.heads["main"]].files {
+		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "project" && slices.Contains(rec.Project.Remotes, "github.com/team/app") {
+			using++
+		}
+	}
+	if using != 1 {
+		t.Fatalf("%d published Projects use the remote", using)
 	}
 }

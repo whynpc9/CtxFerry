@@ -26,11 +26,13 @@ type recordKind struct {
 	references func(r remoteRecord, records map[string]remoteRecord) bool
 	// dependencies are the record IDs, besides a Project scope, that r needs.
 	dependencies func(r remoteRecord) []string
-	// uniqueKey names a workspace-wide uniqueness constraint r participates in.
+	// uniqueKey names a workspace-wide uniqueness constraint r participates
+	// in; a snapshot holding two live records with one key is invalid.
 	uniqueKey func(r remoteRecord) string
-	// heldDuplicates lets a published snapshot already hold several records
-	// with one uniqueKey; sync still holds new pending ones that collide.
-	heldDuplicates bool
+	// heldKeys name further uniqueness constraints that a published snapshot
+	// may already break (data from before the constraint existed). Sync
+	// still holds a pending record that would add a collision.
+	heldKeys func(r remoteRecord) []string
 	// install writes the local projection of r.
 	install func(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error
 	// exportIdentity tracks the exported revision in export_identities.
@@ -78,6 +80,23 @@ func uniquenessKey(r remoteRecord) string {
 		return k.uniqueKey(r)
 	}
 	return ""
+}
+
+// heldUniquenessKeys returns r's heldKeys.
+func heldUniquenessKeys(r remoteRecord) []string {
+	if k, ok := lookupKind(r.Kind); ok && k.heldKeys != nil {
+		return k.heldKeys(r)
+	}
+	return nil
+}
+
+// uniquenessKeys returns every uniqueness key the sync planner enforces for r.
+func uniquenessKeys(r remoteRecord) []string {
+	keys := heldUniquenessKeys(r)
+	if key := uniquenessKey(r); key != "" {
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // snapshotCheck carries cross-record state while a snapshot is validated.
@@ -160,6 +179,15 @@ var projectKind = recordKind{
 		return nil
 	},
 	uniqueKey: func(r remoteRecord) string { return "slug:" + r.Project.Slug },
+	// A checkout is identified by remote and subdir, so two Projects must not
+	// share a pair. Projects converted from before ADR 0002 may already.
+	heldKeys: func(r remoteRecord) []string {
+		keys := make([]string, 0, len(r.Project.Remotes))
+		for _, remote := range r.Project.Remotes {
+			keys = append(keys, "remote:"+remote+"\x00"+r.Project.Subdir)
+		}
+		return keys
+	},
 	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
 		if r.legacyProject {
 			// A record published before ADR 0002 carries no topology; keep
@@ -408,10 +436,9 @@ var secretBindingRecordKind = recordKind{
 	// two devices that bind one alias concurrently publish only the first.
 	// Bindings published before ADR 0002 can already share one; findBinding
 	// reports those as binding-conflict, so a snapshot holding them stays valid.
-	uniqueKey: func(r remoteRecord) string {
-		return "secret-binding:" + r.Scope.ID + ":" + r.SecretBinding.ResourceID + ":" + r.SecretBinding.Alias
+	heldKeys: func(r remoteRecord) []string {
+		return []string{"secret-binding:" + r.Scope.ID + ":" + r.SecretBinding.ResourceID + ":" + r.SecretBinding.Alias}
 	},
-	heldDuplicates: true,
 	decode: func(r *remoteRecord, payload json.RawMessage, fields map[string]json.RawMessage) error {
 		for field, keys := range map[string][]string{
 			"scope":      {"kind", "id"},

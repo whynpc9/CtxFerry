@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -240,19 +241,17 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			if r.Deleted {
 				continue
 			}
-			key := uniquenessKey(r)
-			if key == "" {
-				continue
-			}
-			if prior := keys[key]; prior != "" {
-				for _, x := range []string{id, prior} {
-					if pending[x] && blocked[x] == "" && !publishedDuplicate(remote, x, key) {
-						blocked[x] = "uniqueness:" + key
-						changed = true
+			for _, key := range uniquenessKeys(r) {
+				if prior := keys[key]; prior != "" {
+					for _, x := range []string{id, prior} {
+						if pending[x] && blocked[x] == "" && !publishedDuplicate(remote, x, key) {
+							blocked[x] = "uniqueness:" + key
+							changed = true
+						}
 					}
+				} else {
+					keys[key] = id
 				}
-			} else {
-				keys[key] = id
 			}
 		}
 	}
@@ -861,9 +860,9 @@ func retainDeferredRecords(ctx context.Context, c *sql.Conn, files map[string][]
 	return nil
 }
 
-// publishedDuplicate reports whether record id is already published live under
-// key by a kind whose snapshots may hold duplicates. Editing such a record
-// adds no new collision, so it is not held.
+// publishedDuplicate reports whether record id is already published live with
+// key among its heldKeys, which a snapshot may already duplicate. Editing such
+// a record adds no new collision, so it is not held.
 func publishedDuplicate(remote map[string][]byte, id, key string) bool {
 	b, ok := remote[recordPath(id)]
 	if !ok {
@@ -873,8 +872,7 @@ func publishedDuplicate(remote map[string][]byte, id, key string) bool {
 	if err != nil || r.Deleted {
 		return false
 	}
-	k, ok := lookupKind(r.Kind)
-	return ok && k.heldDuplicates && uniquenessKey(r) == key
+	return slices.Contains(heldUniquenessKeys(r), key)
 }
 
 // templateEdges couples a pending Profile with the pending Resources and

@@ -95,7 +95,8 @@ SecretBindings its env templates name.
 `data.blocked` in sync status names the record and reason. A Project slug or
 Project-summary uniqueness collision, a Context document name already
 published in the same scope, a Resource name already published in the same
-Project, or a SecretBinding alias already bound on the same Resource (or as a
+Project, a remote and subdirectory already used by another Project, or a
+SecretBinding alias already bound on the same Resource (or as a
 standalone credential) in the same Project likewise keeps the incompatible pending projection visible without
 violating local catalog constraints. Rename the pending record to publish it.
 
