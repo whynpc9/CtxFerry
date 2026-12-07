@@ -31,6 +31,7 @@ type recordPayload struct {
 	Name    string          `json:"name"`
 	Title   string          `json:"title"`
 	Summary *string         `json:"summary,omitempty"`
+	Overlay bool            `json:"overlay,omitempty"`
 	Body    *objectManifest `json:"body,omitempty"`
 }
 type objectManifest struct {
@@ -44,12 +45,14 @@ type remoteRecord struct {
 	Value         recordPayload       `json:"-"`
 	Project       Project             `json:"-"`
 	Device        DeviceSummary       `json:"-"`
-	Config        configuration       `json:"-"`
+	Provider      providerRecord      `json:"-"`
 	Resource      ResourceSpec        `json:"-"`
 	SecretBinding SecretBindingSpec   `json:"-"`
 	Artifact      artifactPublication `json:"-"`
-	// legacyProject marks a Project record published before ADR 0002.
+	// legacyProject marks a Project record published before ADR 0002, and
+	// legacyEnv one published before ADR 0003.
 	legacyProject bool
+	legacyEnv     bool
 	SkillPin      SkillPackage `json:"-"`
 	SkillGroup    SkillGroup   `json:"-"`
 }
@@ -89,7 +92,7 @@ func recordPath(id string) string {
 func validUUID(id string) bool { u, e := uuid.Parse(id); return e == nil && u.String() == id }
 func decodeRecord(b []byte) (remoteRecord, error) {
 	var r remoteRecord
-	fields, err := configurationFields(b)
+	fields, err := objectFields(b)
 	if err != nil {
 		return r, Fail("incomplete", "invalid catalog record envelope")
 	}
@@ -249,11 +252,11 @@ func retiredRecords(files map[string][]byte) bool {
 	return false
 }
 
-// legacyChangesCovered reports whether every legacy fact that only a local
-// migration can convert is the same in head as in base: retired records
-// (repository remotes, membership subdirectories, Task credential
-// requirements) and the legacy mapping fields of configurations. Snapshot
-// decoding drops those, so a change to them since base would be lost.
+// legacyChangesCovered reports whether every retired record (repository
+// remotes, membership subdirectories, Task credential requirements and
+// configuration) is the same in head as in base. Only a local migration can
+// convert those, and snapshot decoding drops them, so a change to them since
+// base would be lost.
 func legacyChangesCovered(base, head map[string][]byte) bool {
 	for _, files := range []map[string][]byte{base, head} {
 		for path, b := range files {
@@ -262,29 +265,7 @@ func legacyChangesCovered(base, head map[string][]byte) bool {
 			}
 		}
 	}
-	for path, b := range head {
-		if strings.HasPrefix(path, "records/") && !bytes.Equal(base[path], b) && !slices.Equal(legacyMappings(base[path]), legacyMappings(b)) {
-			return false
-		}
-	}
 	return true
-}
-
-// legacyMappings returns a configuration record's legacy mapping fields as
-// raw JSON, in legacyConfigFields order; nil for any other record.
-func legacyMappings(b []byte) []string {
-	var r struct {
-		Kind    string                     `json:"kind"`
-		Payload map[string]json.RawMessage `json:"payload"`
-	}
-	if json.Unmarshal(b, &r) != nil || r.Kind != "configuration" {
-		return nil
-	}
-	out := make([]string, len(legacyConfigFields))
-	for i, field := range legacyConfigFields {
-		out[i] = string(r.Payload[field])
-	}
-	return out
 }
 
 func retiredRecord(path string, b []byte) bool {
@@ -621,7 +602,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		return r, err
 	}
 	if retiredRecords(files) {
-		return r, Fail("migration-required", "the Workspace was last published by a CtxFerry version before Profile environments; upgrade a device that already has it and sync once, then join")
+		return r, Fail("migration-required", "the Workspace was last published by an earlier CtxFerry version; upgrade a device that already has it and sync once, then join")
 	}
 	w, records, err := validateSnapshot(files, "", "")
 	if err != nil {
@@ -782,7 +763,7 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 			return result, err
 		}
 		if !legacyChangesCovered(base, fetched) {
-			return result, Fail("migration-required", "a device running a CtxFerry version before Profile environments published Project topology or credential mappings after this device last synced; upgrade that device and sync it first")
+			return result, Fail("migration-required", "a device running an earlier CtxFerry version published records this version retired (such as configuration) after this device last synced; upgrade that device and sync it first")
 		}
 	}
 	epochChanged := workspace.Epoch != epoch

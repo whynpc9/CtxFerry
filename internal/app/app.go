@@ -36,6 +36,8 @@ func Classify(err error) *Error {
 		return &Error{Code: "not-initialized", Message: err.Error()}
 	case errors.Is(err, store.ErrUnsupportedSchema):
 		return &Error{Code: "unsupported-schema", Message: err.Error()}
+	case errors.Is(err, store.ErrMigrationRequired):
+		return &Error{Code: "migration-required", Message: "the local catalog needs an upgrade this command cannot make: a read-only command does not upgrade it (run ctxferry context show once), and an upgrade stops on data this version cannot convert (see ctxferry doctor)"}
 	}
 	var sqliteErr interface{ Code() int }
 	if errors.As(err, &sqliteErr) && (sqliteErr.Code()&255 == 5 || sqliteErr.Code()&255 == 6) {
@@ -61,16 +63,48 @@ type Device struct {
 }
 
 // Project is one repository, or one subdirectory of a monorepo, together with
-// its portable identity (remotes and subdir) and its cross-project topology.
+// its portable identity (remotes and subdir), its cross-project topology and
+// the env templates exec delivers (ADR 0003). Variants overlay env for
+// branches or explicit selection; most Projects have none.
 type Project struct {
-	ID        string        `json:"id"`
-	Slug      string        `json:"slug"`
-	Summary   string        `json:"summary"`
-	Remotes   []string      `json:"remotes"`
-	Subdir    string        `json:"subdir"`
-	Tags      []string      `json:"tags"`
-	Links     []ProjectLink `json:"links"`
-	CreatedAt string        `json:"createdAt"`
+	ID        string             `json:"id"`
+	Slug      string             `json:"slug"`
+	Summary   string             `json:"summary"`
+	Remotes   []string           `json:"remotes"`
+	Subdir    string             `json:"subdir"`
+	Tags      []string           `json:"tags"`
+	Links     []ProjectLink      `json:"links"`
+	Env       map[string]string  `json:"env,omitempty"`
+	Variants  map[string]Variant `json:"variants,omitempty"`
+	CreatedAt string             `json:"createdAt"`
+}
+
+// projectPayload is the published form of a Project. It always carries env,
+// so a record published before ADR 0003 (without env) is recognizable.
+type projectPayload struct {
+	ID        string             `json:"id"`
+	Slug      string             `json:"slug"`
+	Summary   string             `json:"summary"`
+	Remotes   []string           `json:"remotes"`
+	Subdir    string             `json:"subdir"`
+	Tags      []string           `json:"tags"`
+	Links     []ProjectLink      `json:"links"`
+	Env       map[string]string  `json:"env"`
+	Variants  map[string]Variant `json:"variants,omitempty"`
+	CreatedAt string             `json:"createdAt"`
+}
+
+func (p Project) payload() projectPayload {
+	p.normalize()
+	return projectPayload(p)
+}
+
+// Variant is a named env overlay of a Project. Its env replaces base env
+// entries of the same name and inherits the rest. Branch patterns select it
+// automatically on matching Git branches.
+type Variant struct {
+	BranchPatterns []string          `json:"branchPatterns,omitempty"`
+	Env            map[string]string `json:"env"`
 }
 
 // ProjectLink is a soft reference to another Project. It never blocks sync:

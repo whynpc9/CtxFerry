@@ -253,18 +253,19 @@ type projectReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-const projectColumns = "id,slug,summary,remotes,subdir,tags,links,created_at"
+const projectColumns = "id,slug,summary,remotes,subdir,tags,links,env,variants,created_at"
 
 type scanner interface{ Scan(...any) error }
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
-	var remotes, tags, links string
-	if err := row.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &p.CreatedAt); err != nil {
+	var remotes, tags, links, env, variants string
+	if err := row.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &p.CreatedAt); err != nil {
 		return p, err
 	}
 	if json.Unmarshal([]byte(remotes), &p.Remotes) != nil || json.Unmarshal([]byte(tags), &p.Tags) != nil ||
-		json.Unmarshal([]byte(links), &p.Links) != nil {
+		json.Unmarshal([]byte(links), &p.Links) != nil || json.Unmarshal([]byte(env), &p.Env) != nil ||
+		json.Unmarshal([]byte(variants), &p.Variants) != nil {
 		return p, Fail("invalid-record", "stored Project topology is invalid")
 	}
 	p.normalize()
@@ -285,6 +286,18 @@ func (p *Project) normalize() {
 	if p.Subdir == "" {
 		p.Subdir = "."
 	}
+	if p.Env == nil {
+		p.Env = map[string]string{}
+	}
+	if len(p.Variants) == 0 {
+		p.Variants = nil
+	}
+	for name, v := range p.Variants {
+		if v.Env == nil {
+			v.Env = map[string]string{}
+			p.Variants[name] = v
+		}
+	}
 }
 
 // projectEnvelopeRoom is generous room for the envelope fields (IDs,
@@ -298,7 +311,7 @@ const projectEnvelopeRoom = 1024
 func saveEditedProject(ctx context.Context, c *sql.Conn, p Project) error {
 	p.normalize()
 	if payload, _ := json.Marshal(p); len(payload)+projectEnvelopeRoom > MetadataLimit {
-		return Fail("size-limit", "the Project record exceeds 256 KiB once encoded; shorten its links, tags or summary")
+		return Fail("size-limit", "the Project record exceeds 256 KiB once encoded; shorten its env, links, tags or summary")
 	}
 	return saveProject(ctx, c, p)
 }
@@ -308,10 +321,15 @@ func saveProject(ctx context.Context, c *sql.Conn, p Project) error {
 	remotes, _ := json.Marshal(p.Remotes)
 	tags, _ := json.Marshal(p.Tags)
 	links, _ := json.Marshal(p.Links)
-	_, err := c.ExecContext(ctx, `INSERT INTO projects(`+projectColumns+`) VALUES(?,?,?,?,?,?,?,?)
+	env, _ := json.Marshal(p.Env)
+	variants := []byte("{}")
+	if p.Variants != nil {
+		variants, _ = json.Marshal(p.Variants)
+	}
+	_, err := c.ExecContext(ctx, `INSERT INTO projects(`+projectColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,summary=excluded.summary,remotes=excluded.remotes,
-		subdir=excluded.subdir,tags=excluded.tags,links=excluded.links`,
-		p.ID, p.Slug, p.Summary, string(remotes), p.Subdir, string(tags), string(links), p.CreatedAt)
+		subdir=excluded.subdir,tags=excluded.tags,links=excluded.links,env=excluded.env,variants=excluded.variants`,
+		p.ID, p.Slug, p.Summary, string(remotes), p.Subdir, string(tags), string(links), string(env), string(variants), p.CreatedAt)
 	return err
 }
 
@@ -357,7 +375,7 @@ func validateProject(p Project) error {
 			return Fail("invalid-link", "links need a distinct other Project and a purpose of at most 1024 bytes")
 		}
 	}
-	return nil
+	return validateProjectEnv(p)
 }
 
 func selectProject(ctx context.Context, q queryer, selector string) (Project, error) {

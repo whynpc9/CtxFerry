@@ -92,7 +92,7 @@ func readOnboardingNote(path string) (string, string, error) {
 // document. Name defaults to the file name and Title to its first heading.
 type ContextImport struct {
 	Name     string
-	Scope    ConfigScope
+	Scope    ContextScope
 	Local    bool
 	Title    string
 	ScanOnly bool

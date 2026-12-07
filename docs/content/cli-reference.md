@@ -64,42 +64,31 @@ that has one checkout on this device uses it.
 | `ctxferry device list` | — | List the Workspace's devices with their OS, architecture and tags. |
 | `ctxferry device tag add\|remove <tag...>` | — | Add or remove this device's capability tags. OS and architecture tags are implicit. |
 
-## Context and configuration
+## Context and env
 
 ### `context`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global>`, `--local`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title and summary unless passed again. `--local` keeps it on this device. |
-| `ctxferry context show` | `--profile <name>`, `--cursor <cursor>`, `--explain`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, preferences, Profiles, and Resource and document indexes. |
+| `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global>`, `--local`, `--overlay`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title, summary and overlay setting unless passed again. `--local` keeps it on this device; `--overlay` makes it part of the private AGENTS.md overlay. |
+| `ctxferry context inject` | — | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. Read-only and offline. |
+| `ctxferry context show` | `--variant <name>`, `--cursor <cursor>`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, execution, devices, and Resource and document indexes. |
 | `ctxferry context get <name>` | `--scope <scope>`, `--sync` | Read a document: project scope, then the Project's tags, then global. |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`, `--sync` | Search documents with literal keywords, at most 100 results per page. |
 | `ctxferry context delete <name>` | `--scope <scope>`, `--if-revision <revision>` | Delete a document. |
 | `ctxferry context restore <document-uuid>` | `--from-commit <sha>`, `--if-revision <revision>` | Restore a synchronized deletion from the required ancestor commit. |
 | `ctxferry context import <file>` | `--scan`, `--name <name>`, `--title <title>`, `--scope <scope>`, `--local`, `--accept-field <field>` (repeatable) | Import a Markdown note after a credential scan. `--scan` only reports findings. |
 
-### `config`
+### `env`
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry config set <key> <value>` | `--scope <global\|tag:<name>\|project\|profile:<name>\|local>` | Set `workflow.*`, `agent.*` or `env.<NAME>` at one scope (default `project`). With the global `--json`, a valid JSON value is stored as JSON. |
-| `ctxferry config unset <key>` | `--scope <scope>` | Remove one key from one scope. |
-| `ctxferry config show` | `--profile <name>`, `--explain` | Show effective values and their scopes; `--explain` adds the scopes each overrides. |
+| `ctxferry env set <NAME> <template>` | `--variant <name>`, `--branch <glob>` (repeatable) | Set one entry of the Project's env, or of a variant. `--branch` replaces the variant's branch patterns, and with `--variant` it may be given without a name and template. |
+| `ctxferry env unset <NAME...>` | `--variant <name>` | Remove entries. With `--variant` and no names, remove the variant. |
+| `ctxferry env list` | `--variant <name>` | Show the base env, each variant, the variant that applies here and the effective env. |
 
-### `profile`
-
-| Command | Command-specific flags | Purpose |
-| --- | --- | --- |
-| `ctxferry profile create <name>` | — | Create a Project Profile. |
-| `ctxferry profile list` | — | List Profiles and the active one. |
-| `ctxferry profile select <name>` | — | Select a Profile for the current checkout. |
-| `ctxferry profile clear` | — | Clear the current checkout's Profile selection. |
-| `ctxferry profile env set <NAME> <template>` | `--profile <name>` | Set one env template. Without `--profile`, edits the active Profile, creating `default` when the Project has none. |
-| `ctxferry profile env unset <NAME...>` | `--profile <name>` | Remove env entries. |
-| `ctxferry profile branch set [pattern...]` | `--profile <name>` | Replace the branch patterns; none clears them. |
-
-See [Profiles, Resources and exec](profiles-and-resources.md) for placeholders
-and Profile resolution.
+See [Env, Resources and exec](env-and-resources.md) for placeholders
+and variant resolution.
 
 ## Resources, credentials and execution
 
@@ -107,11 +96,10 @@ and Profile resolution.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry resource add <name>` | `--endpoint <uri>` (repeatable), `--parent <name>`, `--purpose <text>`, `--tag <tag>` (repeatable), `--requires-tag <tag>` (repeatable), `--attr <key=value>` (repeatable), `--local` | Create or update a Resource. |
-| `ctxferry resource list` | `--tag <tag>` | List the Project's Resources. |
-| `ctxferry resource inspect <name>` | — | Show the Resource, its parent, merged attributes, this device's route and probe history, without connecting. |
-| `ctxferry resource route <name> [endpoint]` | `--proxy <host:port>`, `--clear` | Set or clear this device's endpoint and proxy. |
-| `ctxferry resource check <name>` | — | Open one TCP connection to the resolved endpoint and record an Observation. |
+| `ctxferry resource add <name>` | `--endpoint <uri>`, `--parent <name>`, `--purpose <text>`, `--attr <key=value>` (repeatable), `--local` | Create or update a Resource with one credential-free service URI, or a path under its parent's. |
+| `ctxferry resource list` | — | List the Project's Resources. |
+| `ctxferry resource inspect <name>` | — | Show the Resource, its parent, merged attributes and its effective endpoint on this device, without connecting. |
+| `ctxferry resource override <name> [endpoint]` | `--clear` | Set or clear this device's endpoint for the Resource. |
 
 ### `provider` and `secret`
 
@@ -122,8 +110,8 @@ and Profile resolution.
 | `ctxferry provider login <name>` | — | Authenticate a named provider on this Device. |
 | `ctxferry secret bind <alias>` | `--from <reference>`, `--resource <name>`, `--purpose <text>`, `--confirm-each-run` | Bind an alias to an exact provider entry, standalone or on a Resource. |
 | `ctxferry secret list` | — | List SecretBindings without contacting a provider. |
-| `ctxferry secret status [alias]` | `--profile <name>` | Check the active Profile's secrets, or one alias (`<alias>` or `<resource>:<alias>`), on this Device without returning values. |
-| `ctxferry secret import-env <file>` | `--from <reference-without-key>`, `--field <name>` (repeatable), `--resource <name>`, `--set-env`, `--confirm-each-run`, `--recover <field>` (repeatable), `--scan-only` | Create provider entries from env file fields and bind them. |
+| `ctxferry secret status [alias]` | `--variant <name>` | Check the secrets the env delivers here, or one alias (`<alias>` or `<resource>:<alias>`), on this Device without returning values. |
+| `ctxferry secret import-env <file>` | `--from <reference-without-key>`, `--field <name>` (repeatable), `--resource <name>`, `--set-env`, `--variant <name>`, `--confirm-each-run`, `--recover <field>` (repeatable), `--scan-only` | Create provider entries from env file fields and bind them. |
 
 References are `infisical://<provider>[/<project>/<env>][/<path>]#<key>` and
 `bitwarden://<provider>/<item-uuid>`. Secret values and provider sessions are
@@ -133,9 +121,9 @@ not synchronized.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry exec -- <program> [args...]` | `--profile <name>`, `--use <k>=<resource>[:<binding>]` (repeatable) | Run a program in the current checkout with the Profile's environment. Arguments after `--` are an array, never a shell string. |
-| `ctxferry trust preview` | `--profile <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
-| `ctxferry trust enable` | `--profile <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
+| `ctxferry exec -- <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Arguments after `--` are an array, never a shell string. |
+| `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
+| `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. |
 
 Text output streams child output; `--json` emits `start`, `stdout`, `stderr`,
@@ -154,8 +142,9 @@ them. See [Credentials](credentials.md#execution-trust) before enabling trust.
 | `ctxferry skill apply <name>` | `--target <codex\|claude-code>`, `--symlink` | Install or resume installation of a pinned Skill at the user level. |
 | `ctxferry skill update <name>` | `--ref <commit-or-tag>`, `--license <identifier>`, `--target <codex\|claude-code>`, `--confirm <token>` | Preview an explicit pin change; apply it only with the confirmation from that exact preview. |
 | `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`, `--confirm <token>` | Preview or confirm restoration of the previously installed Skill. |
-| `ctxferry skill bootstrap install` | `--dry-run`, `--force` | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
-| `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove both bootstrap entries. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
+| `ctxferry skill bootstrap install` | `--dry-run`, `--force`, `--instructions`, `--hook` | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`, and print the managed instruction block. `--instructions` writes the block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`; `--hook` also installs the Claude Code SessionStart hook. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
+| `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove the Skill entries, the managed instruction blocks and the hook. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
+| `ctxferry hook install\|uninstall <target>` | `--dry-run` | Add or remove `ctxferry context inject` as a SessionStart hook. The target is `claude-code`. |
 | `ctxferry skill group set <group> [name...]` | — | Replace a `global`, `project:<project>`, or `capability:<name>` Skill selection. |
 
 `--local` and `--git` identify alternative package sources. Git references must
@@ -167,7 +156,7 @@ projection and confirmation examples.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry artifact add <file>` | `--run <uuid>`, `--command <argv-element>` (repeatable), `--source-revision <revision>`, `--diff-id <id>`, `--dirty=<true\|false>`, `--exit-code <code>`, `--profile <name\|none>`, `--input <identity>` (repeatable), `--tool <tool-and-version>` (repeatable), `--completed <scope>` (repeatable), `--uncompleted <scope>` (repeatable), `--summary <text>`, `--sensitivity <public\|internal\|sensitive>`, `--type <media-type>` | Register one file for a new run or an existing run, including its provenance and payload metadata. |
+| `ctxferry artifact add <file>` | `--run <uuid>`, `--command <argv-element>` (repeatable), `--source-revision <revision>`, `--diff-id <id>`, `--dirty=<true\|false>`, `--exit-code <code>`, `--variant <name\|none>`, `--input <identity>` (repeatable), `--tool <tool-and-version>` (repeatable), `--completed <scope>` (repeatable), `--uncompleted <scope>` (repeatable), `--summary <text>`, `--sensitivity <public\|internal\|sensitive>`, `--type <media-type>` | Register one file for a new run or an existing run, including its provenance and payload metadata. |
 | `ctxferry artifact list` | `--run <uuid>` | List artifacts for the Project, optionally restricted to one run. |
 | `ctxferry artifact inspect <artifact-uuid>` | — | Show the artifact manifest. |
 | `ctxferry artifact fetch <artifact-uuid>` | `-o <path>`, `--output <path>` | Verify the payload and copy it to a new destination file. The output flag is required. |
@@ -214,7 +203,7 @@ history.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, and Resource observations. |
+| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, and each Resource's endpoint on this device. |
 
 `doctor` works offline and does not initialize or migrate a missing catalog,
 probe Resources, or perform live Git or provider authentication. A successful

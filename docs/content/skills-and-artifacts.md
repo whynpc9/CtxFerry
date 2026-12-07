@@ -157,14 +157,14 @@ revision is unavailable:
 ```sh
 ctxferry artifact add report.json --project my-project \
   --type application/json --sensitivity internal \
-  --source-revision <source-revision> --dirty=false --profile development \
+  --source-revision <source-revision> --dirty=false --variant none \
   --tool go@1.27.4 --command go --command test --command=./... \
   --exit-code 0 --summary 'Unit tests passed' --completed unit --json
 ```
 
 A new run requires explicit `--dirty` and `--exit-code` values, plus a source
-revision, Profile, command, and summary. Use `--profile none` when no Profile
-was used. Repeat `--tool`, `--input`, `--command`, `--completed`, and
+revision, `--variant` (the env variant the run used, or `none` for the base
+env), command, and summary. Repeat `--tool`, `--input`, `--command`, `--completed`, and
 `--uncompleted` as needed. For dirty source, `--diff-id` can reference an
 existing diff.
 

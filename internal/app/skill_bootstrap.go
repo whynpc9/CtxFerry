@@ -37,12 +37,33 @@ var earlierEntrySkills = []string{
 // layout matches `npx skills add -g`: the Skill lives in ~/.agents/skills,
 // which Codex, Cursor, Pi and other agents read, and ~/.claude/skills links to
 // it because Claude Code reads only its own directory.
+//
+// Bootstrap also manages harness delivery of context inject (ADR 0003): it
+// suggests the instruction snippet for the user-level AGENTS.md and
+// CLAUDE.md, writes it with Instructions, and registers the SessionStart hook
+// with Hook. Uninstall removes all three where present.
 type AgentEntryPlan struct {
 	Action string             `json:"action"`
 	Status string             `json:"status"`
 	DryRun bool               `json:"dryRun,omitempty"`
 	Skill  string             `json:"skill"`
 	Writes []AgentEntryChange `json:"writes"`
+	// Snippet is the managed instruction block; Instructions are the files it
+	// goes in, with action suggest when bootstrap leaves them to the user.
+	Snippet      string          `json:"snippet"`
+	Instructions []HarnessChange `json:"instructions"`
+	Hook         *HookPlan       `json:"hook,omitempty"`
+}
+
+// BootstrapOptions select what skill bootstrap changes besides the Skill.
+type BootstrapOptions struct {
+	DryRun bool
+	// Force replaces or removes a ctxferry Skill CtxFerry did not write.
+	Force bool
+	// Instructions writes the managed snippet into the instruction files.
+	Instructions bool
+	// Hook installs the Claude Code SessionStart hook.
+	Hook bool
 }
 
 type AgentEntryChange struct {
@@ -66,10 +87,10 @@ type entrySlot struct {
 	state entryState
 }
 
-// BootstrapAgentEntry installs or removes the built-in Skill. dryRun reports
-// the changes without making them; force replaces or removes entries that
-// CtxFerry did not write.
-func (a App) BootstrapAgentEntry(action string, dryRun, force bool) (AgentEntryPlan, error) {
+// BootstrapAgentEntry installs or removes the built-in Skill and the harness
+// integration. Every change is planned before any is made.
+func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEntryPlan, error) {
+	dryRun, force := opts.DryRun, opts.Force
 	if action != "install" && action != "uninstall" {
 		return AgentEntryPlan{}, Fail("usage", "bootstrap action must be install or uninstall")
 	}
@@ -86,7 +107,8 @@ func (a App) BootstrapAgentEntry(action string, dryRun, force bool) (AgentEntryP
 	if claude != agents {
 		slots = append(slots, &entrySlot{path: filepath.Join(claude, entrySkillName), link: true})
 	}
-	plan := AgentEntryPlan{Action: action, Status: "unchanged", DryRun: dryRun, Skill: canonical, Writes: []AgentEntryChange{}}
+	plan := AgentEntryPlan{Action: action, Status: "unchanged", DryRun: dryRun, Skill: canonical, Writes: []AgentEntryChange{},
+		Snippet: InstructionSnippet, Instructions: []HarnessChange{}}
 	for _, slot := range slots {
 		if slot.state, err = inspectEntry(slot.path, canonical, slot.link); err != nil {
 			return plan, err
@@ -98,12 +120,60 @@ func (a App) BootstrapAgentEntry(action string, dryRun, force bool) (AgentEntryP
 			plan.Writes = append(plan.Writes, change)
 		}
 	}
-	if len(plan.Writes) == 0 {
+	type fileWrite struct {
+		path string
+		data []byte
+	}
+	var files []fileWrite
+	paths, err := instructionFiles()
+	if err != nil {
+		return plan, err
+	}
+	for _, path := range paths {
+		data, change, err := planInstructions(path, action == "uninstall")
+		if err != nil {
+			return plan, err
+		}
+		if action == "install" && !opts.Instructions && change.Action != "unchanged" {
+			change.Action = "suggest"
+		} else if change.Action != "unchanged" {
+			files = append(files, fileWrite{path, data})
+		}
+		plan.Instructions = append(plan.Instructions, change)
+	}
+	if opts.Hook || action == "uninstall" {
+		path, err := hookSettingsPath("claude-code")
+		if err != nil {
+			return plan, err
+		}
+		hook := HookPlan{Target: "claude-code", Action: action, Status: "unchanged", DryRun: dryRun, Path: path, Entry: hookEntry}
+		data, change, err := planHook(path, action)
+		if err != nil {
+			return plan, err
+		}
+		hook.Change = change
+		if change.Action != "unchanged" {
+			files = append(files, fileWrite{path, data})
+			hook.Status = "planned"
+			if !dryRun {
+				hook.Status = action + "ed"
+			}
+			plan.Hook = &hook
+		} else if action == "install" {
+			plan.Hook = &hook
+		}
+	}
+	if len(plan.Writes) == 0 && len(files) == 0 {
 		return plan, nil
 	}
 	if dryRun {
 		plan.Status = "planned"
 		return plan, nil
+	}
+	for _, f := range files {
+		if err := writeUserFile(f.path, f.data); err != nil {
+			return plan, err
+		}
 	}
 	for i := range slots {
 		var err error

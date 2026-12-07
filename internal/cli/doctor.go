@@ -67,8 +67,11 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 		}
 	}
 	for _, resource := range r.Resources.Items {
-		if _, err := fmt.Fprintf(w, "Resource %s: route %s, recorded TCP reachability %s, service identity %s\n",
-			resource.ID, resource.Route, resource.TCPReachability, resource.ServiceIdentity); err != nil {
+		source := ""
+		if resource.Source != "" {
+			source = " from " + resource.Source
+		}
+		if _, err := fmt.Fprintf(w, "Resource %s (%s): endpoint %s%s\n", resource.Name, resource.ID, resource.Endpoint, source); err != nil {
 			return err
 		}
 	}

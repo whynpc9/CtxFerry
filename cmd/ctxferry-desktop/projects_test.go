@@ -1,8 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +22,7 @@ func clickProjectTab(t *testing.T, window *ui.Tester, name string) {
 	t.Fatalf("missing Project tab %q", name)
 }
 
-func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
+func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	ctx := t.Context()
 	core := app.App{DataDir: t.TempDir()}
 	checkout, err := filepath.EvalSymlinks(t.TempDir())
@@ -36,13 +36,17 @@ func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for scope, value := range map[string]string{"project": `"go test ./..."`, "local": `"make test"`} {
-		_, err := core.ChangeConfiguration(ctx, project.Project.ID, checkout, app.ConfigurationChange{
-			Scope: app.ConfigScope{Kind: scope}, Key: "workflow.test", Value: json.RawMessage(value),
-		})
-		if err != nil {
+	for _, change := range []app.EnvChange{
+		{Set: map[string]string{"LOG": "info"}},
+		{Variant: "dev", Set: map[string]string{"LOG": "debug"}},
+	} {
+		if _, err := core.ChangeEnv(ctx, project.Project.ID, checkout, change); err != nil {
 			t.Fatal(err)
 		}
+	}
+	overlay := true
+	if _, err := core.PutContext(ctx, project.Project.ID, checkout, app.ContextInput{Name: "house-rules", Overlay: &overlay, Body: "Prefer table-driven tests."}); err != nil {
+		t.Fatal(err)
 	}
 
 	d := desktop{
@@ -68,27 +72,97 @@ func TestProjectConfigurationRemovalThroughNativeView(t *testing.T) {
 	access("sample")
 	click("Open Project sample")
 	access("sample")
-	clickProjectTab(t, window, "Configuration")
-	click("Remove from Local…")
-	access("make test · Local → go test ./... · Project")
+	clickProjectTab(t, window, "Environment")
+	access("Private AGENTS.md overlay")
+	access("project/house-rules")
+	click("Remove LOG from variant dev")
+	access("debug → Removed · the base env's info applies")
 	click("Cancel")
-	before, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "", false)
-	if err != nil || len(before.Values) != 1 || string(before.Values[0].Value) != `"make test"` {
-		t.Fatalf("cancel changed the configuration: %#v, %v", before, err)
+	before, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
+	if err != nil || len(before.Variants) != 1 {
+		t.Fatalf("cancel changed the env: %#v, %v", before, err)
 	}
-	click("Remove from Local…")
-	click("Remove from Local")
-	access("Removed · workflow.test · Local scope · local only")
+	click("Remove LOG from variant dev")
+	click("Remove from variant dev")
+	access("Remove from variant dev · LOG")
 
-	after, err := core.ExplainConfiguration(ctx, project.Project.ID, checkout, "", false)
-	if err != nil || len(after.Values) != 1 || string(after.Values[0].Value) != `"go test ./..."` || after.Values[0].Origin.Scope != "project" {
-		t.Fatalf("config show did not read the restored Project value: %#v, %v", after, err)
+	after, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
+	if err != nil || len(after.Variants) != 0 || after.Env["LOG"] != "info" {
+		t.Fatalf("env after removing the variant's only entry: %#v, %v", after, err)
+	}
+
+	// A variant selected only with --variant needs a first entry to exist.
+	click("New variant…")
+	d.project.editor.variant = "ci"
+	window.Frame()
+	access("A variant needs branch patterns or at least one entry; one with neither is removed.")
+	d.project.editor.entry, d.project.editor.template = "LOG", "trace"
+	window.Frame()
+	click("Review change")
+	access("Not set → trace")
+	click("Create variant ci")
+	created, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
+	if err != nil || len(created.Variants) != 1 || created.Variants[0].Name != "ci" || created.Variants[0].Env["LOG"] != "trace" || len(created.Variants[0].BranchPatterns) != 0 {
+		t.Fatalf("explicit-only variant: %#v, %v", created, err)
+	}
+
+	// A save refuses an entry that changed after its editor opened.
+	click("Edit LOG in base env")
+	if _, err := core.ChangeEnv(ctx, project.Project.ID, checkout, app.EnvChange{Set: map[string]string{"LOG": "warn"}}); err != nil {
+		t.Fatal(err)
+	}
+	d.project.editor.input = "debug"
+	window.Frame()
+	click("Review change")
+	click("Save to base env")
+	access("This changed on another device or in the CLI since you opened it. Cancel, check the current value, and edit again. (revision-conflict)")
+	if current, err := core.ListEnv(ctx, project.Project.ID, checkout, ""); err != nil || current.Env["LOG"] != "warn" {
+		t.Fatalf("a stale edit overwrote the env: %#v, %v", current, err)
+	}
+	click("Cancel")
+
+	// Edit the overlay document through review.
+	click("Edit overlay document project/house-rules")
+	if d.project.overlay.body != "Prefer table-driven tests." {
+		t.Fatalf("overlay editor read %q", d.project.overlay.body)
+	}
+	d.project.overlay.body = "Prefer table-driven tests.\nRun go vet first."
+	window.Frame()
+	click("Review change")
+	access("Body replaced · 1 line → 2 lines")
+	click("Save overlay")
+	access("Saved overlay project/house-rules · queued for publication")
+	doc, err := core.GetContext(ctx, project.Project.ID, checkout, "house-rules", "project")
+	if err != nil || doc.Document == nil || doc.Document.Body == nil {
+		t.Fatalf("overlay after save: %+v %v", doc.Document, err)
+	}
+	if !doc.Document.Overlay || !strings.Contains(*doc.Document.Body, "Run go vet first.") {
+		t.Fatalf("overlay after save: %+v", doc.Document)
+	}
+	if !strings.Contains(d.project.env.Overlay.Markdown, "Run go vet first.") {
+		t.Fatal("the overlay preview was not reread")
+	}
+
+	// A new overlay never replaces a document of the same name, such as a
+	// reference document the overlay list does not show.
+	if _, err := core.PutContext(ctx, project.Project.ID, checkout, app.ContextInput{Name: "runbook", Body: "Deploy from main."}); err != nil {
+		t.Fatal(err)
+	}
+	click("New overlay document…")
+	d.project.overlay.name, d.project.overlay.body = "runbook", "Overlay text."
+	window.Frame()
+	click("Review change")
+	click("Save overlay")
+	access("A document with this name already exists in this scope, possibly a reference document. Choose another name, or open that document to edit it. (document-exists)")
+	ref, err := core.GetContext(ctx, project.Project.ID, checkout, "runbook", "project")
+	if err != nil || ref.Document == nil || ref.Document.Overlay || ref.Document.Body == nil || *ref.Document.Body != "Deploy from main." {
+		t.Fatalf("the reference document was replaced: %+v %v", ref.Document, err)
 	}
 }
 
 func TestProjectManagementLinksUseRegisteredRoutes(t *testing.T) {
 	for _, tc := range []struct{ page, tab, action string }{
-		{pageFleet, "Resources", "Open Resources & routes"},
+		{pageFleet, "Resources", "Open Resources & endpoints"},
 		{pageSkills, "Skills", "Open Skills"},
 		{pageArtifacts, "Artifacts", "Open Run artifacts"},
 	} {
@@ -131,7 +205,7 @@ func TestProjectManagementLinksUseRegisteredRoutes(t *testing.T) {
 					d.navigate(desktopRoute{Page: pageProjects, ProjectID: d.route.ProjectID})
 				}
 			}
-			clickProjectTab(t, window, "Configuration")
+			clickProjectTab(t, window, "Environment")
 			clickProjectTab(t, window, tc.tab)
 			if err := window.Click(tc.action); err != nil {
 				t.Fatal(err)

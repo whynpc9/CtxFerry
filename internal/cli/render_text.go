@@ -115,11 +115,52 @@ func locatorLabel(l provider.Locator) string {
 	return fmt.Sprintf("%s:%s%s#%s", l.ProjectID, l.Environment, l.Path, l.Key)
 }
 
-func profileLabel(p *app.SelectedProfile) string {
-	if p == nil {
-		return "none"
+func variantLabel(v *app.SelectedVariant) string {
+	if v == nil {
+		return "none (base env)"
 	}
-	return p.Name + " (" + p.Origin + ")"
+	return v.Name + " (" + v.Origin + ")"
+}
+
+// sortedEnv lists env entries as NAME = template rows.
+func sortedEnv(env map[string]string) [][]string {
+	rows := [][]string{}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		rows = append(rows, []string{k, "=", oneLine(env[k])})
+	}
+	return rows
+}
+
+func renderEnvList(w io.Writer, r app.EnvList) error {
+	var p textPage
+	p.line("Project: %s", r.Project.Slug)
+	p.field("Branch", oneLine(r.Branch))
+	p.line("Variant: %s", variantLabel(r.Active))
+	p.table("Env", sortedEnv(r.Env))
+	if len(r.Env) == 0 {
+		p.line("No env set. Add one with ctxferry env set <NAME> <template>.")
+	}
+	for _, v := range r.Variants {
+		heading := "Variant " + v.Name
+		if len(v.BranchPatterns) > 0 {
+			heading += " (branches " + list(v.BranchPatterns) + ")"
+		}
+		rows := sortedEnv(v.Env)
+		if len(rows) == 0 {
+			p.line("\n%s: no entries", heading)
+			continue
+		}
+		p.table(heading, rows)
+	}
+	if r.Active != nil {
+		p.table("Effective with "+r.Active.Name, sortedEnv(r.Effective))
+	}
+	return p.flush(w)
 }
 
 func renderProject(p *textPage, r app.Project) {
@@ -186,7 +227,11 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 	var p textPage
 	if d := r.Document; d != nil {
 		p.line("%s [%s] %s", d.Name, app.ScopeName(d.Scope), oneLine(d.Title))
-		p.line("Revision: %s (updated %s, %s)", d.Revision, d.UpdatedAt, d.Policy.Storage)
+		kind := ""
+		if d.Overlay {
+			kind = ", overlay"
+		}
+		p.line("Revision: %s (updated %s, %s%s)", d.Revision, d.UpdatedAt, d.Policy.Storage, kind)
 		if d.Summary != nil && *d.Summary != "" {
 			p.line("Summary: %s", oneLine(*d.Summary))
 		}
@@ -202,7 +247,7 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 		p.line("Device: %s %s/%s, tags %s", e.DeviceID, e.OS, e.Arch, list(e.Tags))
 		p.field("Directory", oneLine(e.CWD))
 		p.field("Branch", oneLine(e.Branch))
-		p.line("Profile: %s", profileLabel(e.Profile))
+		p.line("Variant: %s", variantLabel(e.Variant))
 	}
 	if r.LastSyncAt != nil {
 		p.line("Last sync: %s", *r.LastSyncAt)
@@ -211,43 +256,42 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 		p.field("Checkouts", list(t.Checkouts))
 		renderLinks(&p, t.Links)
 	}
-	prefs := [][]string{}
-	for _, pref := range r.Preferences {
-		row := []string{pref.Key, oneLine(string(pref.Value)), pref.Origin.Scope}
-		if len(pref.PeerDevices) > 0 {
-			row = append(row, "needs device tag "+pref.RequiresDeviceTag+": "+list(pref.PeerDevices))
+	if x := r.Execution; x != nil {
+		p.field("Env", list(x.Env))
+		if x.EnvOmitted > 0 {
+			p.line("%d more env entries: ctxferry env list", x.EnvOmitted)
 		}
-		for _, o := range pref.Overridden {
-			row = append(row, "overrides "+o.Scope)
+		variants := [][]string{}
+		for _, v := range x.Variants {
+			row := []string{v.Name}
+			if len(v.BranchPatterns) > 0 {
+				row = append(row, "branches "+list(v.BranchPatterns))
+			}
+			if len(v.Resources) > 0 {
+				row = append(row, "resources "+list(v.Resources))
+			}
+			if len(v.Secrets) > 0 {
+				row = append(row, "secrets "+list(v.Secrets))
+			}
+			variants = append(variants, row)
 		}
-		prefs = append(prefs, row)
+		p.table("Variants (ctxferry exec --variant <name>)", variants)
+		if x.VariantsOmitted > 0 {
+			p.line("%d more variants: ctxferry env list", x.VariantsOmitted)
+		}
 	}
-	p.table("Preferences", prefs)
-	profiles := [][]string{}
-	for _, pr := range r.Profiles {
-		row := []string{pr.Name}
-		if len(pr.BranchPatterns) > 0 {
-			row = append(row, "branches "+list(pr.BranchPatterns))
-		}
-		if len(pr.Resources) > 0 {
-			row = append(row, "resources "+list(pr.Resources))
-		}
-		if len(pr.Secrets) > 0 {
-			row = append(row, "secrets "+list(pr.Secrets))
-		}
-		profiles = append(profiles, row)
+	devices := [][]string{}
+	for _, d := range r.Devices {
+		devices = append(devices, []string{oneLine(d.Name), d.OS + "/" + d.Arch, list(d.Tags)})
 	}
-	p.table("Profiles", profiles)
-	if r.ProfilesOmitted > 0 {
-		p.line("%d more Profiles: ctxferry profile list", r.ProfilesOmitted)
-	}
+	p.table("Other devices", devices)
 	resources := [][]string{}
 	for _, res := range r.Resources {
 		name := res.Identity
 		if res.Parent != "" {
 			name = res.Parent + "/" + name
 		}
-		resources = append(resources, []string{name, res.RouteStatus, list(res.Tags), dash(oneLine(res.Purpose))})
+		resources = append(resources, []string{name, oneLine(res.Endpoint), dash(oneLine(res.Purpose))})
 	}
 	p.table("Resources", resources)
 	docs := [][]string{}
@@ -259,6 +303,9 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 		scope := d.Scope
 		if d.Local {
 			scope += ", local"
+		}
+		if d.Overlay {
+			scope += ", overlay"
 		}
 		docs = append(docs, []string{d.Name, "[" + scope + "]", oneLine(d.Title), dash(summary)})
 	}
@@ -285,7 +332,11 @@ func renderContextReceipt(w io.Writer, r app.ContextReceipt) error {
 	if d.Deleted {
 		state = "deleted"
 	}
-	p.line("%s [%s] %s, revision %s (%s)", d.Name, app.ScopeName(d.Scope), state, d.Revision, d.Policy.Storage)
+	kind := ""
+	if d.Overlay {
+		kind = ", overlay"
+	}
+	p.line("%s [%s] %s, revision %s (%s%s)", d.Name, app.ScopeName(d.Scope), state, d.Revision, d.Policy.Storage, kind)
 	return p.flush(w)
 }
 
@@ -296,9 +347,7 @@ func renderResource(p *textPage, r app.Resource, parent *app.Resource) {
 	}
 	p.field("Purpose", oneLine(r.Purpose))
 	p.line("Storage: %s", r.Policy.Storage)
-	p.field("Endpoints", list(r.Endpoints))
-	p.field("Tags", list(r.Tags))
-	p.field("Requires device tags", list(r.RequiresTags))
+	p.field("Endpoint", oneLine(r.Endpoint))
 	keys := make([]string, 0, len(r.Attributes))
 	for k := range r.Attributes {
 		keys = append(keys, k)
@@ -319,44 +368,27 @@ func renderResourceList(w io.Writer, r app.ResourceList) error {
 	for _, res := range r.Resources {
 		parents[res.ID] = res.Identity
 	}
-	rows := [][]string{{"NAME", "PARENT", "STORAGE", "ENDPOINTS", "PURPOSE"}}
+	rows := [][]string{{"NAME", "PARENT", "STORAGE", "ENDPOINT", "PURPOSE"}}
 	for _, res := range r.Resources {
-		rows = append(rows, []string{res.Identity, parents[res.ParentID], res.Policy.Storage, list(res.Endpoints), oneLine(res.Purpose)})
+		rows = append(rows, []string{res.Identity, parents[res.ParentID], res.Policy.Storage, oneLine(res.Endpoint), oneLine(res.Purpose)})
 	}
 	p.grid("", rows)
 	return p.flush(w)
 }
 
-func observationLine(o app.Observation) string {
-	return fmt.Sprintf("%s %s %s (%s)", o.ObservedAt, o.Status, o.Scope.Target, o.Tool)
-}
-
 func renderResourceDetail(w io.Writer, r app.ResourceDetail) error {
 	var p textPage
 	renderResource(&p, r.Resource, r.Parent)
-	route := "Route: " + r.Route.Status
-	if r.Route.Endpoint != "" {
-		route += " " + r.Route.Endpoint
+	line := "Endpoint here: " + r.Endpoint.Status
+	if r.Endpoint.URI != "" {
+		line += " " + oneLine(r.Endpoint.URI)
 	}
-	if r.Route.Proxy != "" {
-		route += " via proxy " + r.Route.Proxy
+	if r.Endpoint.Source != "" {
+		line += " (" + r.Endpoint.Source + ")"
 	}
-	if r.Route.Source != "" {
-		route += " (" + r.Route.Source + ")"
-	}
-	if len(r.Route.MissingTags) > 0 {
-		route += "; this device lacks " + list(r.Route.MissingTags)
-	}
-	p.line("%s", route)
-	if len(r.Observations) > 0 {
-		p.line("Last check: %s", observationLine(r.Observations[0]))
-	}
-	return p.flush(w)
-}
-
-func renderObservation(w io.Writer, o app.Observation) error {
-	var p textPage
-	p.line("%s", observationLine(o))
+	p.line("%s", line)
+	p.field("Problem", oneLine(r.Endpoint.Problem))
+	p.field("Override on this device", oneLine(r.Override))
 	return p.flush(w)
 }
 
@@ -383,7 +415,7 @@ func renderSecretList(w io.Writer, r app.SecretList) error {
 
 func renderSecretStatus(w io.Writer, r app.SecretStatusReport) error {
 	var p textPage
-	p.line("Profile: %s", profileLabel(r.Profile))
+	p.line("Variant: %s", variantLabel(r.Variant))
 	if len(r.Secrets) == 0 {
 		p.line("No secrets referenced.")
 	}
@@ -394,8 +426,8 @@ func renderSecretStatus(w io.Writer, r app.SecretStatusReport) error {
 		} else {
 			p.line("  Bound: via %s, %s", providerLabel(s.Binding.ProviderProfile), locatorLabel(s.Binding.Locator))
 		}
-		if s.RouteStatus != "" {
-			p.line("  Resource route: %s", s.RouteStatus)
+		if s.EndpointStatus != "" {
+			p.line("  Resource endpoint: %s", s.EndpointStatus)
 		}
 		auth := flag(s.Authenticated)
 		if s.Authentication != nil && s.Authentication.State != "" {
@@ -421,7 +453,7 @@ func renderSecretBind(w io.Writer, r app.SecretBindResult) error {
 		state = "updated"
 	}
 	p.line("%s %s: %s, %s (%s)", bindingName(b), state, providerLabel(b.ProviderProfile), locatorLabel(b.Locator), b.TrustMode)
-	p.line("Use it in a Profile env template as {{secret.%s}}", b.Ref())
+	p.line("Use it in an env template: ctxferry env set <NAME> '{{secret.%s}}'", b.Ref())
 	return p.flush(w)
 }
 
@@ -450,10 +482,10 @@ func renderProviders(w io.Writer, r app.ProviderList) error {
 
 func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 	var p textPage
-	p.line("Profile %s in %s: %s", dashless(r.Profile), oneLine(r.RepoScope), r.State)
+	p.line("Variant %s in %s: %s", dashless(r.Variant), oneLine(r.RepoScope), r.State)
 	p.field("Enabled at", r.EnabledAt)
 	if d := r.Definition; d != nil {
-		p.field("Profile UUID", d.ProfileID)
+		p.field("Project UUID", d.ProjectID)
 		p.field("Subdirectory", oneLine(d.Subdir))
 		keys := make([]string, 0, len(d.Env))
 		for k := range d.Env {
@@ -461,11 +493,6 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 		}
 		slices.Sort(keys)
 		for _, k := range keys {
-			if slices.Contains(d.Literal, k) {
-				// Configuration text, delivered as written.
-				p.line("Env %s = %s (literal)", k, oneLine(d.Env[k]))
-				continue
-			}
 			p.line("Env %s = %s", k, oneLine(d.Env[k]))
 		}
 		// Every reviewed field of each binding, so a first approval shows the
@@ -484,8 +511,8 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 	if r.Preview != "" && r.State != "enabled" && r.State != "not-required" {
 		p.line("\nPreview token: %s", r.Preview)
 		enable := "ctxferry trust enable --preview " + r.Preview
-		if r.Profile != "" {
-			enable += " --profile " + shellWord(r.Profile)
+		if r.Variant != "" {
+			enable += " --variant " + shellWord(r.Variant)
 		}
 		p.line("Enable with %s", enable)
 	}
@@ -494,7 +521,7 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 
 func dashless(s string) string {
 	if s == "" {
-		return "(none)"
+		return "(base env)"
 	}
 	return oneLine(s)
 }
@@ -506,7 +533,7 @@ func renderLease(w io.Writer, r app.LeaseReceipt) error {
 		uses = fmt.Sprintf("%d run(s)", r.Uses)
 	}
 	p.line("Granted %s until %s", uses, r.ExpiresAt)
-	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Profile: r.Request.Profile, Dir: r.Request.RepoScope, Bindings: r.Request.Bindings})
+	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Variant: r.Request.Variant, Dir: r.Request.RepoScope, Bindings: r.Request.Bindings})
 	return p.flush(w)
 }
 
@@ -518,53 +545,5 @@ func renderDevices(w io.Writer, r app.DeviceList) error {
 		rows = append(rows, []string{d.ID, oneLine(d.Name), d.OS + "/" + d.Arch, list(d.Tags)})
 	}
 	p.table("Devices", rows)
-	return p.flush(w)
-}
-
-func renderProfile(p *textPage, r app.Profile) {
-	p.line("Profile %s (%s)", r.Name, r.ID)
-	p.field("Branch patterns", list(r.BranchPatterns))
-	keys := make([]string, 0, len(r.Env))
-	for k := range r.Env {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		p.line("  %s = %s", k, oneLine(r.Env[k]))
-	}
-}
-
-func renderProfiles(w io.Writer, r app.ProfileList) error {
-	var p textPage
-	p.line("Active: %s", profileLabel(r.Profile))
-	p.field("Branch", oneLine(r.Branch))
-	for _, pr := range r.Profiles {
-		p.line("")
-		renderProfile(&p, pr)
-	}
-	return p.flush(w)
-}
-
-func renderProfileSelection(w io.Writer, r app.ProfileSelection) error {
-	var p textPage
-	p.line("Checkout %s: Profile %s", oneLine(r.Checkout.Root), profileLabel(r.Profile))
-	return p.flush(w)
-}
-
-func renderConfiguration(w io.Writer, r app.ConfigurationExplanation) error {
-	var p textPage
-	p.line("Project %s, Profile %s", r.Project.Slug, profileLabel(r.Profile))
-	rows := [][]string{}
-	for _, v := range r.Values {
-		row := []string{v.Key, oneLine(string(v.Value)), v.Origin.Scope}
-		for _, o := range v.Overridden {
-			row = append(row, "overrides "+o.Scope+" ("+oneLine(string(o.Value))+")")
-		}
-		rows = append(rows, row)
-	}
-	if len(rows) == 0 {
-		p.line("No configuration set.")
-	}
-	p.grid("", rows)
 	return p.flush(w)
 }

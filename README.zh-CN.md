@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-CtxFerry 在设备之间传递不在 Git 中的开发上下文：Project 拓扑、笔记、偏好设置、服务端点，以及对 vault 中 Secret 的引用。它通过 `context show` 把上下文交给代理，通过 `exec` 交给程序：`exec` 会用已路由的端点和已脱敏的 Secret 渲染 Profile 的环境。CtxFerry 离线可用，无需登录，从不存储 Secret 值。
+CtxFerry 在设备之间传递不在 Git 中的开发上下文：你的私有 `AGENTS.md` 叠加层、Project 拓扑、笔记、服务 URI，以及对 vault 中 Secret 的引用。它在会话开始时通过 `context inject`、按需通过 `context show` 把上下文交给代理，并通过 `exec` 交给程序：`exec` 会用服务端点和已脱敏的 Secret 渲染 Project 的 env。CtxFerry 离线可用，无需登录，从不存储 Secret 值。
 
 [使用指南](docs/content/zh-CN/index.md) · [开发者文档](docs/README.zh-CN.md)
 
@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home、Projects、Catalog 和 Sync 打开与 CLI 相同的本地 Workspace。Projects 按作用域显示检出目录的生效配置、Context 文档和 Profile。Catalog 包含 Resource 及其路由、凭据绑定、Skill 和运行 Artifact。Sync 显示仓库、队列和备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
+Home、Projects、Catalog 和 Sync 打开与 CLI 相同的本地 Workspace。Projects 显示 Project 的 env 和分支变体、私有 AGENTS.md 叠加层的编辑器和预览，以及 Context 文档。Catalog 包含 Resource 及此设备的端点、凭据绑定、Skill 和运行 Artifact。Sync 显示仓库、队列和备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
 
 ## Project 与拓扑
 
@@ -59,7 +59,7 @@ ctxferry project inspect
 
 `project inspect` 和 `context show` 把每个 link 报告为 `bound`（附本地路径）、`not-checked-out` 或 `not-subscribed`。link 从不阻塞同步。
 
-## Context 与配置
+## Context 与私有 AGENTS.md 叠加层
 
 Context 文档是按名称在作用域内寻址的 Markdown：`project`（默认）、`tag:<name>`（带该标签的所有 Project）或 `global`。`context get` 依次读取 project、tag、global 文档。文档中的一切对代理可见；Secret 请放入 SecretBinding。
 
@@ -72,33 +72,32 @@ ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-`context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效 Profile、拓扑、生效偏好、Profile 列表，以及分页的 Resource 和文档索引。`--explain` 列出设置每项偏好的所有作用域。参阅 [Context 指南](docs/content/zh-CN/context.md)。
-
-配置按 `global` → `tag:<name>` → `project` → `profile:<name>` → `local` 解析；后面的作用域覆盖前面的，`local` 只保留在此设备上。键为 `workflow.*` 和 `agent.*` 偏好，以及由 `exec` 交付的 `env.<NAME>` 变量。
+标记为 `--overlay` 的文档是你的私有 `AGENTS.md` 的一部分：代理会遵循的个人工作约定，而无需提交到仓库。`ctxferry context inject` 依次打印 global 作用域、Project 各标签和 Project 的叠加层文档，然后是一小段实时信息（检出目录、分支、设备、env、Resource 和参考文档）。它只读取本地 catalog；在 Project 之外且没有 global 叠加层时不输出任何内容。
 
 ```sh
-ctxferry config set workflow.test "go test ./..."
-ctxferry config set agent.model fast --scope local
-ctxferry config set env.LOG_LEVEL debug --scope profile:dev
-ctxferry config show --explain
+ctxferry context put review --overlay --scope tag:gitlab-internal \
+  --body "No review bot here: run an independent local review before pushing."
+ctxferry context put subscriptions --overlay --scope global --local \
+  --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
+ctxferry context inject
 ```
 
-值默认为字符串；设置 `--json` 且值为合法 JSON 时按 JSON 存储。看似凭据的值会被拒绝。两个标签对同一键设置不同值且没有更高作用域决定时，报告 `ambiguous-config`。
+代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install claude-code` 则把它注册为 Claude Code 的 `SessionStart` hook。CtxFerry 从不在未经请求时安装 hook。
+
+`context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效的 env 变体、拓扑、env 和变体、其他设备，以及分页的 Resource 和文档索引。参阅 [Context 指南](docs/content/zh-CN/context.md)。
 
 ## Resource
 
-Resource 是 Project 使用的服务。端点是带类型的 URI：`tcp://host:port`、表示每台设备本地回环默认值的 `local-tcp://127.0.0.1:port`、不含凭据的 `http(s)://` URL、`unix://` 套接字，以及相对检出目录的 `file://` 路径。属性保存数据库名等非机密设置。子 Resource（`--parent`）继承父级的端点、路由、所需标签和属性，因此服务器上的一条隧道可服务其上的所有数据库。
+Resource 是 Project 使用的服务，用一个不含凭据的服务 URI 描述：`mysql://root@127.0.0.1:3306/sakila`、`postgres://app@db.internal/app`、`dm://SYSDBA@10.0.0.5:5236`、`https://…`、`tcp://host:port`、`unix:///path`，或相对检出目录的 `sqlite://`、`file://` 路径。密码绝不写入 URI，请把它们绑定为 Secret。子 Resource（`--parent`）没有端点时使用父级的端点；只写路径的子端点（例如 `/sakila`）保留父级的协议、用户、主机和端口。
 
 ```sh
-ctxferry resource add pg --endpoint tcp://db.internal:5432 --requires-tag corp-vpn
-ctxferry resource add app-db --parent pg --attr database=app --purpose "Application data"
-ctxferry device tag add corp-vpn
-ctxferry resource route pg tcp://127.0.0.1:15432
-ctxferry resource inspect app-db
-ctxferry resource check app-db
+ctxferry resource add mysql --endpoint mysql://root@127.0.0.1:3306 --purpose "Local MySQL"
+ctxferry resource add sakila --parent mysql --endpoint /sakila
+ctxferry resource override mysql mysql://root@127.0.0.1:13306
+ctxferry resource inspect sakila
 ```
 
-`--requires-tag` 将 Resource 限定在具备所有列出标签的设备上。设备自带操作系统和架构的隐式标签（`linux`、`darwin/arm64` 等），以及你添加的标签；在其他设备上路由报告 `device-tag-missing`。`resource route` 设置此设备的端点或代理，从不同步。Resource 默认同步，使用 `--local` 添加时除外。只有 `resource check` 会建立连接；它记录可达性，从不阻止 `exec`。
+当此设备通过其他地址（例如转发端口）访问服务时，`resource override` 设置此设备的端点；它从不同步，继承该端点的子 Resource 也会跟随。Resource 默认同步，使用 `--local` 添加时除外。CtxFerry 从不管理网络或探测服务：VPN、隧道和 DNS 属于操作系统的职责。
 
 ## Provider 与 Secret
 
@@ -108,17 +107,17 @@ ctxferry resource check app-db
 ctxferry provider add team --provider infisical --method universal-auth \
   --backend-project <infisical-project-id> --environment dev
 ctxferry provider login team
-ctxferry secret bind password --from infisical://team/db#DB_PASSWORD --resource app-db
-ctxferry secret bind admin --from infisical://team/db#DB_ADMIN --resource pg --confirm-each-run
+ctxferry secret bind app --from infisical://team/db#DB_PASSWORD --resource sakila
+ctxferry secret bind admin --from infisical://team/db#DB_ADMIN --resource mysql --confirm-each-run
 ctxferry secret bind openai --from infisical://team/agents#OPENAI_API_KEY
 ctxferry secret bind deploy --from bitwarden://vault/<item-uuid>
 ctxferry secret list
 ctxferry secret status
 ```
 
-Infisical 引用为 `infisical://<provider>[/<project>/<env>][/<path>]#<key>`；Provider 设置了 project 和环境时可省略。Bitwarden 引用为 `bitwarden://<provider>/<item-uuid>`。子 Resource 没有某别名的绑定时继承父级的绑定。`secret status` 检查生效 Profile 的 Secret（或单个别名）的身份验证和条目可读性，不显示值；未知事实为 `null`。
+Infisical 引用为 `infisical://<provider>[/<project>/<env>][/<path>]#<key>`；Provider 设置了 project 和环境时可省略。Bitwarden 引用为 `bitwarden://<provider>/<item-uuid>`。子 Resource 没有某别名的绑定时继承父级的绑定。`secret status` 检查 env 在此处交付的 Secret（`--variant` 可选择其他变体）或单个别名的身份验证和条目可读性，不显示值；未知事实为 `null`。
 
-`secret import-env <file> --from <不含 key 的 uri>` 为 env 文件中选定的字段创建 Provider 条目并逐一绑定；`--set-env` 还会把这些字段映射到生效 Profile 的 env。`--scan-only` 只列出字段名，不导入。批量导入失败时会列出已创建的字段；`--recover <field>` 将已有条目与文件核对后再绑定。
+`secret import-env <file> --from <不含 key 的 uri>` 为 env 文件中选定的字段创建 Provider 条目并逐一绑定；`--set-env` 还会把这些字段映射到 Project 的 env，或用 `--variant` 映射到某个变体的 env。`--scan-only` 只列出字段名，不导入。批量导入失败时会列出已创建的字段；`--recover <field>` 将已有条目与文件核对后再绑定。
 
 ### Infisical US Cloud
 
@@ -146,36 +145,36 @@ ctxferry provider login default
 `secret status` 分别报告 `loggedIn`、`unlocked` 和 `sessionValidity`。有效性反映选定的本地 `bw` 缓存和限定范围的密钥。Bitwarden 在锁定或注销时使密钥失效，CtxFerry 不报告定时过期。有效密钥允许从本地 vault 离线读取先前同步的条目。内容新鲜度、当前服务端访问权和特定条目的可用性仍是独立事实。登录和获取更新需要网络连接。
 [Bitwarden 离线行为](https://bitwarden.com/help/using-bitwarden-offline/)
 
-## Profile 与 exec
+## env 与 exec
 
-Profile 是命名的执行环境：分支模式和 env 模板。模板只插值一次，引用 Resource 路由、属性和 SecretBinding：
+Project 的 env 是一组模板，`exec` 把它们渲染进命令的环境。大多数 Project 只需要基础 env；当某些分支需要为相同名称使用不同值时，用变体覆盖它：
 
 ```sh
-ctxferry profile create dev
-ctxferry profile branch set main "feature/*" --profile dev
-ctxferry profile env set DATABASE_URL \
-  'postgres://app:{{secret.app-db:password}}@{{res.app-db.endpoint}}/{{res.app-db.attr.database}}' --profile dev
-ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}' --profile dev
-ctxferry profile select dev
+ctxferry env set DATABASE_URL '{{res.sakila.url}}'
+ctxferry env set DB_PASSWORD '{{secret.sakila:app}}'
+ctxferry env set OPENAI_API_KEY '{{secret.openai}}'
+ctxferry env set --variant dameng --branch 'dameng/*' DATABASE_URL '{{res.dameng-biz.url}}'
+ctxferry env list
 ctxferry exec -- dotnet test
 ctxferry exec --json --use src=mysql-fixture:app -- ./migrate
 ```
 
-生效 Profile 依次为：`--profile`；检出目录选定的 Profile；分支模式唯一匹配当前分支的 Profile；名为 `default` 的 Profile。多个模式同时匹配时以 `ambiguous-profile` 失败。
+生效的变体依次为：`--variant`；分支模式唯一匹配当前分支的变体；否则没有变体，只使用基础 env。多个模式同时匹配时以 `ambiguous-variant` 失败。
 
-占位符包括 `{{res.<name>.endpoint|host|port|url|attr.<key>}}`、`{{secret.<alias>}}`、`{{secret.<resource>:<alias>}}` 和 `{{use.<k>.…}}`，写入时即校验。解析后的值不会再次解析、不会进入 shell，也不会读取调用方环境。`--use k=<resource>[:<binding>]` 为单次调用附加另一个 Resource，导出 `CTXFERRY_USE_<K>_ENDPOINT`、`_HOST`、`_PORT`、`_URL`、`_ATTR_<KEY>`，带绑定时还有 `_SECRET`。
+占位符包括 `{{res.<name>.url|scheme|user|host|port|path|endpoint|attr.<key>}}`、`{{secret.<alias>}}`、`{{secret.<resource>:<alias>}}` 和 `{{use.<k>.…}}`，写入时即校验。解析后的值不会再次解析、不会进入 shell，也不会读取调用方环境。`--use k=<resource>[:<binding>]` 为单次调用附加另一个 Resource，导出 `CTXFERRY_USE_<K>_URL`、`_SCHEME`、`_USER`、`_HOST`、`_PORT`、`_PATH`、`_ENDPOINT`、`_ATTR_<KEY>`，带绑定时还有 `_SECRET`。
 
-子进程获得中性的基础环境（`PATH`、`HOME`、临时目录、区域和终端变量）、生效的 `env.*` 值以及渲染后的 Profile env。参数以数组传递，从不经过 shell 字符串。每个 Secret 值以及包含它的每个渲染变量，在转发输出中都会替换为 `[REDACTED]`，结束后从内存清除。程序仍能读取、打印或外传收到的内容：脱敏不等于隔离。
+子进程获得中性的基础环境（`PATH`、`HOME`、临时目录、区域和终端变量）以及渲染后的 env。参数以数组传递，从不经过 shell 字符串。每个 Secret 值以及包含它的每个渲染变量，在转发输出中都会替换为 `[REDACTED]`，结束后从内存清除。程序仍能读取、打印或外传收到的内容：脱敏不等于隔离。
 
-`exec` 要求它渲染的每个 Resource 都有已解析路由（否则为 `route-missing`、`route-ambiguous` 或 `device-tag-missing`）、此设备上的 Provider 登录（`authentication-required`）以及执行信任。
+`exec` 要求它渲染的每个 Resource 在此设备上都有端点（否则为 `endpoint-missing`）、此设备上的 Provider 登录（`authentication-required`）以及执行信任。
 
 ## 执行信任
 
-每台设备自行决定哪些 Profile 可以在哪个仓库中交付 Secret。信任以设备、Profile 和仓库为键：同一克隆的所有 worktree 共享信任，另一个克隆需要单独批准。审核的定义包括 Profile 的 env 模板、生效的 `env.*` 值、Project 子目录，以及该 Profile 可交付的每个 SecretBinding 及其 Provider 和定位信息。
+每台设备自行决定 Project 的 env 是否可以在哪个仓库中交付 Secret。信任以设备、Project、变体和仓库为键：同一克隆的所有 worktree 共享信任，另一个克隆需要单独批准。审核的定义包括生效的 env 模板、Project 子目录，以及该 env 可交付的每个 SecretBinding 及其 Provider 和定位信息。
 
 ```sh
-ctxferry trust preview --profile dev
-ctxferry trust enable --profile dev --preview <token>
+ctxferry trust preview
+ctxferry trust enable --preview <token>
+ctxferry trust enable --variant dameng --preview <token>
 ```
 
 任何已审核字段因同步或本地修改而变化后，Secret 交付会以 `execution-definition-changed` 停止，直到此设备重新预览并启用。标记为 `--confirm-each-run` 的绑定不会仅凭信任放行。在交互式终端上，`exec` 显示命令、Resource 和定位信息并询问 `[y/N]`；在其他场景中，它以 `approval-required` 失败，并给出供人工使用的令牌：
@@ -189,18 +188,18 @@ ctxferry trust grant <token> --ttl 30m  # 30 分钟内的相同运行（最长 1
 
 ## 同步
 
-`sync enable --remote <private-repo>`、`sync preview` 和 `sync init --preview <id>` 将 Workspace 发布到私有 Git 仓库；`join <remote>` 加入另一台设备。共享记录、文档正文、Profile 和 SecretBinding 引用以明文同步；检出目录、路由、本地配置、Provider 会话和信任从不离开设备。参阅[私有同步指南](docs/content/zh-CN/sync.md)。
+`sync enable --remote <private-repo>`、`sync preview` 和 `sync init --preview <id>` 将 Workspace 发布到私有 Git 仓库；`join <remote>` 加入另一台设备。共享记录、文档正文、Project env 和 SecretBinding 引用以明文同步；检出目录、端点覆盖、本地文档、Provider 会话和信任从不离开设备。参阅[私有同步指南](docs/content/zh-CN/sync.md)。
 
 ## Artifact 与 Skill
 
 ### 本地 Artifact
 
-为新运行显式注册一个文件，或使用运行 UUID 向现有运行追加另一个 Artifact。提供来自原始执行的来源信息。未使用 Profile 时使用 `none`，无法取得源修订时使用 `unknown`。按 argv 顺序重复 `--command`，并根据需要重复 `--tool`、`--input`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用已有 diff。
+为新运行显式注册一个文件，或使用运行 UUID 向现有运行追加另一个 Artifact。提供来自原始执行的来源信息。基础 env 使用 `--variant none`，无法取得源修订时使用 `unknown`。按 argv 顺序重复 `--command`，并根据需要重复 `--tool`、`--input`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用已有 diff。
 
 ```sh
 ctxferry artifact add report.json --project api --type application/json \
   --sensitivity internal --source-revision "$revision" --dirty=false \
-  --profile development --tool 'go@1.27.4' --command go --command test \
+  --variant none --tool 'go@1.27.4' --command go --command test \
   --command=./... --exit-code 0 --summary 'Unit tests passed' --completed unit \
   --json
 ctxferry artifact add summary.txt --project api --run <run-uuid> \
@@ -273,8 +272,8 @@ ctxferry skill bootstrap install --dry-run   # 查看变更
 ctxferry skill bootstrap install
 ```
 
-Skill 安装在 `~/.agents/skills/ctxferry`，Codex、Cursor、Pi、Gemini CLI、OpenCode 等代理都会读取该目录。`~/.claude/skills/ctxferry`（或 `$CLAUDE_CONFIG_DIR/skills/ctxferry`）是指向它的相对符号链接，供 Claude Code 使用；无法创建符号链接时改为复制。Bootstrap 不会修改 `AGENTS.md`、`CLAUDE.md` 或其他指令文件，也不需要先运行 `ctxferry init`。
+Skill 安装在 `~/.agents/skills/ctxferry`，Codex、Cursor、Pi、Gemini CLI、OpenCode 等代理都会读取该目录。`~/.claude/skills/ctxferry`（或 `$CLAUDE_CONFIG_DIR/skills/ctxferry`）是指向它的相对符号链接，供 Claude Code 使用；无法创建符号链接时改为复制。Bootstrap 会打印一段用于 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 的简短托管说明，告诉代理在开始工作时运行 `ctxferry context inject`；只有带 `--instructions` 时才写入，只有带 `--hook` 时才添加 Claude Code `SessionStart` hook。它不需要先运行 `ctxferry init`。
 
 如果其他代理支持读取仓库指令，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --json`。代理只需能通过终端运行 CLI，无需配置 MCP 服务。
 
-升级 CtxFerry 后重新运行安装即可刷新 Skill；已是最新时报告 `unchanged`。`skill bootstrap uninstall` 会移除这两个入口。Bootstrap 只替换或移除由它安装的 Skill。若任一路径已存在其他 `ctxferry` Skill，会以 `skill-name-collision` 停止；请移开该 Skill 或使用 `--force`。
+升级 CtxFerry 后重新运行安装即可刷新 Skill；已是最新时报告 `unchanged`。`skill bootstrap uninstall` 会移除 Skill 入口、托管说明和 hook。Bootstrap 只替换或移除由它安装的 Skill。若任一路径已存在其他 `ctxferry` Skill，会以 `skill-name-collision` 停止；请移开该 Skill 或使用 `--force`。

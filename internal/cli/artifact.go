@@ -34,7 +34,9 @@ func artifactCommand(ctx context.Context, invoke func(func(app.App) (any, error)
 	flags.StringVar(&p.SourceRevision, "source-revision", "", "Source revision for a new run")
 	flags.BoolVar(&p.Dirty, "dirty", false, "Whether the source was dirty (supply --dirty=true or --dirty=false)")
 	flags.StringVar(&p.DiffID, "diff-id", "", "Identifier of an existing diff for dirty source")
-	flags.StringVar(&p.Profile, "profile", "", "Profile used for the run, or none")
+	flags.StringVar(&p.Profile, "variant", "", "Env variant the run used, or none for the base env")
+	flags.StringVar(&p.Profile, "profile", "", "Deprecated name of --variant")
+	_ = flags.MarkDeprecated("profile", "use --variant")
 	flags.StringArrayVar(&p.ToolVersions, "tool", nil, "Relevant tool and version (repeatable)")
 	flags.StringArrayVar(&p.Inputs, "input", nil, "Input identity such as a dataset or model revision (repeatable)")
 	flags.StringArrayVar(&p.Command, "command", nil, "One command element in argv order (repeatable)")
@@ -48,7 +50,7 @@ func artifactCommand(ctx context.Context, invoke func(func(app.App) (any, error)
 				if spec.RunID == "" {
 					return nil, app.Fail("usage", "run must not be empty")
 				}
-				for _, name := range []string{"source-revision", "dirty", "diff-id", "profile", "tool", "input", "command", "exit-code", "summary", "completed", "uncompleted"} {
+				for _, name := range []string{"source-revision", "dirty", "diff-id", "variant", "profile", "tool", "input", "command", "exit-code", "summary", "completed", "uncompleted"} {
 					if flags.Changed(name) {
 						return nil, app.Fail("usage", "cannot change the provenance of an existing run")
 					}

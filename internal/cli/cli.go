@@ -92,14 +92,13 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 	}
 	initCmd := &cobra.Command{Use: "init", Short: "Initialize a local workspace without login", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) { return a.Init(ctx) })}
-	config, profile := configurationCommands(ctx, invoke, &projectSelector)
 	secrets, providerCommands := secretCommands(ctx, invoke, &projectSelector)
 	var execExit int
 	execRan := false
 	onExit := func(code int) { execExit, execRan = code, true }
 	execute := execCommand(ctx, invoke, &projectSelector, &jsonOutput, services.Confirm, onExit)
 	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
-		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), config, profile,
+		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke),
 		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
 		syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
@@ -254,8 +253,6 @@ func render(w io.Writer, result any) error {
 		return renderResourceList(w, r)
 	case app.ResourceDetail:
 		return renderResourceDetail(w, r)
-	case app.Observation:
-		return renderObservation(w, r)
 	case app.SecretList:
 		return renderSecretList(w, r)
 	case app.SecretStatusReport:
@@ -274,18 +271,20 @@ func render(w io.Writer, result any) error {
 		return renderLease(w, r)
 	case app.DeviceList:
 		return renderDevices(w, r)
-	case app.ProfileList:
-		return renderProfiles(w, r)
-	case app.ProfileReceipt:
+	case app.EnvList:
+		return renderEnvList(w, r)
+	case app.EnvReceipt:
+		target := "env"
+		if r.Variant != "" {
+			target = "variant " + r.Variant
+		}
+		_, err = fmt.Fprintf(w, "%s %s: %s\n", r.Project.Slug, target, map[bool]string{true: "changed", false: "unchanged"}[r.Changed])
+	case app.ContextInjection:
 		var p textPage
-		renderProfile(&p, r.Profile)
+		p.WriteString(r.Markdown)
 		return p.flush(w)
-	case app.ProfileSelection:
-		return renderProfileSelection(w, r)
-	case app.ConfigurationExplanation:
-		return renderConfiguration(w, r)
-	case app.ConfigurationReceipt:
-		_, err = fmt.Fprintf(w, "%s at %s scope (%s): %s\n", r.Key, r.Scope, r.Storage, map[bool]string{true: "changed", false: "unchanged"}[r.Changed])
+	case app.HookPlan:
+		return renderHookPlan(w, r)
 	case app.EnvImportReceipt, app.ArtifactManifest, app.ArtifactList, app.ArtifactFetch, app.ArtifactSharePreview, app.ContextImportReceipt:
 		return renderJSON(w, r)
 	case map[string]any:

@@ -18,17 +18,37 @@ const putHelp = `Create or replace a context document addressed by name.
 A name is unique within its scope: project (the default), tag:<name> or
 global. --body gives the Markdown inline, --file reads it from a file (- reads
 stdin). --title and --summary are optional and agent-visible; a replacement
-keeps the title and summary unless they are passed again. --local keeps the
-document on this device instead of synchronizing it. Everything in a document
-is agent-visible: keep secrets in SecretBindings.`
+keeps the title, summary and overlay setting unless they are passed again.
+--local keeps the document on this device instead of synchronizing it.
+
+--overlay makes the document part of the private AGENTS.md overlay: context
+inject prints its whole body at the start of every agent session in the
+scope's Projects (global: everywhere). Use it for personal working agreements
+you would otherwise commit to AGENTS.md; --overlay=false makes it a reference
+document again. Everything in a document is agent-visible: keep secrets in
+SecretBindings.`
+
+const injectHelp = `Print the private AGENTS.md overlay for the current directory.
+
+The output is Markdown for an agent harness to add at session start: the
+overlay documents of the global scope, the Project's tags and the Project, then
+a short block of live facts (checkout, branch, devices, exec and reference
+documents). Outside a bound Project only global overlays are printed, and with
+nothing to print the output is empty. It reads the local catalog only: no
+network, no writes, no migration.
+
+Deliver it with ctxferry hook install claude-code (a SessionStart hook), or
+let the ctxferry Skill and user-level instructions run it
+(ctxferry skill bootstrap).`
 
 func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
 	group := &cobra.Command{Use: "context", Short: "Read and write Project context"}
 	var scope, title, summary, body, file, ifRevision string
-	var local bool
+	var local, overlay bool
 	put := &cobra.Command{Use: "put <name>", Short: "Create or replace a named document", Long: putHelp, Args: cobra.ExactArgs(1)}
 	put.Flags().StringVar(&scope, "scope", "", "project (default), tag:<name> or global")
 	put.Flags().BoolVar(&local, "local", false, "Keep the document on this device")
+	put.Flags().BoolVar(&overlay, "overlay", false, "Inject the whole document at agent session start (private AGENTS.md overlay)")
 	put.Flags().StringVar(&title, "title", "", "Agent-visible title")
 	put.Flags().StringVar(&summary, "summary", "", "Agent-visible one-paragraph summary")
 	put.Flags().StringVar(&body, "body", "", "Inline UTF-8 Markdown body")
@@ -72,18 +92,21 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 			if cmd.Flags().Changed("summary") {
 				in.Summary = &summary
 			}
+			if cmd.Flags().Changed("overlay") {
+				in.Overlay = &overlay
+			}
 			return a.PutContext(ctx, *selector, cwd, in)
 		})(cmd, args)
 	}
-	var cursor, profile string
-	var explain bool
-	show := &cobra.Command{Use: "show", Short: "Landing page: Project, environment, topology, Profiles, preferences, Resources and documents (8 KiB)", Args: cobra.NoArgs}
-	show.Flags().StringVar(&profile, "profile", "", "Show this Profile as active")
+	var cursor, variant string
+	show := &cobra.Command{Use: "show", Short: "Landing page: Project, environment, topology, env, devices, Resources and documents (8 KiB)", Args: cobra.NoArgs}
+	show.Flags().StringVar(&variant, "variant", "", "Show this env variant as active")
 	show.Flags().StringVar(&cursor, "cursor", "", "Continue the indexes after this cursor")
-	show.Flags().BoolVar(&explain, "explain", false, "Show every scope that sets each preference")
 	show.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
-		return a.ShowContext(ctx, *selector, cwd, profile, cursor, explain)
+		return a.ShowContext(ctx, *selector, cwd, variant, cursor)
 	})
+	inject := &cobra.Command{Use: "inject", Short: "Print the private AGENTS.md overlay for this directory (for session hooks)", Long: injectHelp, Args: cobra.NoArgs,
+		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.InjectContext(ctx, cwd) })}
 	var getScope string
 	get := &cobra.Command{Use: "get <name>", Short: "Read a document by name (project, then tag, then global scope)", Args: cobra.ExactArgs(1)}
 	get.Flags().StringVar(&getScope, "scope", "", "Read from this scope only")
@@ -153,7 +176,7 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 			return a.ImportContext(ctx, *selector, cwd, args[0], in)
 		})(cmd, args)
 	}
-	group.AddCommand(put, show, get, search, remove, restore, imp)
+	group.AddCommand(put, show, inject, get, search, remove, restore, imp)
 	return group
 }
 

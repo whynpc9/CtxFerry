@@ -22,7 +22,7 @@ type projectRelated struct {
 
 func (p *projectPage) loadRelated() {
 	tab := p.tab
-	if tab == projectConfig || tab == projectOverview || p.busy || (p.related.loaded && p.related.loadedTab == tab) {
+	if tab == projectEnv || tab == projectOverview || p.busy || (p.related.loaded && p.related.loadedTab == tab) {
 		return
 	}
 	p.related = projectRelated{}
@@ -31,9 +31,9 @@ func (p *projectPage) loadRelated() {
 		data := projectRelated{loaded: true, loadedTab: tab}
 		switch tab {
 		case projectContext:
-			data.context, data.err = p.core.ShowContext(p.ctx, project, cwd, "", "", false)
+			data.context, data.err = p.core.ShowContext(p.ctx, project, cwd, "", "")
 		case projectResources:
-			result, err := p.core.ListResources(p.ctx, project, cwd, "")
+			result, err := p.core.ListResources(p.ctx, project, cwd)
 			data.resources, data.err = result.Resources, err
 		case projectSkills:
 			result, err := p.core.ReadProjectSkills(p.ctx, project)
@@ -132,7 +132,7 @@ func (p *projectPage) contextView(c *ui.Context) {
 		return
 	}
 	card(c).Children(func() {
-		cardHeader(c, icFile, "Context documents", "Documents are named within their scope; a project document overrides a tag or global one with the same name.", nil)
+		cardHeader(c, icFile, "Context documents", "Reference documents are read by name: a project document hides a tag or global one with the same name. Overlay documents of every scope are all injected at session start, global first.", nil)
 		projectEmpty(c, len(r.context.Documents), "No visible Context documents in this scope.")
 		ui.Column(c).Dividers(1, tk.Border).Children(func() {
 			for _, doc := range r.context.Documents {
@@ -143,6 +143,9 @@ func (p *projectPage) contextView(c *ui.Context) {
 							strong(c, valueOr(doc.Title, doc.Name))
 							ui.Text(c, doc.Name).Font(fontMono).FontSize(fsMeta).TextColor(tk.Muted)
 							tag(c, doc.Scope)
+							if doc.Overlay {
+								tag(c, "overlay")
+							}
 							if doc.Local {
 								tag(c, "local")
 							}
@@ -162,7 +165,7 @@ func (p *projectPage) contextView(c *ui.Context) {
 }
 
 func (p *projectPage) selectedCheckoutDir() string {
-	if path := p.checkoutPath(); path != "" && p.config.CheckoutProblem == "" {
+	if path := p.checkoutPath(); path != "" && p.env.CheckoutProblem == "" {
 		return path
 	}
 	return p.core.DataDir
@@ -175,17 +178,14 @@ func deref(s *string) string {
 	return *s
 }
 
-// resourceSummary is a Resource's purpose, endpoint and tags on one line.
+// resourceSummary is a Resource's purpose and shared endpoint on one line.
 func resourceSummary(r app.Resource) string {
 	parts := []string{}
 	if r.Purpose != "" {
 		parts = append(parts, r.Purpose)
 	}
-	if len(r.Endpoints) > 0 {
-		parts = append(parts, r.Endpoints[0])
-	}
-	if len(r.Tags) > 0 {
-		parts = append(parts, strings.Join(r.Tags, ", "))
+	if r.Endpoint != "" {
+		parts = append(parts, r.Endpoint)
 	}
 	return valueOr(strings.Join(parts, " · "), "No purpose recorded")
 }
@@ -201,7 +201,7 @@ func (p *projectPage) openContext(name, scope string) {
 func (p *projectPage) readMoreContext(cursor string) {
 	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
 	p.work(func() func() {
-		result, err := p.core.ShowContext(p.ctx, project, cwd, "", cursor, false)
+		result, err := p.core.ShowContext(p.ctx, project, cwd, "", cursor)
 		return func() {
 			p.related.detailErr = err
 			if err == nil {

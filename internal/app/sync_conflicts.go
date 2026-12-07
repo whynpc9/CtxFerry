@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -562,8 +563,12 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 			body := objectManifest{"text/markdown", len(in.Body), digest([]byte(in.Body))}
 			r.Policy = Policy{"shared", "full"}
 			r.Deleted = in.Deleted
-			r.Value = recordPayload{Name: r.Value.Name, Title: in.Title, Summary: in.Summary, Body: &body}
-			r.Payload = map[string]any{"name": r.Value.Name, "title": in.Title, "summary": in.Summary, "body": body}
+			r.Value = recordPayload{Name: r.Value.Name, Title: in.Title, Summary: in.Summary, Overlay: r.Value.Overlay, Body: &body}
+			payload := map[string]any{"name": r.Value.Name, "title": in.Title, "summary": in.Summary, "body": body}
+			if r.Value.Overlay {
+				payload["overlay"] = true
+			}
+			r.Payload = payload
 			f["objects/"+digest([]byte(in.Body))] = []byte(in.Body)
 		}
 		prior, e := decodeRecord(remote)
@@ -575,11 +580,6 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 		revision = r.Revision
 		r.OperationID = uuid.NewString()
 		r.Provenance.UpdatedAt = now()
-		if r.Kind == "configuration" {
-			r.Config.Revision = r.Revision
-			r.Config.UpdatedAt = r.Provenance.UpdatedAt
-			r.Payload = r.Config
-		}
 		if e = c.QueryRowContext(ctx, "SELECT id FROM device").Scan(&r.Provenance.DeviceID); e != nil {
 			return e
 		}
@@ -875,10 +875,10 @@ func publishedDuplicate(remote map[string][]byte, id, key string) bool {
 	return slices.Contains(heldUniquenessKeys(r), key)
 }
 
-// templateEdges couples a pending Profile with the pending Resources and
+// templateEdges couples a pending Project with the pending Resources and
 // SecretBindings its env templates name. Templates name them rather than
 // reference their IDs, so they are not record dependencies; without this a
-// held Resource or binding edit could leave its Profile to publish and
+// held Resource or binding edit could leave its Project env to publish and
 // resolve against another device's definition. Coupling more than needed
 // only keeps more edits together.
 func templateEdges(remote map[string][]byte, ops []operation, pending map[string]bool, edges map[string][]string) error {
@@ -900,12 +900,16 @@ func templateEdges(remote map[string][]byte, ops []operation, pending map[string
 			resources = append(resources, version{id, r.Resource.Identity, r.Resource.ParentID})
 		case secretBindingKind:
 			bindings = append(bindings, version{id, r.SecretBinding.Alias, r.SecretBinding.ResourceID})
-		case "configuration":
-			if !pending[id] || len(r.Config.Env) == 0 {
+		case "project":
+			templates := slices.Collect(maps.Values(r.Project.Env))
+			for _, v := range r.Project.Variants {
+				templates = append(templates, slices.Collect(maps.Values(v.Env))...)
+			}
+			if !pending[id] || len(templates) == 0 {
 				return nil
 			}
 			profiles = append(profiles, id)
-			for _, template := range r.Config.Env {
+			for _, template := range templates {
 				parts, err := parseTemplate(template)
 				if err != nil {
 					continue

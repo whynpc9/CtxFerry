@@ -2,8 +2,9 @@ package app
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func planRecord(id, kind, parent, revision string) []byte {

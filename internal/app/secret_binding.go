@@ -359,7 +359,7 @@ func listProjectSecrets(ctx context.Context, db projectReader, project Project) 
 }
 
 func exactSecretFields(raw []byte, allowed ...string) error {
-	fields, err := configurationFields(raw)
+	fields, err := objectFields(raw)
 	if err != nil {
 		if Classify(err).Code == "ambiguous-config" {
 			return Fail("binding-conflict", "duplicate fields in credential metadata")

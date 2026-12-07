@@ -1,9 +1,9 @@
 # Glossary
 
-Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Profile, Resource, SecretBinding, Provider, Device, Skill, Artifact) are defined in `PRD.md` and `docs/content/`. [ADR 0002](docs/adr/0002-profile-environments-and-topology.md) records the current model.
+Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Resource, SecretBinding, Provider, Device, Skill, Artifact) are defined in `PRD.md` and `docs/content/`. [ADR 0003](docs/adr/0003-private-agents-overlay-and-minimal-execution.md) records the current model, building on [ADR 0002](docs/adr/0002-profile-environments-and-topology.md).
 
 **Record kind**
-A type of published record (`project`, `device`, `context`, `configuration`, `resource`, `secret-binding`, `artifact`, `skill-pin`, `skill-group`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
+A type of published record (`project`, `device`, `provider`, `context`, `resource`, `secret-binding`, `artifact`, `skill-pin`, `skill-group`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
 
 **Sync backend**
 The seam between the sync protocol and the private remote (`syncBackend` in `internal/app/sync_backend.go`). It owns every Git and GitHub operation in a sync round. Production uses managed Git; package tests use an in-memory remote.
@@ -19,14 +19,23 @@ A catalog row with no sync tombstone for its own ID or the IDs it depends on. `l
 The 8192-byte limit on one agent-facing `context show` page. `FitContextPage` enforces it. The caller measures its own rendering of the page.
 
 **Scope**
-Where a configuration value or context document applies: `global`, `tag:<name>`, `project`, `profile:<name>` (configuration only) or `local` (configuration only; a document uses `--local`). Configuration resolves the scopes in that order and a later scope wins.
+Where a context document applies: `global`, `tag:<name>` or `project`. `context get` reads a reference document from the project scope first, then tags, then global. Overlay documents of every visible scope are all injected, in that order reversed (global first). `--local` keeps a document on the device in any scope; it is not a scope.
 _Avoid_: layer.
+
+**Overlay document**
+A context document with `overlay: true`: a private `AGENTS.md` fragment that `context inject` prints whole at agent session start. Other documents are reference documents, read on demand by name.
+
+**Context injection**
+The Markdown `context inject` renders for a directory: the visible overlay documents, then a `## CtxFerry` block of live facts. It opens the catalog read-only and never migrates it (`internal/app/context_inject.go`).
+
+**Harness delivery**
+How agents receive the context injection: a managed instruction block between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers in user-level instruction files, or an opt-in Claude Code `SessionStart` hook (`internal/app/harness.go`). Neither is installed without being asked.
 
 **Checkout resolution**
 Choosing the local checkout a command acts on: the bound checkout or worktree containing the working directory, else the only checkout of an explicit `--project`, else `ambiguous-checkout`.
 
-**Profile env template**
-A `Profile.env` value with `{{res.…}}`, `{{secret.…}}` and `{{use.…}}` placeholders. `parseTemplate` reads it once; resolved values are never parsed again. Only the literal text is scanned for credentials.
+**Env template**
+A `Project.env` or variant env value with `{{res.…}}`, `{{secret.…}}` and `{{use.…}}` placeholders. `parseTemplate` reads it once; resolved values are never parsed again. Only the literal text is scanned for credentials.
 
 **Repo scope**
 The repository part of an execution trust key: `git-common-dir:<path>` for Git checkouts, so every worktree of one clone shares trust, or `path:<root>` otherwise.
@@ -35,14 +44,22 @@ The repository part of an execution trust key: `git-common-dir:<path>` for Git c
 A device-local approval, made with `trust grant`, for one `confirm-each-run` request: a single run, or identical runs until its TTL (at most one hour) ends.
 
 **Device tag**
-A capability token on a Device. OS and `<os>/<arch>` tags are implicit; others are added with `device tag add`. A Resource's `requiresTags` must all be present for it to route.
+A descriptive capability token on a Device, such as `macos-gui`. OS and `<os>/<arch>` tags are implicit; others are added with `device tag add`. Tags appear in device summaries for agents and never gate execution.
 
 **Skill install**
 One Skill target's lifecycle: plan, confirm, stage, verify, publish, finalize, and recovery of an interrupted replacement (`internal/app/skill_install.go`).
 
 **Standalone credential**
-A SecretBinding with an empty `resourceId`, referenced as `{{secret.<alias>}}`. No Resource backs it, so it has no route or reachability. See `docs/adr/0001-standalone-credentials.md`.
+A SecretBinding with an empty `resourceId`, referenced as `{{secret.<alias>}}`. No Resource backs it, so it has no endpoint. See `docs/adr/0001-standalone-credentials.md`.
 _Avoid_: synthetic Resource.
 
-**Default Profile**
-The Project's Profile named `default`. Profile resolution falls back to it after an explicit `--profile`, the checkout's selection and a unique branch-pattern match.
+**Variant**
+A named overlay on `Project.env` with optional branch patterns. Its entries replace base entries of the same name (case-insensitively); the rest of the base env still applies. Variant resolution is an explicit `--variant`, else the one variant matching the current branch (several fail with `ambiguous-variant`), else none.
+_Avoid_: Profile (removed by ADR 0003).
+
+**Service URI**
+A Resource's single credential-free `endpoint`, such as `mysql://root@127.0.0.1:3306/sakila`. Templates read its parts (`url`, `scheme`, `user`, `host`, `port`, `path`, `endpoint`). A path-only child endpoint is applied to its parent's URI.
+
+**Endpoint override**
+A device-local full URI that replaces a Resource's endpoint on that device (`resource override`, table `resource_overrides`). Children that inherit the parent's endpoint follow it. It is never a network route or proxy.
+_Avoid_: route.

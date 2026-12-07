@@ -11,15 +11,10 @@ func (d *desktop) compactActionBar(c *ui.Context) {
 	switch {
 	case d.route.Page == pageProjects && d.project.editor.open && d.project.editor.review:
 		p := &d.project
-		_, scope := p.writeScope()
 		build = func() {
 			ui.Spacer(c)
 			ui.Button(c, "Cancel").OnClick(func() { p.editor.open = false })
-			label := "Save to " + configScopeLabel(scope)
-			if p.editor.reset {
-				label = "Remove from " + configScopeLabel(scope)
-			}
-			ui.PrimaryButton(c, label).Disabled(p.busy).OnClick(p.applyChange)
+			ui.PrimaryButton(c, p.editorAction()).Disabled(p.busy).OnClick(p.applyChange)
 		}
 	case d.route.Page == pageConflict && d.conflict != nil && d.conflict.choice != "" && d.conflict.revision == "":
 		p := d.conflict

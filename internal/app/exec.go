@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -23,7 +22,7 @@ import (
 type ExecRequest struct {
 	Project string
 	CWD     string
-	Profile string
+	Variant string
 	Uses    []string
 	Program string
 	Argv    []string
@@ -33,7 +32,7 @@ type ExecRequest struct {
 type ExecConfirmation struct {
 	Command  []string          `json:"command"`
 	Dir      string            `json:"dir"`
-	Profile  string            `json:"profile,omitempty"`
+	Variant  string            `json:"variant,omitempty"`
 	Bindings []ReviewedBinding `json:"bindings"`
 }
 
@@ -42,7 +41,7 @@ type ExecConfirmation struct {
 type ExecPlan struct {
 	Project  Project          `json:"project"`
 	Checkout checkoutLocation `json:"checkout"`
-	Profile  *SelectedProfile `json:"profile"`
+	Variant  *SelectedVariant `json:"variant"`
 	Dir      string           `json:"dir"`
 	Env      []string         `json:"env"`
 	Uses     []string         `json:"uses"`
@@ -57,7 +56,7 @@ type ExecPlan struct {
 	bindings     map[string]SecretBinding // by ID
 	uses         []execUse
 	reviewed     ReviewedDefinition
-	trustApplies bool // the Project or Profile can deliver secrets
+	trustApplies bool // the Project can deliver secrets
 	delivers     bool // this execution delivers secrets
 	confirm      []SecretBinding
 	refs         map[string]string // "<resource>:<alias>" in a template → binding ID
@@ -78,7 +77,7 @@ type execLocation struct {
 	dir        string
 }
 
-// PrepareExec resolves the Project, checkout, Profile, templates and --use
+// PrepareExec resolves the Project, checkout, variant, templates and --use
 // attachments for exec. It reads no secret.
 func (a App) PrepareExec(ctx context.Context, req ExecRequest) (ExecPlan, error) {
 	if err := validateCommand(req.Program, req.Argv); err != nil {
@@ -136,45 +135,24 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	if err != nil {
 		return plan, err
 	}
+	// The env lives on the Project; a disputed Project could deliver either
+	// side's values, so nothing runs until the conflict is resolved.
+	if err := requireNoConflict(ctx, q, project.ID); err != nil {
+		return plan, Fail("conflict-unresolved", "Project "+project.Slug+" has an unresolved sync conflict; resolve it with ctxferry sync resolve before running")
+	}
 	device, err := readDevice(ctx, q)
 	if err != nil {
 		return plan, err
 	}
 	plan.Project, plan.device = project, device.ID
-	loc := configurationLocation{project: project, device: device, checkout: &l.checkout, branch: l.branch}
-	if err := q.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&loc.workspace); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&plan.workspace); err != nil {
 		return plan, err
 	}
-	plan.workspace = loc.workspace
-	if plan.Profile, err = resolveProfile(ctx, q, loc, req.Profile); err != nil {
+	if plan.Variant, err = resolveVariant(project, req.Variant, l.branch); err != nil {
 		return plan, err
 	}
-	layers, err := configurationLayers(ctx, q, loc, plan.Profile)
-	if err != nil {
-		return plan, err
-	}
-	values, err := effectiveValues(execLayers(layers, plan.Profile), false)
-	if err != nil {
-		return plan, err
-	}
-	var profileEnv map[string]string
-	if plan.Profile != nil {
-		for _, l := range layers {
-			if l.origin.ID == plan.Profile.ID {
-				profileEnv = l.value.Env
-			}
-		}
-	}
-	templates, literal, err := mergeEnv(values, profileEnv)
-	if err != nil {
-		return plan, err
-	}
+	templates := effectiveEnv(project, plan.Variant)
 	for name, template := range templates {
-		if literal[name] {
-			// Configuration env values are literal text, never templates.
-			plan.env[name] = []templatePart{{literal: template}}
-			continue
-		}
 		if plan.env[name], err = parseTemplate(template); err != nil {
 			return plan, err
 		}
@@ -187,7 +165,6 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	if err != nil {
 		return plan, err
 	}
-	deviceTags := currentDeviceTags(device)
 	view := func(name string) (resourceView, error) {
 		if v, ok := plan.resources[name]; ok {
 			return v, nil
@@ -201,14 +178,17 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 		if err := requireNoBindingConflict(ctx, q, r.ID, r.ParentID); err != nil {
 			return resourceView{}, err
 		}
-		v, err := viewResource(ctx, q, device.ID, deviceTags, resources, r)
+		v, err := viewResource(ctx, q, device.ID, resources, r)
 		if err != nil {
 			return v, err
 		}
 		// A trust review (no program) covers the definition, not this
-		// device's routes, so only an execution needs a resolved route.
-		if v.route.Status != "resolved" && req.Program != "" {
-			return v, routeFailure(r.Identity, v.route)
+		// device's overrides, so only an execution needs an endpoint.
+		if v.endpoint.Status == "invalid" && req.Program != "" {
+			return v, v.invalidEndpoint()
+		}
+		if v.endpoint.Status != "resolved" && req.Program != "" {
+			return v, endpointMissing(r.Identity)
 		}
 		plan.resources[name] = v
 		return v, nil
@@ -261,7 +241,7 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	}
 	exported := map[string]string{}
 	for _, u := range plan.uses {
-		names := []string{"ENDPOINT", "HOST", "PORT", "URL", "SECRET"}
+		names := []string{"ENDPOINT", "SCHEME", "USER", "HOST", "PORT", "PATH", "URL", "SECRET"}
 		for k := range u.view.attributes {
 			names = append(names, useAttrName(k))
 		}
@@ -312,13 +292,10 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	}
 	plan.Secrets = sortedSet(plan.Secrets)
 	// The reviewed definition covers what may deliver secrets here.
-	plan.reviewed = ReviewedDefinition{Format: trustFormat, RepoScope: l.checkout.repoScope(), Subdir: project.Subdir, Env: templates,
-		Literal: slices.Sorted(maps.Keys(literal)), Bindings: []ReviewedBinding{}}
-	if plan.reviewed.Literal == nil {
-		plan.reviewed.Literal = []string{}
-	}
-	if plan.Profile != nil {
-		plan.reviewed.ProfileID, plan.reviewed.Profile = plan.Profile.ID, plan.Profile.Name
+	plan.reviewed = ReviewedDefinition{Format: trustFormat, ProjectID: project.ID, RepoScope: l.checkout.repoScope(), Subdir: project.Subdir,
+		Env: templates, Bindings: []ReviewedBinding{}}
+	if plan.Variant != nil {
+		plan.reviewed.Variant = plan.Variant.Name
 	}
 	for _, b := range bindings {
 		if b.TrustMode == trustPersistent {
@@ -344,86 +321,6 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	return plan, nil
 }
 
-// execLayers keeps only the env.* values exec delivers and drops those the
-// Profile's own env replaces, so an ambiguity elsewhere, or one the Profile
-// resolves, does not stop the execution.
-func execLayers(layers []configLayer, profile *SelectedProfile) []configLayer {
-	overridden := map[string]bool{}
-	if profile != nil {
-		for _, l := range layers {
-			if l.origin.ID == profile.ID {
-				for name := range l.value.Env {
-					overridden[envFold(name)] = true
-				}
-			}
-		}
-	}
-	out := make([]configLayer, 0, len(layers))
-	for _, l := range layers {
-		v := l.value
-		v.Values = map[string]json.RawMessage{}
-		for key, raw := range l.value.Values {
-			if name, ok := strings.CutPrefix(key, "env."); ok && !overridden[envFold(name)] {
-				v.Values[key] = raw
-			}
-		}
-		out = append(out, configLayer{l.origin, v})
-	}
-	return out
-}
-
-// mergeEnv combines configuration env values with the selected Profile's env
-// templates into what exec delivers, by name under envFold. A higher scope's
-// entry replaces a lower one, and the Profile replaces configuration. Two
-// entries of one scope that fold together are ambiguous. literal marks the
-// configuration values, which are text rather than templates.
-func mergeEnv(values map[string]EffectiveValue, profileEnv map[string]string) (map[string]string, map[string]bool, error) {
-	rank := func(o ConfigOrigin) int {
-		kind, _, _ := strings.Cut(o.Scope, ":")
-		return slices.Index([]string{scopeGlobal, scopeTag, scopeProject, scopeProfile, scopeLocal}, kind)
-	}
-	chosen := map[string]EffectiveValue{}
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		v := values[key]
-		name, ok := strings.CutPrefix(key, "env.")
-		if !ok {
-			continue
-		}
-		prior, seen := chosen[envFold(name)]
-		switch {
-		case !seen || rank(v.Origin) > rank(prior.Origin):
-			chosen[envFold(name)] = v
-		case rank(v.Origin) == rank(prior.Origin):
-			return nil, nil, &Error{Code: "ambiguous-config", Message: prior.Key + " and " + key + " name one environment variable on this platform",
-				Details: map[string]any{"keys": []string{prior.Key, key}}}
-		}
-	}
-	templates, literal := map[string]string{}, map[string]bool{}
-	for _, v := range chosen {
-		var s string
-		if json.Unmarshal(v.Value, &s) == nil {
-			name := strings.TrimPrefix(v.Key, "env.")
-			templates[name], literal[name] = s, true
-		}
-	}
-	profileNames := map[string]string{}
-	for _, name := range slices.Sorted(maps.Keys(profileEnv)) {
-		if other, ok := profileNames[envFold(name)]; ok {
-			return nil, nil, &Error{Code: "invalid-config", Message: "Profile env names " + other + " and " + name + " name one environment variable on this platform",
-				Details: map[string]any{"names": []string{other, name}}}
-		}
-		profileNames[envFold(name)] = name
-		for existing := range templates {
-			if envFold(existing) == envFold(name) {
-				delete(templates, existing)
-				delete(literal, existing)
-			}
-		}
-		templates[name] = profileEnv[name]
-	}
-	return templates, literal, nil
-}
-
 // foldEnvCase reports whether variable names match without case, as on
 // Windows.
 var foldEnvCase = runtime.GOOS == "windows"
@@ -438,7 +335,7 @@ func envFold(name string) string {
 }
 
 func (p ExecPlan) leaseRequest() LeaseRequest {
-	r := LeaseRequest{Profile: p.reviewed.Profile, RepoScope: p.reviewed.RepoScope, Command: append([]string{p.request.Program}, p.request.Argv...), Bindings: []ReviewedBinding{}}
+	r := LeaseRequest{Variant: p.reviewed.Variant, RepoScope: p.reviewed.RepoScope, Command: append([]string{p.request.Program}, p.request.Argv...), Bindings: []ReviewedBinding{}}
 	for _, b := range p.confirm {
 		r.Bindings = append(r.Bindings, reviewedBinding(b))
 	}
@@ -452,7 +349,7 @@ func (p ExecPlan) Confirmation() *ExecConfirmation {
 		return nil
 	}
 	r := p.leaseRequest()
-	return &ExecConfirmation{Command: r.Command, Dir: p.Dir, Profile: r.Profile, Bindings: r.Bindings}
+	return &ExecConfirmation{Command: r.Command, Dir: p.Dir, Variant: r.Variant, Bindings: r.Bindings}
 }
 
 // Execute runs a prepared plan. When it delivers secrets it requires this
@@ -630,7 +527,7 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 		secret = append(secret, v)
 	}
 	fieldOf := func(name string, v resourceView, field, attr string) (string, error) {
-		e, err := v.endpoint(p.Checkout.Root)
+		e, err := v.parsedEndpoint(p.Checkout.Root)
 		if err != nil {
 			return "", err
 		}
@@ -679,11 +576,11 @@ func (p ExecPlan) render(values map[string][]byte) ([]string, [][]byte, error) {
 	}
 	for _, u := range p.uses {
 		prefix := useEnvPrefix(u.key)
-		e, err := u.view.endpoint(p.Checkout.Root)
+		e, err := u.view.parsedEndpoint(p.Checkout.Root)
 		if err != nil {
 			return nil, secret, err
 		}
-		for _, field := range []string{"endpoint", "host", "port", "url"} {
+		for _, field := range []string{"endpoint", "scheme", "user", "host", "port", "path", "url"} {
 			if s, err := endpointField(u.view.resource.Identity, e, nil, field, ""); err == nil {
 				delivered = append(delivered, prefix+strings.ToUpper(field)+"="+s)
 			}

@@ -137,7 +137,7 @@ func TestDoctorMissingProviderLoginAndHeadlessInjection(t *testing.T) {
 	}
 }
 
-func TestDoctorResourceIdentityAndReadOnlyCatalog(t *testing.T) {
+func TestDoctorResourceEndpointsAndReadOnlyCatalog(t *testing.T) {
 	h := contextHarness(t)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -147,34 +147,30 @@ func TestDoctorResourceIdentityAndReadOnlyCatalog(t *testing.T) {
 	res := addResource(t, h, "db", "Integration service", "local-only",
 		"--endpoint="+listener.Addr().String()).Success(t)
 	id := resourceString(t, res, "id")
-	facts := doctor(t, h).Resources.Items
-	if len(facts) != 1 || facts[0].TCPReachability != "unknown" || facts[0].ServiceIdentity != "unknown" {
-		t.Fatalf("doctor must not probe a listening port: %+v", facts)
-	}
-	h.Run(t, "resource", "check", id, "--json").Success(t)
 	path := store.Path(h.DataDir)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts = doctor(t, h).Resources.Items
-	if len(facts) != 1 || facts[0].TCPReachability != "reachable" || facts[0].TCPObservedAt == nil ||
-		facts[0].ServiceIdentity != "unknown" || facts[0].Route != "resolved" {
-		t.Fatalf("a stored TCP observation must not verify service identity: %+v", facts)
+	facts := doctor(t, h).Resources.Items
+	if len(facts) != 1 || facts[0].ID != id || facts[0].Endpoint != "tcp://"+listener.Addr().String() || facts[0].Source != "resource" {
+		t.Fatalf("doctor resource facts: %+v", facts)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("doctor modified the catalog")
 	}
-	// A device-local route to another target leaves the Resource revision
-	// unchanged but makes the earlier observation describe a different target.
-	h.Run(t, "resource", "route", id, "tcp://127.0.0.1:1", "--json").Success(t)
-	if facts = doctor(t, h).Resources.Items; len(facts) != 1 || facts[0].TCPReachability != "unknown" || facts[0].TCPObservedAt != nil {
-		t.Fatalf("an observation of the previous route was reported for the current one: %+v", facts)
+	// Doctor never connects to the service.
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
+		t.Fatal(err)
 	}
-	h.Run(t, "resource", "route", id, listener.Addr().String(), "--json").Success(t)
-	if facts = doctor(t, h).Resources.Items; len(facts) != 1 || facts[0].TCPReachability != "reachable" {
-		t.Fatalf("an observation of the restored route was lost: %+v", facts)
+	if conn, err := listener.Accept(); err == nil {
+		conn.Close()
+		t.Fatal("doctor probed the endpoint")
+	}
+	h.Run(t, "resource", "override", id, "tcp://127.0.0.1:1", "--json").Success(t)
+	if facts = doctor(t, h).Resources.Items; len(facts) != 1 || facts[0].Endpoint != "tcp://127.0.0.1:1" || facts[0].Source != "override" {
+		t.Fatalf("the override was not reported: %+v", facts)
 	}
 
 	db, err := sql.Open("sqlite", path)

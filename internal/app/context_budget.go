@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"unicode/utf8"
 )
 
@@ -14,10 +13,11 @@ const ContextShowBudget = 8192
 //
 // Index entries are dropped from the end and NextCursor points at the last
 // entry kept, so the next page resumes after it. When the page still does not
-// fit, long strings are compacted and Profiles keep only their names; then
-// Profiles are dropped from the end and counted in ProfilesOmitted. The rest
-// of the header (project, environment, topology and preferences) is never
-// dropped, and a page that still does not fit fails with size-limit.
+// fit, long strings are compacted, variants keep only their names and peer
+// devices are dropped; then variants are dropped from the end and counted in
+// VariantsOmitted, then base env names likewise in EnvOmitted. The rest of
+// the header (project, environment and topology) is never dropped, and a page
+// that still does not fit fails with size-limit.
 func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, error)) (ContextResult, error) {
 	compact := false
 	for {
@@ -33,9 +33,16 @@ func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, 
 			case !compact:
 				compact = true
 				compactContextPage(&r)
-			case len(r.Profiles) > 0:
-				r.Profiles = r.Profiles[:len(r.Profiles)-1]
-				r.ProfilesOmitted++
+			case r.Execution != nil && len(r.Execution.Variants) > 0:
+				e := *r.Execution
+				e.Variants = e.Variants[:len(e.Variants)-1]
+				e.VariantsOmitted++
+				r.Execution = &e
+			case r.Execution != nil && len(r.Execution.Env) > 0:
+				e := *r.Execution
+				e.Env = e.Env[:len(e.Env)-1]
+				e.EnvOmitted++
+				r.Execution = &e
 			default:
 				return r, Fail("size-limit", "required context metadata exceeds the 8192-byte show budget")
 			}
@@ -76,23 +83,24 @@ func compactContextPage(r *ContextResult) {
 	for i := range r.Resources {
 		r.Resources[i].Purpose = CompactText(r.Resources[i].Purpose)
 	}
-	r.Preferences = append([]Preference(nil), r.Preferences...)
-	for i, p := range r.Preferences {
-		if len(p.Value) > 64 {
-			stub, _ := json.Marshal(CompactText(string(p.Value)) + " (see ctxferry config show)")
-			r.Preferences[i].Value = stub
+	for i := range r.Resources {
+		r.Resources[i].Endpoint = CompactText(r.Resources[i].Endpoint)
+	}
+	// The active variant is in Environment; the rest keep their names, and
+	// env list shows their branches and templates.
+	if r.Execution != nil {
+		e := *r.Execution
+		e.Variants = make([]VariantEntry, len(r.Execution.Variants))
+		for i, v := range r.Execution.Variants {
+			e.Variants[i] = VariantEntry{Name: v.Name, BranchPatterns: []string{}}
 		}
-		r.Preferences[i].Overridden = nil
+		if r.Execution.Variants == nil {
+			e.Variants = nil
+		}
+		r.Execution = &e
 	}
-	// The active Profile is in Environment; the rest keep their names, and
-	// profile list shows their branches and references.
-	profiles := make([]ProfileEntry, len(r.Profiles))
-	for i, p := range r.Profiles {
-		profiles[i] = ProfileEntry{Name: p.Name}
-	}
-	if r.Profiles != nil {
-		r.Profiles = profiles
-	}
+	// device list shows them.
+	r.Devices = nil
 	if r.Topology != nil {
 		t := *r.Topology
 		t.Links = append([]LinkStatus(nil), t.Links...)

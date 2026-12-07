@@ -112,8 +112,8 @@ func (d *desktop) workspaceBreadcrumb() string {
 				break
 			}
 		}
-		if identity := d.fleet.data.Selected.Identity; identity != "" {
-			parts = append(parts, identity)
+		if s := d.fleet.data.Selected; s != nil {
+			parts = append(parts, s.Resource.Identity)
 		}
 	}
 	return strings.Join(parts, " / ")
@@ -193,7 +193,7 @@ func managementError(code string) string {
 	case "binding-missing":
 		return "No credential binding is bound for this reference."
 	case "binding-conflict":
-		return "Shared Configuration has a conflict. Resolve it in Sync first."
+		return "The Project has a sync conflict. Resolve it in Sync first."
 	case "incompatible":
 		return "The requirement, Resource or shared reference is incompatible."
 	case "authentication-required":
@@ -207,9 +207,11 @@ func managementError(code string) string {
 	case "invalid-secret-binding", "usage":
 		return "Review the alias, authentication method and entry locator."
 	case "selection-changed":
-		return "The selected configuration changed. Refresh and confirm again."
-	case "profile-not-found", "profile-required":
-		return "The Profile is unavailable. Refresh and choose it again."
+		return "The selection changed. Refresh and confirm again."
+	case "endpoint-missing":
+		return "The Resource has no endpoint on this device. Set a shared endpoint or an override here."
+	case "invalid-resource":
+		return "Use one credential-free service URI, such as mysql://root@127.0.0.1:3306/app."
 	case "provider-not-found":
 		return "The source names a provider that is not configured. Add it with ctxferry provider add."
 	case "invalid-secret-source":
@@ -234,36 +236,6 @@ func failureCode(err error) string {
 		return ""
 	}
 	return app.Classify(err).Code
-}
-
-func environmentLabel(env app.DesktopEnvironment) string {
-	switch {
-	case env.Local && env.Kind != "":
-		return env.Device.Name + " · " + env.Kind + " (local)"
-	case env.Local:
-		return env.Device.Name + " (local)"
-	case env.Device.Name != "":
-		return env.Device.Name
-	default:
-		id := env.Device.ID
-		if len(id) > 13 {
-			id = id[:13] + "…"
-		}
-		kind := env.Kind
-		if kind == "" {
-			switch env.Device.OS {
-			case "windows":
-				kind = "Windows"
-			case "linux":
-				kind = "Linux"
-			case "darwin":
-				kind = "macOS"
-			default:
-				kind = "Device"
-			}
-		}
-		return kind + " · " + id
-	}
 }
 
 func environmentSystem(os, arch string) string {

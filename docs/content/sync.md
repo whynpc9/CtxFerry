@@ -15,18 +15,17 @@ any device that can read the sync repository can read the whole published
 workspace, regardless of Project subscriptions. Private repository access is
 not end-to-end content encryption.
 
-The typed export includes Projects with their remotes, tags and links, device
-summaries (name, OS, architecture and tags), shared configuration and Profiles,
-Context documents, Resources, credential references, shared Skill pins and
+The typed export includes Projects with their remotes, tags, links, env and
+variants, device summaries (name, OS, architecture and tags), named providers,
+Context documents (overlays included), Resources, credential references, shared Skill pins and
 groups, and explicitly approved artifact records and objects. In particular:
 
 - A Context document publishes its **complete body** unless it was written
   with `--local`.
 - SecretBindings contain provider and locator metadata, never the credential
   value or provider session.
-- Local documents and Resources, the `local` configuration scope, checkout
-  paths and bindings, device routes, TCP Observations, Profile selections,
-  execution trust and grants, SQLite files, indexes, credential stores, and
+- Local documents and Resources, checkout paths and bindings, endpoint
+  overrides, execution trust and grants, SQLite files, indexes, credential stores, and
   authentication material are excluded.
 - Git history retains published plaintext, including content later deleted from
   the current snapshot.
@@ -130,14 +129,13 @@ identity in one transaction with a new local Device ID. A missing branch,
 permission failure, 404, or incomplete response is not treated as an empty
 workspace.
 
-If the Workspace was last published by a CtxFerry version before Profile
-environments, `join` fails with `migration-required`. Upgrade a device that
+If the Workspace was last published by an older CtxFerry version, such as one
+with Configuration and Profiles, `join` fails with `migration-required`. Upgrade a device that
 already has the Workspace and run `ctxferry sync` there once. That sync
 publishes the converted catalog, and then `join` succeeds.
 
 An upgraded device converts only the catalog it already had. If a device on
-the older version published Project topology or credential mappings after
-that, `sync` on the upgraded device also fails with `migration-required`, so
+the older version published Configuration or Profiles after that, `sync` on the upgraded device also fails with `migration-required`, so
 the change is not lost. Upgrade the device that published it and run
 `ctxferry sync` there first.
 

@@ -119,11 +119,10 @@ func TestContextShowIsTheLandingPage(t *testing.T) {
 	h := gitHarness(t)
 	project := bind(t, h, "--slug=api", "--summary", "Billing API")
 	h.Run(t, "project", "tag", "add", "backend", "--json").Success(t)
-	h.Run(t, "profile", "create", "dev", "--json").Success(t)
 	h.Run(t, "resource", "add", "api", "--endpoint", "https://api.example.com/v1", "--purpose", "Upstream API", "--json").Success(t)
-	h.Run(t, "profile", "env", "set", "API_URL", "{{res.api.url}}", "--profile", "dev", "--json").Success(t)
+	h.Run(t, "env", "set", "LOG_LEVEL", "debug", "--json").Success(t)
+	h.Run(t, "env", "set", "--variant", "dev", "--branch", "main", "--branch", "master", "API_URL", "{{res.api.url}}", "--json").Success(t)
 	putDoc(t, h, "overview", "hiddenbody").Success(t)
-	h.Run(t, "profile", "select", "dev", "--json").Success(t)
 
 	// A linked Project shows whether it is checked out here.
 	other := t.TempDir()
@@ -143,7 +142,7 @@ func TestContextShowIsTheLandingPage(t *testing.T) {
 		t.Fatal(e)
 	}
 	actualDir, e := os.Stat(env["cwd"].(string))
-	if e != nil || !os.SameFile(expectedDir, actualDir) || env["profile"].(map[string]any)["name"] != "dev" {
+	if e != nil || !os.SameFile(expectedDir, actualDir) || env["variant"].(map[string]any)["name"] != "dev" {
 		t.Fatal("environment", env)
 	}
 	topology := obj(t, show, "topology")
@@ -151,8 +150,8 @@ func TestContextShowIsTheLandingPage(t *testing.T) {
 	if len(links) != 1 || links[0].(map[string]any)["targetSlug"] != "web" || links[0].(map[string]any)["status"] != "bound" {
 		t.Fatal("topology", topology)
 	}
-	for _, want := range []string{"profiles", "resources", "documents"} {
-		if !strings.Contains(string(show.Data[want]), map[string]string{"profiles": "dev", "resources": "Upstream API", "documents": "overview"}[want]) {
+	for _, want := range []string{"execution", "resources", "documents"} {
+		if !strings.Contains(string(show.Data[want]), map[string]string{"execution": `"LOG_LEVEL"`, "resources": "Upstream API", "documents": "overview"}[want]) {
 			t.Fatal(want, string(show.Data[want]))
 		}
 	}
@@ -198,7 +197,7 @@ func TestContextScopesAndTags(t *testing.T) {
 	if d := obj(t, other.Run(t, "context", "get", "conventions", "--json").Success(t), "document"); d["body"] != "global conventions" {
 		t.Fatal(d)
 	}
-	failure(t, h.Run(t, "context", "put", "x", "--scope", "profile:dev", "--body", "a", "--json"), "usage")
+	failure(t, h.Run(t, "context", "put", "x", "--scope", "variant:dev", "--body", "a", "--json"), "usage")
 }
 
 func TestContextLimitsAndPagination(t *testing.T) {

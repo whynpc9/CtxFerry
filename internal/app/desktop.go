@@ -189,18 +189,18 @@ WITH events AS (
 )
 SELECT q.id,q.pending,q.conflict,q.blocked,coalesce(p.id,''),coalesce(p.slug,''),
        coalesce(r.kind,CASE WHEN q.id=p.id THEN 'project'
-                            WHEN cfg.id IS NOT NULL THEN 'configuration'
+                            WHEN pv.id IS NOT NULL THEN 'provider'
                             WHEN dv.id IS NOT NULL THEN 'device' END,''),
 	       coalesce(nullif(CASE WHEN json_valid(r.metadata) THEN coalesce(json_extract(r.metadata,'$.title'),json_extract(r.metadata,'$.payload.identity'),json_extract(r.metadata,'$.payload.alias')) END,''),
 	                CASE WHEN json_valid(CAST(o.proposed AS TEXT)) THEN
 	                  coalesce(json_extract(CAST(o.proposed AS TEXT),'$.payload.title'),
-	                           json_extract(CAST(o.proposed AS TEXT),'$.payload.name')) END,''),
+	                           json_extract(CAST(o.proposed AS TEXT),'$.payload.name')) END,pv.name,''),
 	       coalesce(CASE WHEN json_valid(CAST(o.proposed AS TEXT)) THEN json_extract(CAST(o.proposed AS TEXT),'$.revision') END,'')
 FROM queue q LEFT JOIN records r ON r.id=q.id
 LEFT JOIN sync_outbox o ON o.id=q.id
-LEFT JOIN configurations cfg ON cfg.id=q.id
+LEFT JOIN providers pv ON pv.id=q.id
 LEFT JOIN devices dv ON dv.id=q.id
-LEFT JOIN projects p ON p.id=coalesce(r.project_id,cfg.project_id,q.id)
+LEFT JOIN projects p ON p.id=coalesce(r.project_id,q.id)
 ORDER BY q.conflict DESC,q.blocked DESC,p.slug,q.id`)
 	if err != nil {
 		return err

@@ -1,0 +1,194 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func harnessHome(t *testing.T) (settings, agents, claudeMD string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	return filepath.Join(home, ".claude", "settings.json"), filepath.Join(home, ".codex", "AGENTS.md"), filepath.Join(home, ".claude", "CLAUDE.md")
+}
+
+func TestHookInstallKeepsOtherSettings(t *testing.T) {
+	settings, _, _ := harnessHome(t)
+	a := App{}
+	original := `{
+  "model": "opus",
+  "hooks": {
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "audit"}]}],
+    "SessionStart": [{"hooks": [{"type": "command", "command": "echo hi"}]}]
+  },
+  "env": {"A": "1"}
+}`
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := a.InstallHook("claude-code", "install", true)
+	if err != nil || plan.Status != "planned" || plan.Change.Action != "update" {
+		t.Fatalf("dry run: %+v %v", plan, err)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != original {
+		t.Fatal("dry run wrote the settings")
+	}
+	if plan, err = a.InstallHook("claude-code", "install", false); err != nil || plan.Status != "installed" {
+		t.Fatalf("install: %+v %v", plan, err)
+	}
+	b, _ := os.ReadFile(settings)
+	text := string(b)
+	for _, want := range []string{`"model": "opus"`, `"command": "audit"`, `"command": "echo hi"`, `"command": "ctxferry context inject"`, `"A": "1"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("settings lost %s:\n%s", want, text)
+		}
+	}
+	if strings.Index(text, `"model"`) > strings.Index(text, `"hooks"`) || strings.Index(text, `"hooks"`) > strings.Index(text, `"env"`) {
+		t.Fatalf("key order changed:\n%s", text)
+	}
+	if info, _ := os.Stat(settings); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode changed to %v", info.Mode())
+	}
+	// Installing again changes nothing.
+	if plan, err = a.InstallHook("claude-code", "install", false); err != nil || plan.Status != "unchanged" {
+		t.Fatalf("reinstall: %+v %v", plan, err)
+	}
+	if plan, err = a.InstallHook("claude-code", "uninstall", false); err != nil || plan.Status != "uninstalled" {
+		t.Fatalf("uninstall: %+v %v", plan, err)
+	}
+	b, _ = os.ReadFile(settings)
+	if strings.Contains(string(b), "ctxferry") || !strings.Contains(string(b), "echo hi") {
+		t.Fatalf("uninstall:\n%s", b)
+	}
+	if _, err := a.InstallHook("codex", "install", false); Classify(err).Code != "usage" {
+		t.Fatalf("unsupported target: %v", err)
+	}
+	if err := os.WriteFile(settings, []byte(`{"hooks": [1]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.InstallHook("claude-code", "install", false); Classify(err).Code != "invalid-settings" {
+		t.Fatalf("malformed settings: %v", err)
+	}
+}
+
+func TestHookInstallCreatesSettingsAndRemovesEmptyGroups(t *testing.T) {
+	settings, _, _ := harnessHome(t)
+	a := App{}
+	if _, err := a.InstallHook("claude-code", "install", false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(settings)
+	if !strings.Contains(string(b), `"SessionStart"`) {
+		t.Fatal(string(b))
+	}
+	if _, err := a.InstallHook("claude-code", "uninstall", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = os.ReadFile(settings); strings.TrimSpace(string(b)) != "{}" {
+		t.Fatalf("empty hook groups remain: %s", b)
+	}
+}
+
+func TestBootstrapManagesInstructionsAndHook(t *testing.T) {
+	settings, agents, claudeMD := harnessHome(t)
+	if err := os.MkdirAll(filepath.Dir(claudeMD), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(claudeMD, []byte("# My rules\n\nBe terse.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := App{}
+	// By default the snippet is only suggested.
+	plan, err := a.BootstrapAgentEntry("install", BootstrapOptions{})
+	if err != nil || len(plan.Instructions) != 2 || plan.Instructions[0].Action != "suggest" || plan.Hook != nil || plan.Snippet != InstructionSnippet {
+		t.Fatalf("default install: %+v %v", plan, err)
+	}
+	if _, err := os.Stat(agents); !os.IsNotExist(err) {
+		t.Fatal("default install wrote instructions")
+	}
+	plan, err = a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true, Hook: true})
+	if err != nil || plan.Instructions[0].Action != "insert" || plan.Instructions[1].Action != "insert" || plan.Hook == nil || plan.Hook.Status != "installed" {
+		t.Fatalf("install with instructions and hook: %+v %v", plan, err)
+	}
+	b, _ := os.ReadFile(claudeMD)
+	if !strings.HasPrefix(string(b), "# My rules\n\nBe terse.\n\n"+instructionsBegin) || strings.Count(string(b), instructionsBegin) != 1 {
+		t.Fatalf("CLAUDE.md:\n%s", b)
+	}
+	if b, _ := os.ReadFile(agents); string(b) != InstructionSnippet {
+		t.Fatalf("AGENTS.md:\n%s", b)
+	}
+	// An edited block is restored; a second install changes nothing else.
+	if err := os.WriteFile(agents, []byte(strings.Replace(InstructionSnippet, "## CtxFerry", "## Edited", 1)+"\nAfter.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err = a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true}); err != nil || plan.Instructions[0].Action != "update" || plan.Instructions[1].Action != "unchanged" {
+		t.Fatalf("reinstall: %+v %v", plan, err)
+	}
+	if b, _ := os.ReadFile(agents); string(b) != InstructionSnippet+"\nAfter.\n" {
+		t.Fatalf("updated AGENTS.md: %q", b)
+	}
+	if plan, err = a.BootstrapAgentEntry("uninstall", BootstrapOptions{}); err != nil || plan.Status != "uninstalled" || plan.Hook == nil {
+		t.Fatalf("uninstall: %+v %v", plan, err)
+	}
+	if b, _ := os.ReadFile(claudeMD); string(b) != "# My rules\n\nBe terse.\n" {
+		t.Fatalf("CLAUDE.md after uninstall: %q", b)
+	}
+	if b, _ := os.ReadFile(agents); string(b) != "After.\n" {
+		t.Fatalf("AGENTS.md after uninstall: %q", b)
+	}
+	if b, _ := os.ReadFile(settings); strings.Contains(string(b), "ctxferry") {
+		t.Fatalf("hook left behind: %s", b)
+	}
+	// A broken block is reported rather than guessed at.
+	if err := os.WriteFile(agents, []byte(instructionsBegin+"\nno end\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true}); Classify(err).Code != "invalid-instructions" {
+		t.Fatalf("unmatched markers: %v", err)
+	}
+}
+
+// A configuration file linked from a dotfiles repository stays a link; the
+// file it names receives the change.
+func TestWriteUserFileKeepsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	dotfiles := filepath.Join(dir, "dotfiles", "CLAUDE.md")
+	if err := os.MkdirAll(filepath.Dir(dotfiles), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dotfiles, []byte("# Mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "CLAUDE.md")
+	if err := os.Symlink(dotfiles, link); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if err := writeUserFile(link, []byte("# Mine\nmanaged\n")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", info, err)
+	}
+	got, err := os.ReadFile(dotfiles)
+	if err != nil || string(got) != "# Mine\nmanaged\n" {
+		t.Fatalf("link target: %q %v", got, err)
+	}
+	if info, _ := os.Stat(dotfiles); info.Mode().Perm() != 0o600 {
+		t.Fatalf("target mode: %v", info.Mode())
+	}
+	dangling := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(filepath.Join(dir, "missing", "settings.json"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeUserFile(dangling, []byte("{}")); Classify(err).Code != "invalid-path" {
+		t.Fatalf("dangling link: %v", err)
+	}
+}

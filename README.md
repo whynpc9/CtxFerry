@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-CtxFerry carries the development context that does not live in Git between your devices: Project topology, notes, preferences, service endpoints and references to secrets in your vault. It delivers that context to agents through `context show` and to programs through `exec`, which renders a Profile's environment with routed endpoints and redacted secrets. It works offline, needs no login, and never stores a secret value.
+CtxFerry carries the development context that does not live in Git between your devices: your private `AGENTS.md` overlay, Project topology, notes, service URIs and references to secrets in your vault. It delivers that context to agents at session start through `context inject` and on demand through `context show`, and to programs through `exec`, which renders the Project's env with service endpoints and redacted secrets. It works offline, needs no login, and never stores a secret value.
 
 [User guides](docs/content/index.md) · [Developer documentation](docs/README.md)
 
@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home, Projects, Catalog and Sync open the same local workspace as the CLI. Projects shows a Checkout's effective Configuration by scope, its Context documents and its Profile. Catalog holds Resources and their routes, credential bindings, Skills and run artifacts. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
+Home, Projects, Catalog and Sync open the same local workspace as the CLI. Projects shows a Project's env and branch variants, an editor and preview for the private AGENTS.md overlay, and its Context documents. Catalog holds Resources and this device's endpoints, credential bindings, Skills and run artifacts. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
 
 ## Projects and topology
 
@@ -59,7 +59,7 @@ Commands resolve the Project from the working directory: a path inside a bound c
 
 `project inspect` and `context show` report each link as `bound` (with its local paths), `not-checked-out` or `not-subscribed`. Links never block sync.
 
-## Context and configuration
+## Context and the private AGENTS.md overlay
 
 Context documents are Markdown addressed by name within a scope: `project` (the default), `tag:<name>` (every Project with the tag) or `global`. `context get` reads the project document first, then tag, then global. Everything in a document is agent-visible; keep secrets in SecretBindings.
 
@@ -72,33 +72,32 @@ ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-`context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and active Profile, topology, effective preferences, the Profiles, and paginated indexes of Resources and documents. `--explain` lists every scope that sets each preference. See the [context guide](docs/content/context.md).
-
-Configuration resolves `global` → `tag:<name>` → `project` → `profile:<name>` → `local`; a later scope overrides an earlier one, and `local` stays on this device. Keys are `workflow.*` and `agent.*` preferences and `env.<NAME>` variables, which `exec` delivers.
+A document marked `--overlay` is part of your private `AGENTS.md`: personal working agreements that agents follow without your committing them to the repository. `ctxferry context inject` prints the overlay documents of the global scope, the Project's tags and the Project, then a short block of live facts (checkout, branch, devices, env, Resources and reference documents). It reads the local catalog only and prints nothing outside a Project with no global overlay.
 
 ```sh
-ctxferry config set workflow.test "go test ./..."
-ctxferry config set agent.model fast --scope local
-ctxferry config set env.LOG_LEVEL debug --scope profile:dev
-ctxferry config show --explain
+ctxferry context put review --overlay --scope tag:gitlab-internal \
+  --body "No review bot here: run an independent local review before pushing."
+ctxferry context put subscriptions --overlay --scope global --local \
+  --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
+ctxferry context inject
 ```
 
-Values are strings unless `--json` is set and the value is valid JSON. Values that look like credentials are refused. Two tags that set a key differently with nothing above them report `ambiguous-config`.
+Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` telling agents to run `context inject` at the start of work. `ctxferry hook install claude-code` instead registers it as a Claude Code `SessionStart` hook. CtxFerry never installs a hook unasked.
+
+`context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and the env variant that applies, topology, the env and variants, the other devices, and paginated indexes of Resources and documents. See the [context guide](docs/content/context.md).
 
 ## Resources
 
-A Resource is a service the Project uses. Endpoints are typed URIs: `tcp://host:port`, `local-tcp://127.0.0.1:port` for a per-device loopback default, credential-free `http(s)://` URLs, `unix://` sockets and checkout-relative `file://` paths. Attributes carry non-secret settings such as a database name. A child Resource (`--parent`) inherits its parent's endpoints, route, required tags and attributes, so one tunnel on a server serves every database on it.
+A Resource is a service the Project uses, described by one credential-free service URI: `mysql://root@127.0.0.1:3306/sakila`, `postgres://app@db.internal/app`, `dm://SYSDBA@10.0.0.5:5236`, `https://…`, `tcp://host:port`, `unix:///path` or a checkout-relative `sqlite://` or `file://` path. Passwords never go in a URI; bind them as secrets. A child Resource (`--parent`) without an endpoint uses its parent's, and a path-only child endpoint such as `/sakila` keeps the parent's scheme, user, host and port.
 
 ```sh
-ctxferry resource add pg --endpoint tcp://db.internal:5432 --requires-tag corp-vpn
-ctxferry resource add app-db --parent pg --attr database=app --purpose "Application data"
-ctxferry device tag add corp-vpn
-ctxferry resource route pg tcp://127.0.0.1:15432
-ctxferry resource inspect app-db
-ctxferry resource check app-db
+ctxferry resource add mysql --endpoint mysql://root@127.0.0.1:3306 --purpose "Local MySQL"
+ctxferry resource add sakila --parent mysql --endpoint /sakila
+ctxferry resource override mysql mysql://root@127.0.0.1:13306
+ctxferry resource inspect sakila
 ```
 
-`--requires-tag` limits a Resource to devices with every listed tag. Devices carry implicit OS and architecture tags (`linux`, `darwin/arm64`, …) plus the ones you add; elsewhere the route reports `device-tag-missing`. `resource route` sets this device's endpoint or proxy and never syncs. Resources sync unless added with `--local`. Only `resource check` opens a connection; it records reachability and never gates `exec`.
+`resource override` sets this device's endpoint when it reaches the service elsewhere, such as a forwarded port; it never syncs, and children that inherit the endpoint follow it. Resources sync unless added with `--local`. CtxFerry never manages networks or probes a service: VPNs, tunnels and DNS are the operating system's concern.
 
 ## Providers and secrets
 
@@ -108,17 +107,17 @@ Configure each vault connection once as a named provider, then bind aliases to e
 ctxferry provider add team --provider infisical --method universal-auth \
   --backend-project <infisical-project-id> --environment dev
 ctxferry provider login team
-ctxferry secret bind password --from infisical://team/db#DB_PASSWORD --resource app-db
-ctxferry secret bind admin --from infisical://team/db#DB_ADMIN --resource pg --confirm-each-run
+ctxferry secret bind app --from infisical://team/db#DB_PASSWORD --resource sakila
+ctxferry secret bind admin --from infisical://team/db#DB_ADMIN --resource mysql --confirm-each-run
 ctxferry secret bind openai --from infisical://team/agents#OPENAI_API_KEY
 ctxferry secret bind deploy --from bitwarden://vault/<item-uuid>
 ctxferry secret list
 ctxferry secret status
 ```
 
-An Infisical reference is `infisical://<provider>[/<project>/<env>][/<path>]#<key>`; the project and environment come from the provider when it sets them. A Bitwarden reference is `bitwarden://<provider>/<item-uuid>`. A child Resource without its own binding of an alias inherits its parent's. `secret status` checks authentication and entry retrievability for the active Profile's secrets, or one alias, without revealing values; unknown facts are `null`.
+An Infisical reference is `infisical://<provider>[/<project>/<env>][/<path>]#<key>`; the project and environment come from the provider when it sets them. A Bitwarden reference is `bitwarden://<provider>/<item-uuid>`. A child Resource without its own binding of an alias inherits its parent's. `secret status` checks authentication and entry retrievability for the secrets the env delivers here (`--variant` chooses another), or one alias, without revealing values; unknown facts are `null`.
 
-`secret import-env <file> --from <uri-without-key>` creates provider entries for the selected fields of an env file and binds each one; `--set-env` also maps the fields in the active Profile's env. `--scan-only` lists field names without importing. A failed batch lists the fields it already created; `--recover <field>` verifies an existing entry against the file and binds it.
+`secret import-env <file> --from <uri-without-key>` creates provider entries for the selected fields of an env file and binds each one; `--set-env` also maps the fields in the Project's env, or a variant's with `--variant`. `--scan-only` lists field names without importing. A failed batch lists the fields it already created; `--recover <field>` verifies an existing entry against the file and binds it.
 
 ### Infisical US Cloud
 
@@ -168,36 +167,36 @@ Freshness, current server-side access, and availability of a particular item
 remain separate. Sign-in and fetching updates require a connection.
 [Bitwarden offline behavior](https://bitwarden.com/help/using-bitwarden-offline/)
 
-## Profiles and exec
+## Env and exec
 
-A Profile is a named execution environment: branch patterns and env templates. Templates interpolate Resource routes and attributes and SecretBindings exactly once:
+The Project's env is a set of templates that `exec` renders into the command's environment. Most Projects need only the base env; a variant overlays it for branches that need other values for the same names:
 
 ```sh
-ctxferry profile create dev
-ctxferry profile branch set main "feature/*" --profile dev
-ctxferry profile env set DATABASE_URL \
-  'postgres://app:{{secret.app-db:password}}@{{res.app-db.endpoint}}/{{res.app-db.attr.database}}' --profile dev
-ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}' --profile dev
-ctxferry profile select dev
+ctxferry env set DATABASE_URL '{{res.sakila.url}}'
+ctxferry env set DB_PASSWORD '{{secret.sakila:app}}'
+ctxferry env set OPENAI_API_KEY '{{secret.openai}}'
+ctxferry env set --variant dameng --branch 'dameng/*' DATABASE_URL '{{res.dameng-biz.url}}'
+ctxferry env list
 ctxferry exec -- dotnet test
 ctxferry exec --json --use src=mysql-fixture:app -- ./migrate
 ```
 
-The effective Profile is `--profile`, else the checkout's selection, else the unique Profile whose branch pattern matches the current branch, else the Profile named `default`. Several matching patterns fail with `ambiguous-profile`.
+The variant that applies is `--variant`, else the unique variant whose branch pattern matches the current branch, else none: the base env alone. Several matching patterns fail with `ambiguous-variant`.
 
-Placeholders are `{{res.<name>.endpoint|host|port|url|attr.<key>}}`, `{{secret.<alias>}}`, `{{secret.<resource>:<alias>}}` and `{{use.<k>.…}}`. They are validated when written. Resolved values are never parsed again, never reach a shell and never read the caller's environment. `--use k=<resource>[:<binding>]` attaches another Resource for one invocation as `CTXFERRY_USE_<K>_ENDPOINT`, `_HOST`, `_PORT`, `_URL`, `_ATTR_<KEY>` and, with a binding, `_SECRET`.
+Placeholders are `{{res.<name>.url|scheme|user|host|port|path|endpoint|attr.<key>}}`, `{{secret.<alias>}}`, `{{secret.<resource>:<alias>}}` and `{{use.<k>.…}}`. They are validated when written. Resolved values are never parsed again, never reach a shell and never read the caller's environment. `--use k=<resource>[:<binding>]` attaches another Resource for one invocation as `CTXFERRY_USE_<K>_URL`, `_SCHEME`, `_USER`, `_HOST`, `_PORT`, `_PATH`, `_ENDPOINT`, `_ATTR_<KEY>` and, with a binding, `_SECRET`.
 
-The child receives a neutral base environment (`PATH`, `HOME`, temporary directories, locale and terminal variables), the effective `env.*` values and the rendered Profile env. Arguments are an array, never a shell string. Every secret value, and every rendered variable that contains one, is replaced with `[REDACTED]` in forwarded output and cleared from memory afterwards. The program can still read, print or exfiltrate what it receives: redaction is not isolation.
+The child receives a neutral base environment (`PATH`, `HOME`, temporary directories, locale and terminal variables) and the rendered env. Arguments are an array, never a shell string. Every secret value, and every rendered variable that contains one, is replaced with `[REDACTED]` in forwarded output and cleared from memory afterwards. The program can still read, print or exfiltrate what it receives: redaction is not isolation.
 
-`exec` needs a resolved route for each Resource it renders (`route-missing`, `route-ambiguous` or `device-tag-missing` otherwise), a provider login on this device (`authentication-required`) and execution trust.
+`exec` needs an endpoint on this device for each Resource it renders (`endpoint-missing` otherwise), a provider login on this device (`authentication-required`) and execution trust.
 
 ## Execution trust
 
-Each device decides for itself which Profiles may deliver secrets in which repository. Trust is keyed by device, Profile and repository: every worktree of one clone shares it, and another clone needs its own approval. The reviewed definition covers the Profile's env templates, effective `env.*` values, the Project subdirectory and every SecretBinding the Profile can deliver with its provider and locator.
+Each device decides for itself whether a Project's env may deliver secrets in which repository. Trust is keyed by device, Project, variant and repository: every worktree of one clone shares it, and another clone needs its own approval. The reviewed definition covers the effective env templates, the Project subdirectory and every SecretBinding the env can deliver with its provider and locator.
 
 ```sh
-ctxferry trust preview --profile dev
-ctxferry trust enable --profile dev --preview <token>
+ctxferry trust preview
+ctxferry trust enable --preview <token>
+ctxferry trust enable --variant dameng --preview <token>
 ```
 
 A synchronized change to any reviewed field stops secret delivery with `execution-definition-changed` until this device previews and enables it again. A binding marked `--confirm-each-run` is never covered by trust alone. On an interactive terminal `exec` shows the command, Resource and locator and asks `[y/N]`. Elsewhere it fails with `approval-required` and a token for a human:
@@ -211,7 +210,7 @@ Trust records and grants stay on this device and are never synchronized or backe
 
 ## Sync
 
-`sync enable --remote <private-repo>`, `sync preview` and `sync init --preview <id>` publish the Workspace to a private Git repository; `join <remote>` adds another device. Shared records, document bodies, Profiles and SecretBinding references sync in plaintext; checkouts, routes, local configuration, provider sessions and trust never leave the device. See the [private sync guide](docs/content/sync.md).
+`sync enable --remote <private-repo>`, `sync preview` and `sync init --preview <id>` publish the Workspace to a private Git repository; `join <remote>` adds another device. Shared records, document bodies, Project env and SecretBinding references sync in plaintext; checkouts, endpoint overrides, local documents, provider sessions and trust never leave the device. See the [private sync guide](docs/content/sync.md).
 
 ## Artifacts and Skills
 
@@ -219,7 +218,7 @@ Trust records and grants stay on this device and are never synchronized or backe
 
 Register one explicit file for a new run, or append another artifact to an
 existing run using its UUID. Supply provenance from the original execution.
-Use `none` for an unused Profile and `unknown` for an unavailable source
+Use `--variant none` for the base env and `unknown` for an unavailable source
 revision. Repeat `--command` in argv order, and repeat `--tool`, `--input`,
 `--completed` and `--uncompleted` as needed. For dirty source, `--diff-id`
 can reference a diff you already have.
@@ -227,7 +226,7 @@ can reference a diff you already have.
 ```sh
 ctxferry artifact add report.json --project api --type application/json \
   --sensitivity internal --source-revision "$revision" --dirty=false \
-  --profile development --tool 'go@1.27.4' --command go --command test \
+  --variant none --tool 'go@1.27.4' --command go --command test \
   --command=./... --exit-code 0 --summary 'Unit tests passed' --completed unit \
   --json
 ctxferry artifact add summary.txt --project api --run <run-uuid> \
@@ -348,9 +347,11 @@ ctxferry skill bootstrap install
 The Skill goes in `~/.agents/skills/ctxferry`, which Codex, Cursor, Pi, Gemini
 CLI, OpenCode and other agents read. `~/.claude/skills/ctxferry` (or
 `$CLAUDE_CONFIG_DIR/skills/ctxferry`) is a relative symlink to it for Claude
-Code, or a copy where symlinks are unavailable. Bootstrap does not change
-`AGENTS.md`, `CLAUDE.md` or any other instruction file, and it does not need
-`ctxferry init`.
+Code, or a copy where symlinks are unavailable. Bootstrap prints a short managed
+block for `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` that tells agents to
+run `ctxferry context inject` at the start of work; it writes the block only
+with `--instructions`, and adds a Claude Code `SessionStart` hook only with
+`--hook`. It does not need `ctxferry init`.
 
 For other agents that read repository instructions, add a line to your project's
 `AGENTS.md` telling the agent to run `ctxferry context show --json` from
@@ -358,7 +359,7 @@ the checkout when it needs project context. This works with shell access to the
 CLI. No MCP server configuration is required.
 
 Repeat install to refresh the Skill after upgrading CtxFerry; an up-to-date
-installation reports `unchanged`. `skill bootstrap uninstall` removes both
-entries. Bootstrap replaces or removes only Skills it installed. If another
+installation reports `unchanged`. `skill bootstrap uninstall` removes the Skill
+entries, the managed blocks and the hook. Bootstrap replaces or removes only Skills it installed. If another
 `ctxferry` Skill already occupies either path, it stops with
 `skill-name-collision`; move that Skill aside or pass `--force`.

@@ -38,14 +38,16 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 	for rows.Next() {
 		var p DesktopProject
 		var b Binding
-		var remotes, tags, links string
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &p.CreatedAt, &p.Subscribed,
+		var remotes, tags, links, env, variants string
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &p.CreatedAt, &p.Subscribed,
 			&b.ID, &b.Path, &b.CreatedAt, &b.DeviceID, &b.CommonDir); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(remotes), &p.Remotes)
 		_ = json.Unmarshal([]byte(tags), &p.Tags)
 		_ = json.Unmarshal([]byte(links), &p.Links)
+		_ = json.Unmarshal([]byte(env), &p.Env)
+		_ = json.Unmarshal([]byte(variants), &p.Variants)
 		p.normalize()
 		if len(projects) == 0 || projects[len(projects)-1].ID != p.ID {
 			projects = append(projects, p)
@@ -98,22 +100,28 @@ func (a App) ReadProjectSkills(ctx context.Context, projectID string) (SkillGrou
 	return r.SkillGroup, nil
 }
 
-// DesktopConfiguration is one Project's effective Configuration as seen from
-// one local Checkout, or from no Checkout, with the Profiles it can select.
-type DesktopConfiguration struct {
-	Explanation ConfigurationExplanation
-	Profiles    []Profile
+// DesktopProjectEnv is one Project's execution environment as seen from one
+// local Checkout, or from no Checkout: its env and variants, the variant that
+// applies there, and the private AGENTS.md overlay context inject renders.
+type DesktopProjectEnv struct {
+	Project Project
+	Branch  string
+	// Active is the variant exec applies without --variant, nil for base
+	// env. ActiveProblem is ambiguous-variant when several match.
+	Active        *SelectedVariant
+	ActiveProblem string
 	// CheckoutProblem is checkout-unavailable when the bound directory is
-	// missing; the Configuration is then read without a Checkout.
+	// missing; the Project is then read without a Checkout.
 	CheckoutProblem string
 	// Links are the Project's links resolved on this device.
-	Links []LinkStatus
+	Links   []LinkStatus
+	Overlay ContextInjection
 }
 
-// ReadDesktopConfiguration reads with explain on so every value carries the
-// scopes it overrides. An empty checkout reads the Project without one.
-func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout string) (DesktopConfiguration, error) {
-	var out DesktopConfiguration
+// ReadDesktopProjectEnv reads a Project's env for a Checkout. An empty
+// checkout reads the Project without one.
+func (a App) ReadDesktopProjectEnv(ctx context.Context, projectID, checkout string) (DesktopProjectEnv, error) {
+	var out DesktopProjectEnv
 	cwd := a.DataDir
 	if checkout != "" {
 		if info, err := os.Stat(checkout); err != nil || !info.IsDir() {
@@ -127,16 +135,17 @@ func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout s
 		return out, err
 	}
 	defer db.Close()
-	loc, err := configLocation(ctx, db, projectID, cwd)
+	loc, err := locateProject(ctx, db, projectID, cwd)
 	if err != nil {
 		return out, err
 	}
-	if out.Profiles, err = projectProfiles(ctx, db, loc.workspace, loc.project.ID); err != nil {
-		return out, err
+	out.Project, out.Branch = loc.project, loc.branch
+	if out.Active, err = resolveVariant(loc.project, "", loc.branch); err != nil {
+		out.ActiveProblem = Classify(err).Code
 	}
 	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
 		return out, err
 	}
-	out.Explanation, err = explainConfigurationAt(ctx, db, loc, "", true)
+	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd)
 	return out, err
 }

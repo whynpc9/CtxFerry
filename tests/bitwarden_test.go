@@ -43,18 +43,17 @@ func TestBitwardenScopedSession(t *testing.T) {
 	base := append([]string(nil), h.ExtraEnv...)
 	bind(t, h, "--slug", "checkout")
 	h.Run(t, "provider", "add", "team", "--provider", bitwarden.Name, "--method", bitwarden.Method, "--json").Success(t)
-	h.Run(t, "profile", "create", "dev", "--json").Success(t)
 	bindItem := func(alias, id string) testcli.Result {
 		return h.Run(t, "secret", "bind", alias, "--from", "bitwarden://team/"+id, "--json")
 	}
 	failure(t, bindItem("fuzzy", "similar-item"), "invalid-secret-source")
 	const itemID = "32f7cf3b-cb32-4944-8eeb-17d088b5a588"
 	binding := field(t, bindItem("primary-db", itemID).Success(t), "binding")
-	h.Run(t, "profile", "env", "set", "DATABASE_URL", "{{secret.primary-db}}", "--profile", "dev", "--json").Success(t)
+	h.Run(t, "env", "set", "--variant", "dev", "DATABASE_URL", "{{secret.primary-db}}", "--json").Success(t)
 
 	status := func(wantCode string, unlocked bool, validity string) map[string]any {
 		t.Helper()
-		r := h.Run(t, "secret", "status", "primary-db", "--profile=dev", "--json")
+		r := h.Run(t, "secret", "status", "primary-db", "--variant=dev", "--json")
 		assertNoBitwardenValues(t, r.Stdout+r.Stderr)
 		if strings.Contains(r.Stdout+r.Stderr, "fixture@example.invalid") {
 			t.Fatal("raw bw metadata escaped into status")
@@ -92,25 +91,25 @@ func TestBitwardenScopedSession(t *testing.T) {
 	}}}
 	w.run(t, "provider", "login", "team", "--json").Success(t)
 	t.Setenv("BW_SESSION", "")
-	adopted := w.run(t, "secret", "status", "primary-db", "--profile=dev", "--json")
+	adopted := w.run(t, "secret", "status", "primary-db", "--variant=dev", "--json")
 	if facts := secretStatusFacts(t, adopted, ""); facts["entryRetrievable"] != true {
 		t.Fatal("the adopted key was not usable from the device credential store")
 	}
 
-	preview := h.Run(t, "trust", "preview", "--profile=dev", "--json").Success(t)
+	preview := h.Run(t, "trust", "preview", "--variant=dev", "--json").Success(t)
 	var token string
 	if err := json.Unmarshal(preview.Data["preview"], &token); err != nil || token == "" {
 		t.Fatal("execution trust preview did not return a token")
 	}
-	h.Run(t, "trust", "enable", "--profile=dev", "--preview", token, "--json").Success(t)
-	run := h.Run(t, "exec", "--profile=dev", "--json", "--", program, "credentials", "DATABASE_URL")
+	h.Run(t, "trust", "enable", "--variant=dev", "--preview", token, "--json").Success(t)
+	run := h.Run(t, "exec", "--variant=dev", "--json", "--", program, "credentials", "DATABASE_URL")
 	assertNoBitwardenValues(t, run.Stdout+run.Stderr)
 	if got := execReport(t, run); got.Digests["DATABASE_URL"] != sha(bitwardenValue) {
 		t.Fatalf("child environment: %+v", got)
 	}
 
 	bindItem("missing-db", "32f7cf3b-cb32-4944-8eeb-17d088b5a589").Success(t)
-	missing := h.Run(t, "secret", "status", "missing-db", "--profile=dev", "--json")
+	missing := h.Run(t, "secret", "status", "missing-db", "--variant=dev", "--json")
 	if facts := secretStatusFacts(t, missing, "secret-unavailable"); facts["entryRetrievable"] != false {
 		t.Fatal("a missing cached item must be unavailable while session remains valid")
 	}

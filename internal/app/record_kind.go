@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"unicode/utf8"
 )
 
@@ -47,14 +48,15 @@ var recordKinds []recordKind
 
 func init() {
 	recordKinds = []recordKind{
-		projectKind, deviceRecordKind, contextKind, configurationKind,
+		projectKind, deviceRecordKind, providerKind, contextKind,
 		resourceKind, secretBindingRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
 	}
 }
 
-// retiredKinds were removed by ADR 0002. Their records are dropped from
-// fetched snapshots, so the next publication removes them from the remote.
-var retiredKinds = []string{"repository", "membership", "task"}
+// retiredKinds were removed by ADR 0002 (repository, membership, task) and
+// ADR 0003 (configuration). Their records are dropped from fetched
+// snapshots, so the next publication removes them from the remote.
+var retiredKinds = []string{"repository", "membership", "task", "configuration"}
 
 func lookupKind(name string) (recordKind, bool) {
 	for _, k := range recordKinds {
@@ -169,7 +171,7 @@ var projectKind = recordKind{
 	name:  "project",
 	table: "projects",
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		return decodeProject(payload, &r.Project, &r.legacyProject)
+		return decodeProject(payload, &r.Project, &r.legacyProject, &r.legacyEnv)
 	},
 	validate: func(r remoteRecord, s *snapshotCheck) error {
 		p := r.Project
@@ -195,7 +197,17 @@ var projectKind = recordKind{
 			_, err := c.ExecContext(ctx, "INSERT INTO projects(id,slug,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug", r.ID, r.Project.Slug, r.Project.CreatedAt)
 			return err
 		}
-		return saveProject(ctx, c, r.Project)
+		p := r.Project
+		if r.legacyEnv {
+			// A record published before ADR 0003 carries no env; keep what
+			// this device folded from its retired Profiles.
+			if local, err := selectProject(ctx, c, r.ID); err == nil {
+				p.Env, p.Variants = local.Env, local.Variants
+			} else if !errors.Is(err, sql.ErrNoRows) && Classify(err).Code != "project-not-found" {
+				return err
+			}
+		}
+		return saveProject(ctx, c, p)
 	},
 	exportIdentity: true,
 	export: func(x *snapshotExport) error {
@@ -205,7 +217,7 @@ var projectKind = recordKind{
 		}
 		for _, p := range list.Projects {
 			x.projects[p.ID] = true
-			if err = x.add(p.ID, "project", Scope{"workspace", x.conf.WorkspaceID}, p, nil); err != nil {
+			if err = x.add(p.ID, "project", Scope{"workspace", x.conf.WorkspaceID}, p.payload(), nil); err != nil {
 				return err
 			}
 		}
@@ -291,7 +303,7 @@ var contextKind = recordKind{
 		v := r.Value
 		d := ContextDoc{Deleted: r.Deleted, SchemaVersion: 1, ID: r.ID, Kind: r.Kind, WorkspaceID: r.WorkspaceID, Scope: r.Scope,
 			Revision: r.Revision, PreviousRevision: r.PreviousRevision, OperationID: r.OperationID, DeviceID: r.Provenance.DeviceID,
-			UpdatedAt: r.Provenance.UpdatedAt, Name: v.Name, Title: v.Title, Summary: v.Summary, Policy: Policy{"shared", "full"}}
+			UpdatedAt: r.Provenance.UpdatedAt, Name: v.Name, Title: v.Title, Summary: v.Summary, Overlay: v.Overlay, Policy: Policy{"shared", "full"}}
 		b, _ := json.Marshal(d)
 		if _, err := c.ExecContext(ctx, "INSERT INTO records VALUES(?,?,'context',?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata", r.ID, scopeProjectID(r.Scope), string(b)); err != nil {
 			return err
@@ -325,41 +337,45 @@ var contextKind = recordKind{
 			x.files["objects/"+hash] = data
 			payload := map[string]any{"name": d.Name, "title": d.Title, "summary": d.Summary,
 				"body": map[string]any{"type": "text/markdown", "size": len(data), "sha256": hash}}
+			if d.Overlay {
+				payload["overlay"] = true
+			}
 			return x.add(id, "context", d.Scope, payload, &d)
 		})
 	},
 }
 
-var configurationKind = recordKind{
-	name:  "configuration",
-	table: "configurations",
+var providerKind = recordKind{
+	name:  "provider",
+	table: "providers",
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		config, err := decodeConfiguration(payload, false)
-		r.Config = config
-		return err
+		return strictJSON(payload, &r.Provider)
 	},
-	detailedDecodeErrors: true,
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		if !validConfigurationScope(r.ID, s.workspace.WorkspaceID, r.Scope, r.Config) || r.Policy.AgentDisclosure != "full" {
+		if !workspaceScope(r, s) || !validProviderRecord(s.workspace.WorkspaceID, r.ID, r.Provider) {
 			return invalidCatalog()
 		}
 		return nil
 	},
+	uniqueKey: func(r remoteRecord) string { return "provider:" + r.Provider.Name },
 	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
 		if r.Deleted {
-			_, err := c.ExecContext(ctx, "DELETE FROM configurations WHERE id=?", r.ID)
+			_, err := c.ExecContext(ctx, "DELETE FROM providers WHERE id=?", r.ID)
 			return err
 		}
-		return saveConfiguration(ctx, c, r.ID, r.Scope, r.Config)
+		return saveProvider(ctx, c, r.Provider)
 	},
 	exportIdentity: true,
 	export: func(x *snapshotExport) error {
-		configs, err := exportConfigurations(x.ctx, x.conn, x.conf.WorkspaceID, x.projects)
+		providers, err := readProviders(x.ctx, x.conn)
 		if err != nil {
 			return err
 		}
-		for _, cfg := range configs {
-			if err = x.add(cfg.id, "configuration", cfg.scope, cfg.value, nil); err != nil {
+		for _, p := range providers {
+			if !validProviderRecord(x.conf.WorkspaceID, p.ID, p) {
+				return Fail("invalid-reference", "a named provider has an invalid identity")
+			}
+			if err = x.add(p.ID, "provider", Scope{"workspace", x.conf.WorkspaceID}, p, nil); err != nil {
 				return err
 			}
 		}
@@ -408,7 +424,7 @@ var resourceKind = recordKind{
 	// Resources are addressed by name within their Project.
 	uniqueKey: func(r remoteRecord) string { return "resource:" + r.Scope.ID + ":" + r.Resource.Identity },
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		return decodeResourceSpec(r.ID, payload, &r.Resource)
+		return decodeResourceSpec(r.ID, payload, &r.Resource, r.Deleted)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy.AgentDisclosure != "full" || validateResourceSpec(r.Resource, true) != nil {

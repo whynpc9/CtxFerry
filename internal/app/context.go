@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -48,8 +49,18 @@ type ContextDoc struct {
 	UpdatedAt        string  `json:"updatedAt"`
 	Policy           Policy  `json:"policy"`
 	Summary          *string `json:"summary,omitempty"`
-	Body             *string `json:"body,omitempty"`
+	// Overlay marks a private AGENTS.md fragment that context inject
+	// delivers at session start (ADR 0003); other documents are references.
+	Overlay bool    `json:"overlay,omitempty"`
+	Body    *string `json:"body,omitempty"`
 }
+
+// Context scopes: the workspace (global), a Project tag, or the Project.
+const (
+	scopeGlobal  = "global"
+	scopeTag     = "tag"
+	scopeProject = "project"
+)
 
 // ScopeName is the user-facing name of a record scope: global, tag:<name> or project.
 func ScopeName(s Scope) string {
@@ -76,7 +87,7 @@ type Environment struct {
 	Tags     []string         `json:"tags"`
 	CWD      string           `json:"cwd"`
 	Branch   string           `json:"branch,omitempty"`
-	Profile  *SelectedProfile `json:"profile,omitempty"`
+	Variant  *SelectedVariant `json:"variant,omitempty"`
 }
 
 // Topology is the Project's local checkouts and its links to other Projects.
@@ -85,20 +96,17 @@ type Topology struct {
 	Links     []LinkStatus `json:"links"`
 }
 
-// Preference is one effective workflow.* or agent.* value.
-type Preference struct {
-	EffectiveValue
-	// PeerDevices lists devices that have a tag the preference requires and
-	// this device lacks.
-	RequiresDeviceTag string   `json:"requiresDeviceTag,omitempty"`
-	PeerDevices       []string `json:"peerDevices,omitempty"`
-}
-
-type ProfileEntry struct {
-	Name           string   `json:"name"`
-	BranchPatterns []string `json:"branchPatterns,omitempty"`
-	Resources      []string `json:"resources,omitempty"`
-	Secrets        []string `json:"secrets,omitempty"`
+// ExecutionIndex is what exec delivers in this Project: the names of its
+// base env entries and its variants (env list shows the templates).
+type ExecutionIndex struct {
+	Env      []string       `json:"env"`
+	Variants []VariantEntry `json:"variants,omitempty"`
+	// VariantsOmitted counts variants left off a crowded page; env list
+	// shows them all.
+	VariantsOmitted int `json:"variantsOmitted,omitempty"`
+	// EnvOmitted counts base env names left off a page that cannot hold
+	// them all; env list shows them.
+	EnvOmitted int `json:"envOmitted,omitempty"`
 }
 
 // ContextEntry is a bounded document index entry.
@@ -108,42 +116,57 @@ type ContextEntry struct {
 	Title   string  `json:"title"`
 	Summary *string `json:"summary,omitempty"`
 	Local   bool    `json:"local,omitempty"`
+	Overlay bool    `json:"overlay,omitempty"`
 	key     string
 }
 
 type ContextResult struct {
-	Project     Project        `json:"project"`
-	Environment *Environment   `json:"environment,omitempty"`
-	Topology    *Topology      `json:"topology,omitempty"`
-	Preferences []Preference   `json:"preferences,omitempty"`
-	Profiles    []ProfileEntry `json:"profiles,omitempty"`
-	// ProfilesOmitted counts Profiles left off a crowded page; profile list
-	// shows them all.
-	ProfilesOmitted int             `json:"profilesOmitted,omitempty"`
-	Resources       []ResourceEntry `json:"resources,omitempty"`
-	Documents       []ContextEntry  `json:"documents"`
-	Document        *ContextDoc     `json:"document,omitempty"`
-	LastSyncAt      *string         `json:"lastSyncAt,omitempty"`
-	Truncated       bool            `json:"truncated"`
-	NextCursor      string          `json:"nextCursor,omitempty"`
-	resourceKey     []string
+	Project     Project         `json:"project"`
+	Environment *Environment    `json:"environment,omitempty"`
+	Topology    *Topology       `json:"topology,omitempty"`
+	Execution   *ExecutionIndex `json:"execution,omitempty"`
+	// Devices are the workspace's other devices, for work this one cannot do.
+	Devices     []DeviceSummary `json:"devices,omitempty"`
+	Resources   []ResourceEntry `json:"resources,omitempty"`
+	Documents   []ContextEntry  `json:"documents"`
+	Document    *ContextDoc     `json:"document,omitempty"`
+	LastSyncAt  *string         `json:"lastSyncAt,omitempty"`
+	Truncated   bool            `json:"truncated"`
+	NextCursor  string          `json:"nextCursor,omitempty"`
+	resourceKey []string
+}
+
+// ContextScope is a parsed context --scope.
+type ContextScope struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+}
+
+func (s ContextScope) String() string {
+	if s.Name != "" {
+		return s.Kind + ":" + s.Name
+	}
+	return s.Kind
 }
 
 // ParseContextScope reads a context --scope: global, tag:<name> or project.
-func ParseContextScope(raw string) (ConfigScope, error) {
+func ParseContextScope(raw string) (ContextScope, error) {
 	if raw == "" {
-		return ConfigScope{Kind: scopeProject}, nil
+		return ContextScope{Kind: scopeProject}, nil
 	}
-	s, err := ParseConfigScope(raw)
-	if err != nil || s.Kind == scopeProfile || s.Kind == scopeLocal {
-		return s, Fail("usage", "choose --scope global, tag:<name> or project")
+	kind, name, named := strings.Cut(raw, ":")
+	switch {
+	case (kind == scopeGlobal || kind == scopeProject) && !named:
+		return ContextScope{Kind: kind}, nil
+	case kind == scopeTag && named && tagToken.MatchString(name) && len(name) <= 63:
+		return ContextScope{kind, name}, nil
 	}
-	return s, nil
+	return ContextScope{}, Fail("usage", "choose --scope global, tag:<name> or project")
 }
 
 // contextScope resolves a parsed scope to a record scope. Only the project
 // scope needs a resolved Project.
-func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, s ConfigScope) (Scope, Project, string, error) {
+func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, s ContextScope) (Scope, Project, string, error) {
 	var workspace string
 	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -170,13 +193,19 @@ func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, 
 // ContextInput is context put: an upsert by name within one scope. Nil Title
 // or Summary keeps the current value (the name and no summary on creation).
 type ContextInput struct {
-	Name       string
-	Scope      ConfigScope
-	Local      bool
+	Name  string
+	Scope ContextScope
+	Local bool
+	// Overlay sets whether the document is a private AGENTS.md overlay; nil
+	// keeps the current value (false on creation).
+	Overlay    *bool
 	Title      *string
 	Summary    *string
 	Body       string
 	IfRevision string
+	// CreateOnly refuses a name already used in the scope with
+	// document-exists instead of replacing that document.
+	CreateOnly bool
 }
 
 type ContextReceipt struct {
@@ -233,7 +262,14 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 		if in.Title != nil {
 			d.Title = *in.Title
 		}
+		if in.Overlay != nil {
+			d.Overlay = *in.Overlay
+		}
 		shared := !in.Local
+		if existing != nil && in.CreateOnly {
+			return false, &Error{Code: "document-exists", Message: "a document named " + in.Name + " already exists in this scope; open it to edit",
+				Details: map[string]any{"revision": existing.Revision, "overlay": existing.Overlay}}
+		}
 		if existing != nil {
 			if err := requireNoConflict(ctx, c, existing.ID); err != nil {
 				return false, err
@@ -248,7 +284,10 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 			if in.Summary == nil {
 				d.Summary = existing.Summary
 			}
-			same := d.Title == existing.Title && body == in.Body && existing.Policy.Storage == storage &&
+			if in.Overlay == nil {
+				d.Overlay = existing.Overlay
+			}
+			same := d.Title == existing.Title && body == in.Body && existing.Policy.Storage == storage && d.Overlay == existing.Overlay &&
 				(d.Summary == nil) == (existing.Summary == nil) && (d.Summary == nil || *d.Summary == *existing.Summary)
 			if same {
 				out.Document = *existing
@@ -554,7 +593,7 @@ func contextEntries(ctx context.Context, q projectReader, scopes []Scope, only [
 			continue
 		}
 		e := ContextEntry{Name: d.Name, Scope: ScopeName(d.Scope), Title: shortText(d.Title, 160), Local: d.Policy.Storage == "local-only",
-			key: fmt.Sprintf("d/%02d/%s/%s", r, d.Name, d.ID)}
+			Overlay: d.Overlay, key: fmt.Sprintf("d/%02d/%s/%s", r, d.Name, d.ID)}
 		if d.Summary != nil {
 			s := shortText(*d.Summary, 512)
 			e.Summary = &s
@@ -758,9 +797,9 @@ func reindex(ctx context.Context, c *sql.Conn) error {
 }
 
 // ShowContext is the agent landing page. The first page carries the Project,
-// environment, topology, preferences and Profiles; every page carries a
-// slice of the document and Resource indexes.
-func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor string, explain bool) (ContextResult, error) {
+// environment, topology, execution index and peer devices; every page
+// carries a slice of the document and Resource indexes.
+func (a App) ShowContext(ctx context.Context, selector, cwd, variant, cursor string) (ContextResult, error) {
 	out := ContextResult{Documents: []ContextEntry{}}
 	db, loc, err := a.openContext(ctx, selector, cwd)
 	if err != nil {
@@ -768,6 +807,8 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor str
 	}
 	defer db.Close()
 	out.Project = loc.project
+	// Templates are in env list; the page indexes their names.
+	out.Project.Env, out.Project.Variants = nil, nil
 	var stamp string
 	if err := db.QueryRowContext(ctx, "SELECT last_sync_at FROM sync_state").Scan(&stamp); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
@@ -775,41 +816,35 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor str
 	if stamp != "" {
 		out.LastSyncAt = &stamp
 	}
-	cfg, err := configurationAt(ctx, db, *loc.resolution, selector != "")
+	here, err := locateAt(ctx, db, *loc.resolution, selector != "")
 	if err != nil {
 		return out, err
 	}
-	deviceTags := currentDeviceTags(cfg.device)
 	if cursor == "" {
-		env := &Environment{DeviceID: cfg.device.ID, Name: cfg.device.Name, OS: runtime.GOOS, Arch: runtime.GOARCH,
-			Tags: deviceTags, CWD: cwd, Branch: cfg.branch}
+		env := &Environment{DeviceID: here.device.ID, Name: here.device.Name, OS: runtime.GOOS, Arch: runtime.GOARCH,
+			Tags: currentDeviceTags(here.device), CWD: cwd, Branch: here.branch}
 		out.Environment = env
-		selected, profileErr := resolveProfile(ctx, db, cfg, profile)
-		if profileErr != nil && profile != "" {
-			return out, profileErr
+		if env.Variant, err = resolveVariant(here.project, variant, here.branch); err != nil && variant != "" {
+			return out, err
 		}
-		env.Profile = selected
 		topology := &Topology{Checkouts: []string{}}
-		checkouts, err := projectCheckouts(ctx, db, cfg.device.ID, loc.project.ID)
+		checkouts, err := projectCheckouts(ctx, db, here.device.ID, loc.project.ID)
 		if err != nil {
 			return out, err
 		}
 		for _, b := range checkouts {
 			topology.Checkouts = append(topology.Checkouts, b.Path)
 		}
-		if topology.Links, err = projectTopology(ctx, db, cfg.device.ID, loc.project); err != nil {
+		if topology.Links, err = projectTopology(ctx, db, here.device.ID, loc.project); err != nil {
 			return out, err
 		}
 		out.Topology = topology
-		if out.Preferences, err = contextPreferences(ctx, db, cfg, selected, deviceTags, explain); err != nil {
-			return out, err
+		out.Execution = &ExecutionIndex{Env: slices.Sorted(maps.Keys(here.project.Env)), Variants: variantEntries(here.project, false)}
+		if len(out.Execution.Variants) == 0 {
+			out.Execution.Variants = nil
 		}
-		profiles, err := projectProfiles(ctx, db, loc.workspace, loc.project.ID)
-		if err != nil {
+		if out.Devices, err = peerDevices(ctx, db, here.device.ID); err != nil {
 			return out, err
-		}
-		for _, p := range profiles {
-			out.Profiles = append(out.Profiles, ProfileEntry{p.Name, p.BranchPatterns, p.Resources, p.Secrets})
 		}
 	}
 	entries, err := contextEntries(ctx, db, visibleScopes(loc.workspace, loc.project), nil)
@@ -845,11 +880,11 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor str
 			out.Truncated = true
 			break
 		}
-		v, err := viewResource(ctx, db, cfg.device.ID, deviceTags, resources, r)
+		v, err := viewResource(ctx, db, here.device.ID, resources, r)
 		if err != nil {
 			return out, err
 		}
-		entry := ResourceEntry{Identity: r.Identity, Tags: r.Tags, RouteStatus: v.route.Status, Purpose: shortText(r.Purpose, 160)}
+		entry := ResourceEntry{Identity: r.Identity, Endpoint: shortText(v.endpoint.URI, 256), Purpose: shortText(r.Purpose, 160)}
 		if v.parent != nil {
 			entry.Parent = v.parent.Identity
 		}
@@ -862,6 +897,15 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, profile, cursor str
 	return out, nil
 }
 
+// peerDevices lists the workspace's other devices.
+func peerDevices(ctx context.Context, db projectReader, self string) ([]DeviceSummary, error) {
+	devices, err := readDeviceSummaries(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(devices, func(d DeviceSummary) bool { return d.ID == self }), nil
+}
+
 // lastKey is the page key of the last index entry on the page.
 func (r ContextResult) lastKey() string {
 	if len(r.Resources) > 0 {
@@ -871,51 +915,4 @@ func (r ContextResult) lastKey() string {
 		return r.Documents[len(r.Documents)-1].key
 	}
 	return ""
-}
-
-// contextPreferences lists effective workflow.* and agent.* values. A value
-// that names requiresDeviceTag absent here lists the peers that have it.
-func contextPreferences(ctx context.Context, db *sql.DB, loc configurationLocation, profile *SelectedProfile, deviceTags []string, explain bool) ([]Preference, error) {
-	layers, err := configurationLayers(ctx, db, loc, profile)
-	if err != nil {
-		return nil, err
-	}
-	// Only preference keys are merged, so an ambiguity in a value this page
-	// never shows (such as env.*) cannot hide it.
-	for i, l := range layers {
-		v := l.value
-		v.Values = map[string]json.RawMessage{}
-		for key, raw := range l.value.Values {
-			if strings.HasPrefix(key, "workflow.") || strings.HasPrefix(key, "agent.") {
-				v.Values[key] = raw
-			}
-		}
-		layers[i] = configLayer{l.origin, v}
-	}
-	values, err := effectiveValues(layers, explain)
-	if err != nil {
-		return nil, err
-	}
-	peers, err := readDeviceSummaries(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	out := []Preference{}
-	for _, v := range values {
-		p := Preference{EffectiveValue: v}
-		var gate struct {
-			RequiresDeviceTag string `json:"requiresDeviceTag"`
-		}
-		if json.Unmarshal(v.Value, &gate) == nil && gate.RequiresDeviceTag != "" && !slices.Contains(deviceTags, gate.RequiresDeviceTag) {
-			p.RequiresDeviceTag = gate.RequiresDeviceTag
-			for _, d := range peers {
-				if d.ID != loc.device.ID && slices.Contains(DeviceTags(Device{OS: d.OS, Arch: d.Arch, Tags: d.Tags}), gate.RequiresDeviceTag) {
-					p.PeerDevices = append(p.PeerDevices, d.Name)
-				}
-			}
-		}
-		out = append(out, p)
-	}
-	slices.SortFunc(out, func(a, b Preference) int { return strings.Compare(a.Key, b.Key) })
-	return out, nil
 }

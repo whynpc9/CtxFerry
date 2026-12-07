@@ -46,7 +46,7 @@ func resolveSkillGroup(ctx context.Context, q rowQuerier, workspace, selection s
 	switch {
 	case selection == "global":
 		return scope, selection, nil
-	case strings.HasPrefix(selection, "capability:") && profileName(strings.TrimPrefix(selection, "capability:")):
+	case strings.HasPrefix(selection, "capability:") && slugName(strings.TrimPrefix(selection, "capability:")):
 		return scope, selection, nil
 	case strings.HasPrefix(selection, "project:"):
 		project, err := selectProject(ctx, q, strings.TrimPrefix(selection, "project:"))
@@ -103,7 +103,7 @@ func (r remoteRecord) validateSkillRecord(workspace string) error {
 		if r.Scope.Kind != "project" || !validUUID(r.Scope.ID) {
 			return invalid
 		}
-	case group.Name == "global", strings.HasPrefix(group.Name, "capability:") && profileName(strings.TrimPrefix(group.Name, "capability:")):
+	case group.Name == "global", strings.HasPrefix(group.Name, "capability:") && slugName(strings.TrimPrefix(group.Name, "capability:")):
 		if r.Scope != workspaceScope {
 			return invalid
 		}

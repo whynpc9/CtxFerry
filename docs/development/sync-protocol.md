@@ -34,8 +34,8 @@ it is never overwritten. Routine sync and join use the same validated record for
   records. Their local bindings and discovery evidence remain local. ContextDocs
   and Resources retain their explicit storage policy. A shared Resource depends on
   its Project and carries non-secret configuration in its v1 envelope. Device
-  route facts and TCP Observations stay in the local SQLite store, in tables
-  added by migration 8.
+  endpoint overrides stay in the local SQLite store (`resource_overrides`,
+  schema v16; ADR 0003 removed routes and TCP Observations).
   Scope/reference closure must be valid;
   unknown kinds/fields/policies and missing or invalid references block export.
 - Markdown bodies are immutable `objects/<sha256>` bytes, deduplicated by hash.
@@ -144,8 +144,8 @@ absent from every published Git object. `TestTwoDeviceSync` covers joining,
 subscribing and binding another checkout to the existing Project, offline
 reads, compatible edits and conflicts. `TestCredentialedRun` covers device-local
 trust, a minimal child environment and `[REDACTED]` output with a fake provider.
-The second command covers standalone API credentials, the automatic `default`
-Profile, Codex and Claude Code instruction preservation, and Cursor and Pi
+The second command covers standalone API credentials delivered through the
+Project env, Codex and Claude Code instruction preservation, and Cursor and Pi
 Skill discovery paths.
 
 These scenarios use isolated data and home directories, local Git transport

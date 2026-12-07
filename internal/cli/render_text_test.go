@@ -9,8 +9,10 @@ import (
 
 func TestTextRenderingIsReadable(t *testing.T) {
 	for _, result := range []any{
-		app.SecretStatusReport{Profile: &app.SelectedProfile{Name: "dev", Origin: "default"}, Secrets: []app.SecretStatus{{Ref: "openai"}}},
-		app.ProfileList{Profiles: []app.Profile{{Name: "dev", Env: map[string]string{"A": "{{secret.openai}}"}}}},
+		app.SecretStatusReport{Variant: &app.SelectedVariant{Name: "dev", Origin: "branch"}, Secrets: []app.SecretStatus{{Ref: "openai"}}},
+		app.EnvList{Env: map[string]string{"A": "{{secret.openai}}"}, Variants: []app.VariantEntry{{Name: "dev", Env: map[string]string{"A": "x"}}}},
+		app.ResourceDetail{Endpoint: app.ResourceEndpoint{Status: "resolved", Source: "override", URI: "mysql://root@127.0.0.1:3306"}},
+		app.HookPlan{Target: "claude-code", Action: "install", Status: "planned", DryRun: true, Entry: []byte(`{}`)},
 		app.DeviceList{Tags: []string{"linux"}},
 		app.LeaseReceipt{Uses: -1, Request: app.LeaseRequest{Command: []string{"make", "two words"}}},
 	} {
@@ -26,14 +28,14 @@ func TestTextRenderingIsReadable(t *testing.T) {
 }
 
 func TestTrustPreviewShowsEveryReviewedBindingField(t *testing.T) {
-	review := app.ExecutionReview{Profile: "dev", RepoScope: "git-common-dir:/repo/.git", State: "not-enabled", Preview: "token",
-		Definition: &app.ReviewedDefinition{Env: map[string]string{"DATABASE_URL": "{{res.db.url}}", "TOKEN": "{{secret.api}}"}, Literal: []string{"TOKEN"}, Bindings: []app.ReviewedBinding{{
+	review := app.ExecutionReview{Variant: "dev", RepoScope: "git-common-dir:/repo/.git", State: "not-enabled", Preview: "token",
+		Definition: &app.ReviewedDefinition{Env: map[string]string{"DATABASE_URL": "{{res.db.url}}", "TOKEN": "{{secret.api}}"}, Bindings: []app.ReviewedBinding{{
 			ID: "bind-1", Ref: "db:login", ResourceID: "res-1", TrustMode: "confirm-each-run"}}}}
 	var out strings.Builder
 	if err := render(&out, review); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"db:login", "bind-1", "res-1", "confirm-each-run", "DATABASE_URL", "{{res.db.url}}", "TOKEN = {{secret.api}} (literal)", "trust enable --preview token --profile dev"} {
+	for _, want := range []string{"db:login", "bind-1", "res-1", "confirm-each-run", "DATABASE_URL", "{{res.db.url}}", "TOKEN = {{secret.api}}", "trust enable --preview token --variant dev"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("preview omits %q:\n%s", want, out.String())
 		}
@@ -81,5 +83,19 @@ func TestContextIndexKeepsRowsOnOneLine(t *testing.T) {
 	if err != nil || strings.Contains(out.String(), "\nFake: row") || strings.Contains(out.String(), "\nlines") ||
 		!strings.Contains(out.String(), "notes") {
 		t.Fatalf("%q %v", out.String(), err)
+	}
+}
+
+func TestContextInjectPrintsTheMarkdownItself(t *testing.T) {
+	var out strings.Builder
+	if err := render(&out, app.ContextInjection{Markdown: "# Overlay\n\x1b[2Kbody\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "# Overlay\n\\x1b[2Kbody\n" {
+		t.Fatalf("%q", out.String())
+	}
+	out.Reset()
+	if err := render(&out, app.ContextInjection{}); err != nil || out.String() != "" {
+		t.Fatalf("empty injection printed %q %v", out.String(), err)
 	}
 }

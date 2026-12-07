@@ -211,7 +211,7 @@ func (d *desktop) artifactRun(c *ui.Context, a app.DesktopArtifact) {
 		if run.Dirty {
 			workDetail(c, "Source state", "Local modifications · "+run.DiffID)
 		}
-		workDetail(c, "Profile", run.Profile)
+		workDetail(c, "Variant", runVariant(run.Profile))
 		workDetail(c, "Exit code", fmt.Sprint(run.ExitCode))
 		if len(run.ToolVersions) > 0 {
 			workDetail(c, "Tool versions", strings.Join(run.ToolVersions, " · "))
@@ -406,4 +406,12 @@ func workTime(raw string) string {
 		return stamp.Local().Format("2006-01-02 15:04:05")
 	}
 	return raw
+}
+
+// runVariant labels the env variant a run recorded; "none" is the base env.
+func runVariant(v string) string {
+	if v == "none" || v == "" {
+		return "Base env"
+	}
+	return v
 }

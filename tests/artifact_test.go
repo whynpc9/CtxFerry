@@ -32,7 +32,7 @@ func artifactData[T any](t *testing.T, r testcli.Response) T {
 
 func artifactAddArgs(file string) []string {
 	return []string{"artifact", "add", file, "--json", "--type=application/json", "--sensitivity=internal",
-		"--source-revision=source-rev", "--dirty=true", "--diff-id=diff-42", "--profile=dev",
+		"--source-revision=source-rev", "--dirty=true", "--diff-id=diff-42", "--variant=dev",
 		"--tool=go@1.27.4", "--input=dataset:v3", "--input=model:abc", "--command=go", "--command=test",
 		"--command=-count=1", "--exit-code=1", "--summary=One test failed", "--completed=unit", "--uncompleted=integration"}
 }

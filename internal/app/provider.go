@@ -2,12 +2,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
-	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/provider"
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
@@ -177,8 +177,9 @@ func (a App) loginProvider(ctx context.Context, key provider.SessionKey) (Provid
 	return out, nil
 }
 
-// NamedProvider is one configured vault connection. Its non-secret defaults
-// are global configuration (provider.<name>); sessions stay on the device.
+// NamedProvider is one configured vault connection. Its non-secret settings
+// are a workspace-scoped provider record (ADR 0003); sessions stay on the
+// device.
 type NamedProvider struct {
 	Provider    string `json:"provider"`
 	Method      string `json:"method"`
@@ -195,6 +196,18 @@ type ProviderList struct {
 	Providers []ProviderEntry `json:"providers"`
 }
 
+// providerRecord is the published payload of a provider record.
+type providerRecord struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	NamedProvider
+}
+
+// providerID is deterministic, so two devices adding one name write one record.
+func providerID(workspace, name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("ctxferry/provider/"+workspace+"/"+name)).String()
+}
+
 func validateNamedProvider(name string, p NamedProvider) error {
 	if !resourceName.MatchString(name) || !resourceToken.MatchString(p.Provider) || !resourceToken.MatchString(p.Method) ||
 		p.ProjectID != "" && !fieldText(p.ProjectID) || p.Environment != "" && !fieldText(p.Environment) || (p.ProjectID == "") != (p.Environment == "") {
@@ -203,31 +216,54 @@ func validateNamedProvider(name string, p NamedProvider) error {
 	return nil
 }
 
-// namedProviders reads every provider.<name> from global configuration.
-func namedProviders(ctx context.Context, q rowQuerier) (map[string]NamedProvider, error) {
-	var workspace string
-	if err := q.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
+func validProviderRecord(workspace, id string, p providerRecord) bool {
+	return p.ID == id && id == providerID(workspace, p.Name) && validateNamedProvider(p.Name, p.NamedProvider) == nil
+}
+
+func saveProvider(ctx context.Context, c *sql.Conn, p providerRecord) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = c.ExecContext(ctx, `INSERT INTO providers VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,payload=excluded.payload`, p.ID, p.Name, string(raw))
+	return err
+}
+
+func readProviders(ctx context.Context, q projectReader) ([]providerRecord, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id,payload FROM providers WHERE "+live("providers.id")+" ORDER BY name")
+	if err != nil {
 		return nil, err
 	}
-	v, _, err := loadConfiguration(ctx, q, configID(workspace, Scope{"workspace", workspace}, ""))
+	defer rows.Close()
+	out := []providerRecord{}
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		var p providerRecord
+		if err := strictJSON([]byte(raw), &p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// namedProviders reads every named provider by name.
+func namedProviders(ctx context.Context, q projectReader) (map[string]NamedProvider, error) {
+	list, err := readProviders(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]NamedProvider{}
-	for key, raw := range v.Values {
-		name, ok := strings.CutPrefix(key, "provider.")
-		if !ok {
-			continue
-		}
-		var p NamedProvider
-		if err := strictJSON(raw, &p); err != nil {
-			return nil, err
-		}
-		out[name] = p
+	for _, p := range list {
+		out[p.Name] = p.NamedProvider
 	}
 	return out, nil
 }
 
+// AddProvider creates or updates a named provider in the workspace.
 func (a App) AddProvider(ctx context.Context, name string, p NamedProvider) (ProviderEntry, error) {
 	out := ProviderEntry{Name: name, NamedProvider: p}
 	if err := validateNamedProvider(name, p); err != nil {
@@ -238,8 +274,45 @@ func (a App) AddProvider(ctx context.Context, name string, p NamedProvider) (Pro
 			return out, err
 		}
 	}
-	raw, _ := json.Marshal(p)
-	_, err := a.ChangeConfiguration(ctx, "", "", ConfigurationChange{Scope: ConfigScope{Kind: scopeGlobal}, Key: "provider." + name, Value: raw})
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+		var workspace string
+		if err := c.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
+			return false, err
+		}
+		record := providerRecord{ID: providerID(workspace, name), Name: name, NamedProvider: p}
+		if err := requireNoConflict(ctx, c, record.ID); err != nil {
+			return false, err
+		}
+		// The ID derives from the name, so a provider deleted by a workspace
+		// restore keeps its tombstone; a new row would stay hidden behind it.
+		var deleted bool
+		if err := c.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sync_tombstones WHERE id=?)", record.ID).Scan(&deleted); err != nil {
+			return false, err
+		}
+		if deleted {
+			return false, Fail("provider-deleted", "provider "+name+" was deleted from this Workspace, for example by a workspace restore, and its name cannot be reused; add it under another name")
+		}
+		var current string
+		err := c.QueryRowContext(ctx, "SELECT payload FROM providers WHERE id=?", record.ID).Scan(&current)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		raw, _ := json.Marshal(record)
+		if current == string(raw) {
+			return false, nil
+		}
+		return true, saveProvider(ctx, c, record)
+	})
 	return out, err
 }
 
@@ -250,11 +323,10 @@ func (a App) ListProviders(ctx context.Context) (ProviderList, error) {
 		return out, err
 	}
 	defer db.Close()
-	providers, err := namedProviders(ctx, db)
-	for name, p := range providers {
-		out.Providers = append(out.Providers, ProviderEntry{name, p})
+	providers, err := readProviders(ctx, db)
+	for _, p := range providers {
+		out.Providers = append(out.Providers, ProviderEntry{p.Name, p.NamedProvider})
 	}
-	slices.SortFunc(out.Providers, func(a, b ProviderEntry) int { return strings.Compare(a.Name, b.Name) })
 	return out, err
 }
 

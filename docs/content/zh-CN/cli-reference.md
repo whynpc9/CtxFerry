@@ -50,41 +50,30 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry device list` | — | 列出 Workspace 的设备及其操作系统、架构和标签。 |
 | `ctxferry device tag add\|remove <tag...>` | — | 添加或移除此设备的能力标签。操作系统和架构标签是隐式的。 |
 
-## Context 和配置
+## Context 和 env
 
 ### `context`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global>`、`--local`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题和摘要，除非再次传入。`--local` 让文档只保留在此设备上。 |
-| `ctxferry context show` | `--profile <name>`、`--cursor <cursor>`、`--explain`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、偏好、Profile，以及 Resource 和文档索引。 |
+| `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global>`、`--local`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。`--local` 让文档只保留在此设备上；`--overlay` 让它成为私有 AGENTS.md 叠加层的一部分。 |
+| `ctxferry context inject` | — | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。只读且离线。 |
+| `ctxferry context show` | `--variant <name>`、`--cursor <cursor>`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、执行信息、设备，以及 Resource 和文档索引。 |
 | `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 读取文档：依次查找 project 作用域、Project 的标签和 global。 |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
 | `ctxferry context delete <name>` | `--scope <scope>`、`--if-revision <revision>` | 删除文档。 |
 | `ctxferry context restore <document-uuid>` | `--from-commit <sha>`、`--if-revision <revision>` | 从必需的祖先提交恢复已同步的删除。 |
 | `ctxferry context import <file>` | `--scan`、`--name <name>`、`--title <title>`、`--scope <scope>`、`--local`、`--accept-field <field>`（可重复） | 经凭据扫描后导入 Markdown 笔记。`--scan` 只报告发现项。 |
 
-### `config`
+### `env`
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry config set <key> <value>` | `--scope <global\|tag:<name>\|project\|profile:<name>\|local>` | 在一个作用域（默认 `project`）设置 `workflow.*`、`agent.*` 或 `env.<NAME>`。使用全局 `--json` 时，有效的 JSON 值按 JSON 存储。 |
-| `ctxferry config unset <key>` | `--scope <scope>` | 从一个作用域移除一个键。 |
-| `ctxferry config show` | `--profile <name>`、`--explain` | 显示生效值及其作用域；`--explain` 还会列出每个值覆盖的作用域。 |
+| `ctxferry env set <NAME> <template>` | `--variant <name>`、`--branch <glob>`（可重复） | 设置 Project env 或某个变体的一个条目。`--branch` 替换变体的分支模式；与 `--variant` 一起使用时可以不带名称和模板。 |
+| `ctxferry env unset <NAME...>` | `--variant <name>` | 移除条目。带 `--variant` 且不带名称时删除该变体。 |
+| `ctxferry env list` | `--variant <name>` | 显示基础 env、各个变体、此处生效的变体以及生效的 env。 |
 
-### `profile`
-
-| 命令 | 命令专用参数 | 用途 |
-| --- | --- | --- |
-| `ctxferry profile create <name>` | — | 创建 Project Profile。 |
-| `ctxferry profile list` | — | 列出 Profile 和当前生效的 Profile。 |
-| `ctxferry profile select <name>` | — | 为当前检出目录选择 Profile。 |
-| `ctxferry profile clear` | — | 清除当前检出目录的 Profile 选择。 |
-| `ctxferry profile env set <NAME> <template>` | `--profile <name>` | 设置一个环境变量模板。不带 `--profile` 时编辑生效 Profile；Project 没有 Profile 时创建 `default`。 |
-| `ctxferry profile env unset <NAME...>` | `--profile <name>` | 移除环境变量条目。 |
-| `ctxferry profile branch set [pattern...]` | `--profile <name>` | 替换分支模式；不传模式则清除。 |
-
-占位符和 Profile 解析请参阅 [Profile、Resource 与 exec](profiles-and-resources.md)。
+占位符和变体解析请参阅 [env、Resource 与 exec](env-and-resources.md)。
 
 ## Resource、凭据和执行
 
@@ -92,11 +81,10 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry resource add <name>` | `--endpoint <uri>`（可重复）、`--parent <name>`、`--purpose <text>`、`--tag <tag>`（可重复）、`--requires-tag <tag>`（可重复）、`--attr <key=value>`（可重复）、`--local` | 创建或更新 Resource。 |
-| `ctxferry resource list` | `--tag <tag>` | 列出 Project 的 Resource。 |
-| `ctxferry resource inspect <name>` | — | 显示 Resource、其父 Resource、合并后的属性、此设备的路由和探测历史，不建立连接。 |
-| `ctxferry resource route <name> [endpoint]` | `--proxy <host:port>`、`--clear` | 设置或清除此设备的端点和代理。 |
-| `ctxferry resource check <name>` | — | 向解析出的端点打开一个 TCP 连接，并记录一条 Observation。 |
+| `ctxferry resource add <name>` | `--endpoint <uri>`、`--parent <name>`、`--purpose <text>`、`--attr <key=value>`（可重复）、`--local` | 用一个不含凭据的服务 URI（或父 URI 下的路径）创建或更新 Resource。 |
+| `ctxferry resource list` | — | 列出 Project 的 Resource。 |
+| `ctxferry resource inspect <name>` | — | 显示 Resource、其父 Resource、合并后的属性及其在此设备上的生效端点，不建立连接。 |
+| `ctxferry resource override <name> [endpoint]` | `--clear` | 设置或清除此设备上该 Resource 的端点。 |
 
 ### `provider` 和 `secret`
 
@@ -107,8 +95,8 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry provider login <name>` | — | 在此 Device 上验证命名 Provider 的身份。 |
 | `ctxferry secret bind <alias>` | `--from <reference>`、`--resource <name>`、`--purpose <text>`、`--confirm-each-run` | 将别名绑定到确切的 Provider 条目，可以是独立的，也可以属于某个 Resource。 |
 | `ctxferry secret list` | — | 列出 SecretBinding，不联系 Provider。 |
-| `ctxferry secret status [alias]` | `--profile <name>` | 在此 Device 上检查生效 Profile 的 Secret，或一个别名（`<alias>` 或 `<resource>:<alias>`），不返回值。 |
-| `ctxferry secret import-env <file>` | `--from <reference-without-key>`、`--field <name>`（可重复）、`--resource <name>`、`--set-env`、`--confirm-each-run`、`--recover <field>`（可重复）、`--scan-only` | 根据 env 文件字段创建 Provider 条目并绑定它们。 |
+| `ctxferry secret status [alias]` | `--variant <name>` | 在此 Device 上检查 env 在此处交付的 Secret，或一个别名（`<alias>` 或 `<resource>:<alias>`），不返回值。 |
+| `ctxferry secret import-env <file>` | `--from <reference-without-key>`、`--field <name>`（可重复）、`--resource <name>`、`--set-env`、`--variant <name>`、`--confirm-each-run`、`--recover <field>`（可重复）、`--scan-only` | 根据 env 文件字段创建 Provider 条目并绑定它们。 |
 
 引用格式为 `infisical://<provider>[/<project>/<env>][/<path>]#<key>` 和 `bitwarden://<provider>/<item-uuid>`。Secret 值和 Provider 会话不会同步。
 
@@ -116,9 +104,9 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry exec -- <program> [args...]` | `--profile <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Profile 的环境运行程序。`--` 之后的参数是数组，绝不是 shell 字符串。 |
-| `ctxferry trust preview` | `--profile <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
-| `ctxferry trust enable` | `--profile <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
+| `ctxferry exec -- <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。`--` 之后的参数是数组，绝不是 shell 字符串。 |
+| `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
+| `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |
 
 文本输出流式转发子进程输出；`--json` 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件。转发输出中已交付的值会替换为 `[REDACTED]`，但程序仍能读取、打印、编码或外泄这些值。启用信任前请参阅[凭据](credentials.md#执行信任)。
@@ -134,8 +122,9 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry skill apply <name>` | `--target <codex\|claude-code>`、`--symlink` | 在用户级安装或继续安装固定的 Skill。 |
 | `ctxferry skill update <name>` | `--ref <commit-or-tag>`、`--license <identifier>`、`--target <codex\|claude-code>`、`--confirm <token>` | 预览显式 pin 变更；只有提供该精确预览的确认信息才会应用。 |
 | `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`、`--confirm <token>` | 预览或确认恢复先前安装的 Skill。 |
-| `ctxferry skill bootstrap install` | `--dry-run`、`--force` | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，并从 `~/.claude/skills/ctxferry` 链接到它。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
-| `ctxferry skill bootstrap uninstall` | `--dry-run`、`--force` | 移除两个 bootstrap 入口。`--force` 也会移除非 bootstrap 安装的 `ctxferry` Skill。 |
+| `ctxferry skill bootstrap install` | `--dry-run`、`--force`、`--instructions`、`--hook` | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，从 `~/.claude/skills/ctxferry` 链接到它，并打印托管说明。`--instructions` 把说明写入 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`；`--hook` 还会安装 Claude Code SessionStart hook。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
+| `ctxferry skill bootstrap uninstall` | `--dry-run`、`--force` | 移除 Skill 入口、托管说明和 hook。`--force` 也会移除非 bootstrap 安装的 `ctxferry` Skill。 |
+| `ctxferry hook install\|uninstall <target>` | `--dry-run` | 添加或移除把 `ctxferry context inject` 作为 SessionStart hook。目标为 `claude-code`。 |
 | `ctxferry skill group set <group> [name...]` | — | 替换 `global`、`project:<project>` 或 `capability:<name>` Skill 选择。 |
 
 `--local` 和 `--git` 表示可替代的包来源。Git 引用必须是完整 commit 哈希或 `refs/tags/<release>`。默认 Git 子目录是仓库根目录。投影和确认示例请参阅 [Skill 和 Artifact](skills-and-artifacts.md)。
@@ -144,7 +133,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry artifact add <file>` | `--run <uuid>`、`--command <argv-element>`（可重复）、`--source-revision <revision>`、`--diff-id <id>`、`--dirty=<true\|false>`、`--exit-code <code>`、`--profile <name\|none>`、`--input <identity>`（可重复）、`--tool <tool-and-version>`（可重复）、`--completed <scope>`（可重复）、`--uncompleted <scope>`（可重复）、`--summary <text>`、`--sensitivity <public\|internal\|sensitive>`、`--type <media-type>` | 为新运行或现有运行注册一个文件，包括其来源和载荷元数据。 |
+| `ctxferry artifact add <file>` | `--run <uuid>`、`--command <argv-element>`（可重复）、`--source-revision <revision>`、`--diff-id <id>`、`--dirty=<true\|false>`、`--exit-code <code>`、`--variant <name\|none>`、`--input <identity>`（可重复）、`--tool <tool-and-version>`（可重复）、`--completed <scope>`（可重复）、`--uncompleted <scope>`（可重复）、`--summary <text>`、`--sensitivity <public\|internal\|sensitive>`、`--type <media-type>` | 为新运行或现有运行注册一个文件，包括其来源和载荷元数据。 |
 | `ctxferry artifact list` | `--run <uuid>` | 列出 Project 的 Artifact，也可只列出一个运行的 Artifact。 |
 | `ctxferry artifact inspect <artifact-uuid>` | — | 显示 Artifact manifest。 |
 | `ctxferry artifact fetch <artifact-uuid>` | `-o <path>`、`--output <path>` | 验证载荷并复制到一个新的目标文件。输出参数为必需项。 |
@@ -186,6 +175,6 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖及 Resource 观察。 |
+| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖，以及每个 Resource 在此设备上的端点。 |
 
 `doctor` 可以离线工作，不会初始化或迁移缺失的 catalog、探测 Resource，也不会执行实时 Git 或 Provider 身份验证。命令成功不代表报告的每项能力都健康；请检查[诊断](diagnostics.md)中的各项检查结果。

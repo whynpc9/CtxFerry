@@ -555,7 +555,7 @@ type scopeItem struct {
 	icon  *ui.SVG
 }
 
-// scopeBar states exactly which Project, Checkout, Profile and other IDs
+// scopeBar states exactly which Project, Checkout, variant and other IDs
 // the page is scoped to. It is an unboxed context line under the title:
 // sentence-case labels, values, quiet IDs and hairline separators.
 func scopeBar(c *ui.Context, items []scopeItem, trailing func()) ui.Element {

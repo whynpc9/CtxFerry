@@ -105,7 +105,7 @@ export const landingCopy = {
         label: "Work in a project",
         links: [
           ["context", "Write and retrieve Context"],
-          ["profiles-and-resources", "Run commands with Profiles and Resources"],
+          ["env-and-resources", "Run commands with env and Resources"],
           ["credentials", "Use credential references"],
           ["skills-and-artifacts", "Install Skills and file Artifacts"],
         ],
@@ -169,7 +169,7 @@ export const landingCopy = {
         label: "在项目中工作",
         links: [
           ["context", "编写和检索 Context"],
-          ["profiles-and-resources", "使用 Profile 和 Resource 运行命令"],
+          ["env-and-resources", "使用 env 和 Resource 运行命令"],
           ["credentials", "使用凭据引用"],
           ["skills-and-artifacts", "安装 Skill 和归档 Artifact"],
         ],

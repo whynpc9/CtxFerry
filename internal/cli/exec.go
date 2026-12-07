@@ -15,18 +15,19 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-const execHelp = `Run a command in the current checkout with the Profile's environment.
+const execHelp = `Run a command in the current checkout with the Project's env.
 
-The Profile is --profile, else the checkout's selected Profile, else the one
-whose branch patterns match the current branch, else the Profile named default.
-The child receives a neutral base environment plus config env.* values and the
-Profile's rendered env templates; {{res.<name>.url}}, {{secret.<alias>}} and
-similar placeholders resolve through this device's routes and provider logins.
+The child receives a neutral base environment plus the Project's rendered env
+templates (ctxferry env list). A variant overlays them: --variant, else the one
+variant whose branch patterns match the current branch, else none. Placeholders
+such as {{res.<name>.url}} and {{secret.<alias>}} resolve through Resource
+endpoints, this device's overrides and provider logins.
 
---use k=<resource>[:<binding>] exports CTXFERRY_USE_<K>_ENDPOINT, _HOST, _PORT,
-_URL, _ATTR_<KEY> and, with a binding, _SECRET for this invocation only.
+--use k=<resource>[:<binding>] exports CTXFERRY_USE_<K>_ENDPOINT, _SCHEME,
+_USER, _HOST, _PORT, _PATH, _URL, _ATTR_<KEY> and, with a binding, _SECRET for
+this invocation only.
 
-Secret delivery requires this device to trust the Profile in this repository
+Secret delivery requires this device to trust the Project (and variant) in this repository
 (ctxferry trust preview, then ctxferry trust enable). A confirm-each-run
 binding also needs approval for each run: an interactive terminal prompts, and
 otherwise exec fails with approval-required and a token a human grants with
@@ -40,22 +41,22 @@ working directory is the current directory when it is inside the checkout,
 else the Project root. With --json, exec writes a JSONL stream of start,
 stdout, stderr and result events.`
 
-const execUsage = "use ctxferry exec [--profile <name>] [--use <k>=<resource>[:<binding>]]... -- <program> [args...]"
+const execUsage = "use ctxferry exec [--variant <name>] [--use <k>=<resource>[:<binding>]]... -- <program> [args...]"
 
 func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutput *bool, confirm func(app.ExecConfirmation) bool, onExit func(int)) *cobra.Command {
-	var profiles, uses []string
-	cmd := &cobra.Command{Use: "exec [--profile <p>] [--use <k>=<res>[:<binding>]]... -- <program> [args...]", Short: "Run a command with the Profile's env, routes and secrets", Long: execHelp,
+	var variants, uses []string
+	cmd := &cobra.Command{Use: "exec [--variant <v>] [--use <k>=<res>[:<binding>]]... -- <program> [args...]", Short: "Run a command with the Project's env, Resources and secrets", Long: execHelp,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if cmd.ArgsLenAtDash() != 0 || len(args) == 0 {
 				return app.Fail("usage", execUsage)
 			}
 			return nil
 		}}
-	cmd.Flags().StringArrayVar(&profiles, "profile", nil, "Explicit Profile for this invocation")
+	cmd.Flags().StringArrayVar(&variants, "variant", nil, "Env variant for this invocation")
 	cmd.Flags().StringArrayVar(&uses, "use", nil, "Export a Resource (and binding) as CTXFERRY_USE_<K>_* (repeatable)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return invoke(func(a app.App) (any, error) {
-			profile, err := explicitProfile(profiles)
+			variant, err := explicitVariant(variants)
 			if err != nil {
 				return nil, err
 			}
@@ -63,7 +64,7 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 			if err != nil {
 				return nil, err
 			}
-			plan, err := a.PrepareExec(ctx, app.ExecRequest{Project: *project, CWD: cwd, Profile: profile, Uses: uses, Program: args[0], Argv: args[1:]})
+			plan, err := a.PrepareExec(ctx, app.ExecRequest{Project: *project, CWD: cwd, Variant: variant, Uses: uses, Program: args[0], Argv: args[1:]})
 			if err != nil {
 				return nil, err
 			}
@@ -128,7 +129,7 @@ func renderConfirmation(p *textPage, c app.ExecConfirmation) {
 	}
 	p.line("  Command: %s", strings.Join(words, " "))
 	p.line("  Directory: %s", oneLine(c.Dir))
-	p.field("  Profile", c.Profile)
+	p.field("  Variant", c.Variant)
 	for _, b := range c.Bindings {
 		p.line("  Secret %s via %s, %s", b.Ref, providerLabel(b.ProviderProfile), locatorLabel(b.Locator))
 	}
@@ -142,13 +143,13 @@ func runExec(ctx context.Context, a app.App, cmd *cobra.Command, jsonOutput bool
 	stream := execStream{out: out}
 	stream.mu.Lock()
 	started := false
-	profile := ""
-	if plan.Profile != nil {
-		profile = plan.Profile.Name
+	variant := ""
+	if plan.Variant != nil {
+		variant = plan.Variant.Name
 	}
 	code, err := a.Execute(ctx, plan, confirm, nil, execOutput{&stream, "stdout"}, execOutput{&stream, "stderr"}, func() {
 		started = true
-		stream.emit(execEvent{Type: "start", Project: plan.Project.Slug, Profile: profile, Dir: plan.Dir})
+		stream.emit(execEvent{Type: "start", Project: plan.Project.Slug, Variant: variant, Dir: plan.Dir})
 		stream.mu.Unlock()
 	})
 	if !started {
@@ -183,7 +184,7 @@ const (
 type execEvent struct {
 	Type      string     `json:"type"`
 	Project   string     `json:"project,omitempty"`
-	Profile   string     `json:"profile,omitempty"`
+	Variant   string     `json:"variant,omitempty"`
 	Dir       string     `json:"dir,omitempty"`
 	Data      string     `json:"data,omitempty"`
 	Encoding  string     `json:"encoding,omitempty"`
@@ -259,4 +260,17 @@ func (w execOutput) Write(p []byte) (int, error) {
 		rest = rest[n:]
 	}
 	return len(p), nil
+}
+
+func explicitVariant(names []string) (string, error) {
+	if len(names) > 1 {
+		return "", app.Fail("ambiguous-variant", "choose a single explicit variant")
+	}
+	if len(names) == 1 {
+		if names[0] == "" {
+			return "", app.Fail("invalid-variant", "variant name must not be empty")
+		}
+		return names[0], nil
+	}
+	return "", nil
 }

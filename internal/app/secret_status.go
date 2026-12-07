@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/whynpc9/CtxFerry/internal/provider"
@@ -15,7 +14,7 @@ import (
 type SecretStatus struct {
 	Ref              string                        `json:"ref"`
 	Binding          *SecretBinding                `json:"binding"`
-	RouteStatus      string                        `json:"routeStatus,omitempty"`
+	EndpointStatus   string                        `json:"endpointStatus,omitempty"`
 	Authenticated    *bool                         `json:"authenticated"`
 	EntryRetrievable *bool                         `json:"entryRetrievable"`
 	Authentication   *provider.Authentication      `json:"authentication"`
@@ -25,27 +24,27 @@ type SecretStatus struct {
 
 type SecretStatusReport struct {
 	Project  Project          `json:"project"`
-	Profile  *SelectedProfile `json:"profile"`
+	Variant  *SelectedVariant `json:"variant"`
 	DeviceID string           `json:"deviceId"`
 	Secrets  []SecretStatus   `json:"secrets"`
 	Ready    bool             `json:"ready"`
 }
 
 // StatusSecret checks one binding (alias or resource:alias), or every binding
-// the effective Profile's env references.
-func (a App) StatusSecret(ctx context.Context, selector, cwd, profile, ref string) (SecretStatusReport, error) {
+// the Project's effective env (with its variant) references.
+func (a App) StatusSecret(ctx context.Context, selector, cwd, variant, ref string) (SecretStatusReport, error) {
 	out := SecretStatusReport{Secrets: []SecretStatus{}}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err
 	}
-	loc, err := configLocation(ctx, db, selector, cwd)
+	loc, err := locateProject(ctx, db, selector, cwd)
 	if err != nil {
 		db.Close()
 		return out, err
 	}
 	out.Project, out.DeviceID = loc.project, loc.device.ID
-	statuses, err := readSecretStatuses(ctx, db, loc, profile, ref, &out)
+	statuses, err := readSecretStatuses(ctx, db, loc, variant, ref, &out)
 	db.Close()
 	if err != nil {
 		return out, err
@@ -70,9 +69,9 @@ func (a App) StatusSecret(ctx context.Context, selector, cwd, profile, ref strin
 	return out, nil
 }
 
-func readSecretStatuses(ctx context.Context, db projectReader, loc configurationLocation, profile, ref string, out *SecretStatusReport) ([]SecretStatus, error) {
+func readSecretStatuses(ctx context.Context, db projectReader, loc projectLocation, variant, ref string, out *SecretStatusReport) ([]SecretStatus, error) {
 	var err error
-	if out.Profile, err = resolveProfile(ctx, db, loc, profile); err != nil {
+	if out.Variant, err = resolveVariant(loc.project, variant, loc.branch); err != nil {
 		return nil, err
 	}
 	resources, err := projectResources(ctx, db, loc.project.ID)
@@ -86,16 +85,9 @@ func readSecretStatuses(ctx context.Context, db projectReader, loc configuration
 	refs := []string{}
 	if ref != "" {
 		refs = append(refs, ref)
-	} else if out.Profile != nil {
-		profiles, err := projectProfiles(ctx, db, loc.workspace, loc.project.ID)
-		if err != nil {
-			return nil, err
-		}
-		if i := slices.IndexFunc(profiles, func(p Profile) bool { return p.ID == out.Profile.ID }); i >= 0 {
-			refs = profiles[i].Secrets
-		}
+	} else {
+		_, refs = envReferences(effectiveEnv(loc.project, out.Variant))
 	}
-	deviceTags := currentDeviceTags(loc.device)
 	statuses := []SecretStatus{}
 	for _, r := range refs {
 		s := SecretStatus{Ref: r, Capabilities: []provider.MethodCapabilities{}}
@@ -109,8 +101,8 @@ func readSecretStatuses(ctx context.Context, db projectReader, loc configuration
 				continue
 			}
 			id = res.ID
-			if v, err := viewResource(ctx, db, loc.device.ID, deviceTags, resources, res); err == nil {
-				s.RouteStatus = v.route.Status
+			if v, err := viewResource(ctx, db, loc.device.ID, resources, res); err == nil {
+				s.EndpointStatus = v.endpoint.Status
 			}
 		}
 		b, err := findBinding(bindings, resources, id, alias)

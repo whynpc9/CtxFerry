@@ -89,12 +89,13 @@ type DoctorResources struct {
 	Items []DoctorResource `json:"items"`
 }
 
+// DoctorResource is one Resource's effective endpoint on this device.
+// CtxFerry never probes reachability: networks are the OS's concern.
 type DoctorResource struct {
-	ID              string     `json:"id"`
-	Route           string     `json:"route"`
-	TCPReachability string     `json:"tcpReachability"`
-	TCPObservedAt   *time.Time `json:"tcpObservedAt"`
-	ServiceIdentity string     `json:"serviceIdentity"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+	Source   string `json:"source,omitempty"`
 }
 
 const syncStaleAfter = 24 * time.Hour
@@ -266,16 +267,16 @@ func (a App) doctorProject(ctx context.Context, db *sql.DB, selector string, loc
 	if err != nil {
 		r.CredentialStore, _ = a.doctorCredentialStorage(ctx, nil)
 		r.ProviderAuth.Evidence = "A resolved Project is required to identify provider profiles"
-		r.Resources.Evidence = "A resolved Project is required to inspect resource routes"
+		r.Resources.Evidence = "A resolved Project is required to inspect Resource endpoints"
 		r.PathResolution.CheckoutResolution.Evidence = "A resolved Project is required to resolve its checkout"
 		return
 	}
-	config, configErr := configurationAt(ctx, db, selected, selector != "")
+	config, configErr := locateAt(ctx, db, selected, selector != "")
 	if configErr != nil {
 		r.CredentialStore, _ = a.doctorCredentialStorage(ctx, nil)
-		r.ProviderAuth.Evidence = "Could not access Project configuration"
-		r.Resources.Evidence = "Could not access Project configuration"
-		r.PathResolution.CheckoutResolution.Evidence = "Could not access Project configuration"
+		r.ProviderAuth.Evidence = "Could not access the Project"
+		r.Resources.Evidence = "Could not access the Project"
+		r.PathResolution.CheckoutResolution.Evidence = "Could not access the Project"
 		return
 	}
 
@@ -284,7 +285,7 @@ func (a App) doctorProject(ctx context.Context, db *sql.DB, selector string, loc
 	r.ProviderAuth, r.CredentialStore = a.doctorProviderAuth(ctx, db, config)
 }
 
-func (p *DoctorPaths) readCheckout(ctx context.Context, db *sql.DB, loc configurationLocation, cwd string, explicit bool) {
+func (p *DoctorPaths) readCheckout(ctx context.Context, db *sql.DB, loc projectLocation, cwd string, explicit bool) {
 	checkout, err := requireCheckout(ctx, db, loc, cwd, explicit)
 	switch {
 	case err == nil:
@@ -311,7 +312,7 @@ func (a App) doctorCredentialStorage(ctx context.Context, keys []provider.Sessio
 	return DoctorCheck{string(state), evidence}, entries
 }
 
-func (a App) doctorProviderAuth(ctx context.Context, db *sql.DB, loc configurationLocation) (DoctorProviders, DoctorCheck) {
+func (a App) doctorProviderAuth(ctx context.Context, db *sql.DB, loc projectLocation) (DoctorProviders, DoctorCheck) {
 	out := DoctorProviders{Profiles: []DoctorProvider{}}
 	list, err := listProjectSecrets(ctx, db, loc.project)
 	if err != nil {
@@ -384,25 +385,18 @@ func (a App) doctorProviderProfile(key provider.SessionKey, storage DoctorCheck,
 }
 
 func doctorResources(ctx context.Context, db *sql.DB, project *Project, cwd string) DoctorResources {
-	out := DoctorResources{DoctorCheck: DoctorCheck{"available", "Read local resource routes and recorded reachability"}, Items: []DoctorResource{}}
+	out := DoctorResources{DoctorCheck: DoctorCheck{"available", "Read each Resource's effective endpoint on this device"}, Items: []DoctorResource{}}
 	resources, err := projectResources(ctx, db, project.ID)
 	if err != nil {
 		out.DoctorCheck = DoctorCheck{"unknown", "Could not read Project resources"}
 		return out
 	}
-	root := ""
-	if loc, err := resolveCheckout(ctx, db, *project, cwd, false); err == nil {
-		root = loc.Root
-	}
 	for _, resource := range resources {
-		fact := DoctorResource{ID: resource.ID, Route: "unknown", TCPReachability: "unknown", ServiceIdentity: "unknown"}
-		detail, err := resourceDetail(ctx, db, project.ID, cwd, resource.ID)
-		if err == nil {
-			fact.Route = detail.Route.Status
-			if obs, err := latestObservation(ctx, db, detail, root); err == nil && obs != nil {
-				if stamp, err := time.Parse(time.RFC3339Nano, obs.ObservedAt); err == nil {
-					fact.TCPReachability, fact.TCPObservedAt = obs.Status, &stamp
-				}
+		fact := DoctorResource{ID: resource.ID, Name: resource.Identity, Endpoint: "unknown"}
+		if detail, err := resourceDetail(ctx, db, project.ID, cwd, resource.ID); err == nil {
+			fact.Endpoint, fact.Source = detail.Endpoint.URI, detail.Endpoint.Source
+			if detail.Endpoint.Status != "resolved" {
+				fact.Endpoint = detail.Endpoint.Status
 			}
 		}
 		out.Items = append(out.Items, fact)

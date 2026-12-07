@@ -124,7 +124,7 @@ func (d *desktop) backupScope(c *ui.Context) {
 		ui.Grid(c).ColumnTracks(ui.Fr(1.2), ui.Fr(1), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Gap(sp2).Children(func() {
 				overline(c, "ALWAYS INCLUDED")
-				backupScopeLine(c, icDatabase, "Workspace, Projects, shared records, Context and Configuration")
+				backupScopeLine(c, icDatabase, "Workspace, Projects with their env, shared records, Context and providers")
 				backupScopeLine(c, icSkill, "Skill pins, approvals and sources")
 				backupScopeLine(c, icSync, "Queue state, conflicts, blocked records and tombstones")
 				backupScopeLine(c, icCommit, "Git history to "+valueOr(shortCommit(d.data.Sync.Head), "the confirmed head, when one exists"))
@@ -134,7 +134,7 @@ func (d *desktop) backupScope(c *ui.Context) {
 				ui.Checkbox(c, &s.includeLocal, "Local-only data on "+d.data.Device.Name).Disabled(s.backupReview).OnChange(func() {
 					s.backupReview, s.backupAck = false, false
 				})
-				muted(c, "Checkout bindings and paths, Profile selections, subscriptions, local overrides, routes, observations, run records and available artifact bytes.")
+				muted(c, "Checkout bindings and paths, subscriptions, endpoint overrides, run records and available artifact bytes.")
 			})
 			ui.Column(c).Gap(sp2).Children(func() {
 				overline(c, "NEVER INCLUDED")
@@ -163,15 +163,15 @@ func (d *desktop) backupExposure(c *ui.Context) {
 		ui.Grid(c).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Gap(sp2).Children(func() {
 				overline(c, "EVERY BACKUP")
-				body(c, "Shared Context documents and Configuration values")
+				body(c, "Shared Context documents and Project env templates")
 				body(c, "Skill pins and their sources")
 				body(c, "Published Git history and its plaintext contents")
 			})
 			ui.Column(c).Gap(sp2).Children(func() {
 				overline(c, localLabel)
 				if d.syncState.includeLocal {
-					body(c, "Checkout paths and Profiles · local overrides")
-					body(c, "Resource routes and observations")
+					body(c, "Checkout paths · subscriptions")
+					body(c, "Resource endpoint overrides")
 					body(c, "Run artifacts and available bytes on this device")
 				} else {
 					muted(c, "Enable the single local-only option to include this group.")
@@ -179,7 +179,7 @@ func (d *desktop) backupExposure(c *ui.Context) {
 			})
 		})
 		ui.Divider(c)
-		strong(c, "Context, Configuration, Skill sources and Git history can contain embedded secrets. Review the original plaintext, not only its manifest.")
+		strong(c, "Context, env templates, Skill sources and Git history can contain embedded secrets. Review the original plaintext, not only its manifest.")
 		muted(c, "Provider-held credential values are never included. Local-only artifact bytes are included only when that option is selected.")
 	})
 }

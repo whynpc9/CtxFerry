@@ -15,11 +15,11 @@ import (
 // may fold different legacy data into it.
 func TestSameRevisionWithDifferentContentConflicts(t *testing.T) {
 	const id, project = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-8000-000000000002"
-	record := func(device string, endpoints ...string) []byte {
+	record := func(device string, endpoint string) []byte {
 		env := publishedEnvelope{SchemaVersion: 1, ID: id, Kind: "resource", WorkspaceID: "0a1b2c3d-0000-4000-8000-000000000003",
 			Scope: Scope{"project", project}, Revision: "0a1b2c3d-0000-4000-8000-0000000000a1", PreviousRevision: "0a1b2c3d-0000-4000-8000-0000000000a0",
 			OperationID: "0a1b2c3d-0000-4000-8000-0000000000a2", Policy: Policy{"shared", "full"},
-			Payload: ResourceSpec{Identity: "db", Endpoints: endpoints, Tags: []string{}, Attributes: map[string]string{}}}
+			Payload: ResourceSpec{Identity: "db", Endpoint: endpoint, Attributes: map[string]string{}}}
 		env.Provenance.DeviceID, env.Provenance.UpdatedAt = device, "2026-01-01T00:00:00Z"
 		b, err := json.Marshal(env)
 		if err != nil {
@@ -150,21 +150,21 @@ func TestPublishedDuplicateBindingsStayEditable(t *testing.T) {
 	}
 }
 
-// A Profile template names a Resource. When this device's definition of
-// that Resource is held, the Profile that names it is held with it rather
-// than published against another device's Resource.
-func TestHeldResourceHoldsTheProfileNamingIt(t *testing.T) {
+// A Project env template names a Resource. When this device's definition of
+// that Resource is held, the Project change that names it is held with it
+// rather than published against another device's Resource.
+func TestHeldResourceHoldsTheEnvNamingIt(t *testing.T) {
 	ctx := t.Context()
 	remote := newMemoryRemote()
 	first := publishWorkspace(t, remote)
 	second := joinWorkspace(t, remote)
 	for i, a := range []App{first, second} {
-		in := ResourceInput{Name: "db", Purpose: "Database", Endpoints: []string{"tcp://db" + string(rune('a'+i)) + ".internal:5432"}}
+		in := ResourceInput{Name: "db", Purpose: "Database", Endpoint: "tcp://db" + string(rune('a'+i)) + ".internal:5432"}
 		if _, err := a.AddResource(ctx, "shared", "", in); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := second.ChangeProfile(ctx, "shared", "", "dev", ProfileChange{Create: true, SetEnv: map[string]string{"DATABASE_URL": "{{res.db.url}}"}}); err != nil {
+	if _, err := second.ChangeEnv(ctx, "shared", "", EnvChange{Set: map[string]string{"DATABASE_URL": "{{res.db.url}}"}}); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
@@ -174,8 +174,8 @@ func TestHeldResourceHoldsTheProfileNamingIt(t *testing.T) {
 		t.Fatalf("second sync must hold its Resource: %+v %v", r, err)
 	}
 	for path, b := range remote.commits[remote.heads["main"]].files {
-		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "configuration" && len(rec.Config.Env) > 0 {
-			t.Fatalf("the Profile naming the held Resource was published: %s", b)
+		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "project" && len(rec.Project.Env) > 0 {
+			t.Fatalf("the env naming the held Resource was published: %s", b)
 		}
 	}
 }
