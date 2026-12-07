@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -17,23 +16,22 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
-// ResourceSpec is the synced description of one Resource. A child Resource
-// (ParentID set) inherits empty Endpoints and RequiresTags, the parent's
-// device-local route and, shallowly, its Attributes.
+// ResourceSpec is the synced description of one Resource (ADR 0003). Endpoint
+// is one credential-free service URI. A child Resource (ParentID set) with no
+// endpoint inherits its parent's, and one whose endpoint is only a path
+// ("/DMR_BIZ") inherits the parent's scheme, user, host and port with its own
+// path. Attributes are inherited shallowly.
 type ResourceSpec struct {
-	Identity     string            `json:"identity"`
-	ParentID     string            `json:"parentId,omitempty"`
-	Purpose      string            `json:"purpose"`
-	Endpoints    []string          `json:"endpoints"`
-	RequiresTags []string          `json:"requiresTags,omitempty"`
-	Tags         []string          `json:"tags"`
-	Attributes   map[string]string `json:"attributes"`
+	Identity   string            `json:"identity"`
+	ParentID   string            `json:"parentId,omitempty"`
+	Purpose    string            `json:"purpose"`
+	Endpoint   string            `json:"endpoint"`
+	Attributes map[string]string `json:"attributes"`
 }
 
 type Resource struct {
@@ -47,11 +45,10 @@ type Resource struct {
 
 // ResourceEntry is the bounded index entry context show lists.
 type ResourceEntry struct {
-	Identity    string   `json:"identity"`
-	Parent      string   `json:"parent,omitempty"`
-	Tags        []string `json:"tags"`
-	RouteStatus string   `json:"routeStatus"`
-	Purpose     string   `json:"purpose"`
+	Identity string `json:"identity"`
+	Parent   string `json:"parent,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Purpose  string `json:"purpose"`
 }
 
 type ResourceList struct {
@@ -59,42 +56,23 @@ type ResourceList struct {
 	Resources []Resource `json:"resources"`
 }
 
-// ResourceRoute is the effective endpoint of a Resource on this device.
-type ResourceRoute struct {
-	Status      string   `json:"status"`
-	Source      string   `json:"source,omitempty"`
-	Endpoint    string   `json:"endpoint,omitempty"`
-	Proxy       string   `json:"proxy,omitempty"`
-	MissingTags []string `json:"missingTags,omitempty"`
+// ResourceEndpoint is the effective endpoint of a Resource on this device.
+// Status is resolved or missing. Source says where the URI comes from: the
+// Resource, its parent, this device's override or the parent's override.
+type ResourceEndpoint struct {
+	Status string `json:"status"`
+	Source string `json:"source,omitempty"`
+	URI    string `json:"uri,omitempty"`
 }
 
 type ResourceDetail struct {
-	Resource     Resource          `json:"resource"`
-	Parent       *Resource         `json:"parent,omitempty"`
-	Attributes   map[string]string `json:"attributes"`
-	Environment  Environment       `json:"environment"`
-	Route        ResourceRoute     `json:"route"`
-	Observations []Observation     `json:"observations"`
-}
-
-type ObservationScope struct {
-	Kind             string `json:"kind"`
-	Target           string `json:"target"`
-	OS               string `json:"os"`
-	Arch             string `json:"arch"`
-	ResourceRevision string `json:"resourceRevision"`
-}
-
-type Observation struct {
-	ID              string           `json:"id"`
-	ResourceID      string           `json:"resourceId"`
-	DeviceID        string           `json:"deviceId"`
-	Tool            string           `json:"tool"`
-	ObservedAt      string           `json:"observedAt"`
-	Scope           ObservationScope `json:"scope"`
-	Status          string           `json:"status"`
-	ServiceVerified bool             `json:"serviceVerified"`
-	EnvironmentKind string           `json:"environmentKind,omitempty"`
+	Resource    Resource          `json:"resource"`
+	Parent      *Resource         `json:"parent,omitempty"`
+	Attributes  map[string]string `json:"attributes"`
+	Environment Environment       `json:"environment"`
+	Endpoint    ResourceEndpoint  `json:"endpoint"`
+	// Override is this device's own endpoint override, if any.
+	Override string `json:"override,omitempty"`
 }
 
 var resourceToken = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -104,25 +82,41 @@ var resourceToken = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 var resourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 var attributeKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
-var hostLabel = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+var hostLabel = regexp.MustCompile(`^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?$`)
+var uriScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]{0,31}$`)
 
-// Endpoint is a parsed typed URI.
+// pathSchemes name a file or socket instead of a network service.
+var pathSchemes = []string{"file", "unix", "sqlite"}
+
+// defaultPorts fill .port for service URIs that leave the port out.
+var defaultPorts = map[string]string{
+	"http": "80", "https": "443", "mysql": "3306", "mariadb": "3306", "postgres": "5432", "postgresql": "5432",
+	"dm": "5236", "redis": "6379", "rediss": "6379", "mongodb": "27017", "sqlserver": "1433", "mssql": "1433",
+	"oracle": "1521", "amqp": "5672", "amqps": "5671", "ldap": "389", "ldaps": "636", "nats": "4222",
+	"kafka": "9092", "clickhouse": "9000", "ssh": "22", "sftp": "22", "ftp": "21",
+}
+
+// Endpoint is a parsed service URI.
 type Endpoint struct {
 	Scheme string
+	User   string
 	Host   string
 	Port   string
-	// Path is the file or socket path of file:// and unix:// endpoints.
+	// Path is the database or path of a service URI without its leading
+	// slash, or the file or socket path of a path URI.
 	Path string
 	URL  string
 }
 
-// Address is host:port, empty for path endpoints.
+// Address is host:port (host alone without a port), empty for path URIs.
 func (e Endpoint) Address() string {
-	if e.Host == "" {
-		return ""
+	if e.Host == "" || e.Port == "" {
+		return e.Host
 	}
 	return net.JoinHostPort(e.Host, e.Port)
 }
+
+func (e Endpoint) pathScheme() bool { return slices.Contains(pathSchemes, e.Scheme) }
 
 func endpointFail(message string) error { return Fail("invalid-endpoint", message) }
 
@@ -131,123 +125,166 @@ func validPort(port string) bool {
 	return err == nil && n != 0 && strconv.FormatUint(n, 10) == port
 }
 
-// hostKind classifies an endpoint host: loopback, device-local (link-local,
-// single-label, .local, .localhost) or routable. It rejects invalid hosts.
-func hostKind(host string) (string, error) {
+// validHost rejects hosts that cannot identify one machine. Whether the host
+// is reachable from a device is the network's concern, not CtxFerry's.
+func validHost(host string) error {
 	if host == "" {
-		return "", endpointFail("endpoint host is required")
+		return endpointFail("endpoint host is required")
 	}
 	if addr, err := netip.ParseAddr(strings.TrimSuffix(host, ".")); err == nil {
-		addr = addr.Unmap()
-		switch {
-		case addr.IsUnspecified() || addr.IsMulticast():
-			return "", endpointFail("endpoint must identify one host")
-		case addr.IsLoopback():
-			return "loopback", nil
-		case addr.IsLinkLocalUnicast() || addr.Zone() != "":
-			return "device-local", nil
+		if addr = addr.Unmap(); addr.IsUnspecified() || addr.IsMulticast() {
+			return endpointFail("endpoint must identify one host")
 		}
-		return "routable", nil
+		return nil
 	}
 	name := strings.ToLower(strings.TrimSuffix(host, "."))
 	if len(name) > 253 {
-		return "", endpointFail("endpoint host is invalid")
+		return endpointFail("endpoint host is invalid")
 	}
 	for _, label := range strings.Split(name, ".") {
 		if !hostLabel.MatchString(label) {
-			return "", endpointFail("endpoint host is invalid")
+			return endpointFail("endpoint host is invalid")
 		}
 	}
-	switch {
-	case name == "localhost" || strings.HasSuffix(name, ".localhost"):
-		return "loopback", nil
-	case !strings.Contains(name, ".") || strings.HasSuffix(name, ".local"):
-		return "device-local", nil
-	}
-	return "routable", nil
+	return nil
 }
 
-// normalizeEndpoint parses a typed endpoint URI. A bare host:port is a TCP
-// endpoint. Shared endpoints must work across devices: loopback is allowed
-// only as local-tcp:// and file:// paths must be checkout-relative.
+// secretQueryKey names query parameters that carry credentials.
+func secretQueryKey(key string) bool {
+	key = strings.ToLower(key)
+	for _, word := range []string{"pass", "pwd", "secret", "token", "credential", "apikey", "api_key", "api-key", "auth"} {
+		if strings.Contains(key, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeEndpoint parses a service URI and returns its normalized form. A
+// bare host:port is tcp://host:port.
 func normalizeEndpoint(raw string, shared bool) (string, error) {
 	e, err := parseEndpoint(raw, shared)
 	return e.URL, err
 }
 
+// parseEndpoint reads a credential-free service URI: tcp://host:port (and its
+// alias local-tcp://), scheme://[user@]host[:port][/path][?query] such as
+// mysql://root@127.0.0.1:3306/sakila, or a path URI (file://, unix://,
+// sqlite://). Passwords, password-like query parameters and fragments are
+// refused: secrets come from SecretBindings. A shared file or sqlite path must
+// be relative to the checkout; an absolute one belongs in resource override.
 func parseEndpoint(raw string, shared bool) (Endpoint, error) {
-	if raw == "" || len(raw) > 2048 || !plainText(raw, 2048) {
-		return Endpoint{}, endpointFail("endpoint must be a URI of at most 2048 bytes")
+	if raw == "" || len(raw) > 2048 || !plainText(raw, 2048) || strings.ContainsAny(raw, "\n\t") {
+		return Endpoint{}, endpointFail("endpoint must be a single-line URI of at most 2048 bytes")
 	}
 	scheme, rest, ok := strings.Cut(raw, "://")
 	if !ok {
 		scheme, rest = "tcp", raw
 	}
 	scheme = strings.ToLower(scheme)
-	switch scheme {
-	case "tcp", "local-tcp":
-		host, port, err := net.SplitHostPort(rest)
-		if err != nil || !validPort(port) {
-			return Endpoint{}, endpointFail("use tcp://host:port, such as tcp://db.example.com:5432")
-		}
-		kind, err := hostKind(host)
-		if err != nil {
-			return Endpoint{}, err
-		}
-		if scheme == "local-tcp" && kind != "loopback" {
-			return Endpoint{}, endpointFail("local-tcp:// requires a loopback host such as 127.0.0.1, [::1] or localhost")
-		}
-		if scheme == "tcp" && shared && kind != "routable" {
-			return Endpoint{}, endpointFail("shared tcp:// endpoints need a cross-device hostname or IP; use local-tcp:// for a per-device loopback default or a device-local resource route")
-		}
-		host = strings.ToLower(strings.TrimSuffix(host, "."))
-		return Endpoint{Scheme: scheme, Host: host, Port: port, URL: scheme + "://" + net.JoinHostPort(host, port)}, nil
-	case "http", "https":
-		u, err := url.Parse(raw)
-		if err != nil || u.Opaque != "" || u.Host == "" {
-			return Endpoint{}, endpointFail("use an absolute http:// or https:// URL")
-		}
-		if u.User != nil || u.Fragment != "" || strings.Contains(raw, "#") {
-			return Endpoint{}, endpointFail("URL endpoints must not contain credentials or a fragment")
-		}
-		host, port := u.Hostname(), u.Port()
-		kind, err := hostKind(host)
-		if err != nil {
-			return Endpoint{}, err
-		}
-		if shared && kind != "routable" {
-			return Endpoint{}, endpointFail("shared URL endpoints need a cross-device hostname or IP; use a device-local resource route")
-		}
-		if port == "" {
-			port = map[string]string{"http": "80", "https": "443"}[scheme]
-		} else if !validPort(port) {
-			return Endpoint{}, endpointFail("URL port is invalid")
-		}
-		u.Scheme, u.Host = scheme, strings.ToLower(u.Host)
-		return Endpoint{Scheme: scheme, Host: strings.ToLower(host), Port: port, URL: u.String()}, nil
-	case "file", "unix":
+	if !uriScheme.MatchString(scheme) {
+		return Endpoint{}, endpointFail("endpoint scheme must be a lowercase URI scheme such as tcp, postgres or file")
+	}
+	switch {
+	case slices.Contains(pathSchemes, scheme):
 		p := rest
 		if p == "" || strings.ContainsAny(p, "?#\\") {
 			return Endpoint{}, endpointFail(scheme + ":// requires a slash-separated path")
 		}
 		if strings.HasPrefix(p, "/") {
 			// file:///abs/path and unix:///abs/path name device paths.
-			if shared && scheme == "file" {
-				return Endpoint{}, endpointFail("shared file:// endpoints must be checkout-relative; use a device-local resource route for an absolute path")
+			if shared && scheme != "unix" {
+				return Endpoint{}, endpointFail("shared " + scheme + ":// endpoints must be checkout-relative; set an absolute path with ctxferry resource override")
 			}
 			p = path.Clean(p)
 		} else if p = path.Clean(p); !portablePath(p) || p == "." {
 			return Endpoint{}, endpointFail(scheme + ":// path must be relative to the checkout without . or .. segments")
 		}
 		return Endpoint{Scheme: scheme, Path: p, URL: scheme + "://" + p}, nil
+	case scheme == "tcp" || scheme == "local-tcp":
+		host, port, err := net.SplitHostPort(rest)
+		if err != nil || !validPort(port) {
+			return Endpoint{}, endpointFail("use tcp://host:port, such as tcp://db.example.com:5432")
+		}
+		if err := validHost(host); err != nil {
+			return Endpoint{}, err
+		}
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		return Endpoint{Scheme: scheme, Host: host, Port: port, URL: scheme + "://" + net.JoinHostPort(host, port)}, nil
 	}
-	return Endpoint{}, endpointFail("endpoint scheme must be tcp, local-tcp, http, https, file or unix")
+	u, err := url.Parse(scheme + "://" + rest)
+	if err != nil || u.Opaque != "" || u.Host == "" {
+		return Endpoint{}, endpointFail("use a service URI such as " + scheme + "://user@host:port/database")
+	}
+	if u.Fragment != "" || strings.Contains(raw, "#") {
+		return Endpoint{}, endpointFail("service URIs must not contain a fragment")
+	}
+	e := Endpoint{Scheme: scheme}
+	if u.User != nil {
+		if _, has := u.User.Password(); has {
+			return Endpoint{}, endpointFail("service URIs must not contain a password; bind it with ctxferry secret bind and reference {{secret.<alias>}}")
+		}
+		if e.User = u.User.Username(); e.User == "" || !fieldText(e.User) {
+			return Endpoint{}, endpointFail("service URI user is invalid")
+		}
+	}
+	for key, values := range u.Query() {
+		if secretQueryKey(key) || slices.ContainsFunc(values, secretLike) {
+			return Endpoint{}, endpointFail("service URIs must not carry credentials in query parameter " + key + "; bind them with ctxferry secret bind")
+		}
+	}
+	host, port := u.Hostname(), u.Port()
+	if err := validHost(host); err != nil {
+		return Endpoint{}, err
+	}
+	if port != "" && !validPort(port) {
+		return Endpoint{}, endpointFail("endpoint port is invalid")
+	}
+	u.Host = strings.ToLower(u.Host)
+	e.Host, e.Port = strings.ToLower(host), port
+	if e.Port == "" {
+		e.Port = defaultPorts[scheme]
+	}
+	e.Path = strings.TrimPrefix(u.Path, "/")
+	e.URL = u.String()
+	return e, nil
 }
 
-// resolvePath anchors a relative file or socket endpoint at the checkout root
-// and gives an absolute one this platform's form. The URL keeps the URI.
+// childPath reads the path-only endpoint of a child Resource ("DMR_BIZ" or
+// "/DMR_BIZ") and returns its stored form, "/DMR_BIZ". ok is false for a
+// full URI.
+func childPath(raw string) (string, bool, error) {
+	if strings.Contains(raw, "://") {
+		return "", false, nil
+	}
+	p := strings.TrimPrefix(raw, "/")
+	if p == "" || len(p) > 1024 || !fieldText(p) || strings.ContainsAny(p, "?#\\ ") || slices.Contains(strings.Split(p, "/"), "..") {
+		return "", true, endpointFail("a child Resource's endpoint is a full URI or a path such as /DMR_BIZ")
+	}
+	return "/" + p, true, nil
+}
+
+// withPath replaces the path of a service URI.
+func withPath(base, p string) (string, error) {
+	e, err := parseEndpoint(base, false)
+	if err != nil {
+		return "", err
+	}
+	if e.pathScheme() || e.Scheme == "tcp" || e.Scheme == "local-tcp" {
+		return "", endpointFail("a path-only child endpoint needs a parent service URI such as dm://user@host:5236, not " + e.Scheme + "://")
+	}
+	u, err := url.Parse(e.URL)
+	if err != nil {
+		return "", endpointFail("parent endpoint is invalid")
+	}
+	u.Path, u.RawPath = p, ""
+	return u.String(), nil
+}
+
+// resolvePath anchors a relative path URI at the checkout root and gives an
+// absolute one this platform's form. The URL keeps the URI.
 func (e Endpoint) resolvePath(root string) Endpoint {
-	if e.Path == "" {
+	if !e.pathScheme() || e.Path == "" {
 		return e
 	}
 	if strings.HasPrefix(e.Path, "/") {
@@ -302,25 +339,19 @@ func validateResourceSpec(spec ResourceSpec, shared bool) error {
 	if !plainText(spec.Purpose, 1024) {
 		return Fail("invalid-resource", "purpose must be plain text of at most 1024 bytes")
 	}
-	if spec.Endpoints == nil || spec.Tags == nil || spec.Attributes == nil {
-		return Fail("invalid-resource", "endpoints, tags and attributes are required")
+	if spec.Attributes == nil {
+		return Fail("invalid-resource", "attributes are required")
 	}
-	if len(spec.Endpoints) > 32 {
-		return Fail("invalid-resource", "set at most 32 endpoints")
-	}
-	seen := map[string]bool{}
-	for _, endpoint := range spec.Endpoints {
-		normalized, err := normalizeEndpoint(endpoint, shared)
-		if err != nil {
+	if spec.Endpoint != "" {
+		if p, pathOnly, err := childPath(spec.Endpoint); pathOnly {
+			if err != nil || spec.ParentID == "" || p != spec.Endpoint {
+				return Fail("invalid-resource", "only a child Resource has a path-only endpoint, stored as /<path>")
+			}
+		} else if normalized, err := normalizeEndpoint(spec.Endpoint, shared); err != nil {
 			return err
+		} else if normalized != spec.Endpoint {
+			return Fail("invalid-resource", "the endpoint must be a normalized URI")
 		}
-		if normalized != endpoint || seen[endpoint] {
-			return Fail("invalid-resource", "endpoints must be distinct normalized URIs")
-		}
-		seen[endpoint] = true
-	}
-	if !validCapabilityTags(spec.Tags) || !validCapabilityTags(spec.RequiresTags) {
-		return Fail("invalid-resource", "tags must be at most 32 distinct lowercase slugs")
 	}
 	if !validAttributes(spec.Attributes) {
 		return Fail("invalid-resource", "attributes need at most 64 keys of letters, digits, _ and - with plain-text values of at most 1024 bytes")
@@ -352,14 +383,12 @@ func resourceRecord(raw []byte) (remoteRecord, error) {
 
 // ResourceInput is resource add: an upsert by name within the Project.
 type ResourceInput struct {
-	Name         string
-	Parent       string
-	Purpose      string
-	Endpoints    []string
-	Tags         []string
-	RequiresTags []string
-	Attributes   map[string]string
-	Local        bool
+	Name       string
+	Parent     string
+	Purpose    string
+	Endpoint   string
+	Attributes map[string]string
+	Local      bool
 }
 
 type ResourceReceipt struct {
@@ -373,24 +402,31 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 	if in.Local {
 		storage = "local-only"
 	}
-	spec := ResourceSpec{Identity: in.Name, Purpose: in.Purpose, Endpoints: []string{}, Tags: sortedSet(in.Tags),
-		RequiresTags: sortedSet(in.RequiresTags), Attributes: map[string]string{}}
-	if len(spec.RequiresTags) == 0 {
-		spec.RequiresTags = nil
-	}
+	spec := ResourceSpec{Identity: in.Name, Purpose: in.Purpose, Attributes: map[string]string{}}
 	maps.Copy(spec.Attributes, in.Attributes)
-	for _, raw := range in.Endpoints {
-		endpoint, err := normalizeEndpoint(raw, !in.Local)
-		if err != nil {
-			return out, err
+	pathOnly := false
+	if in.Endpoint != "" {
+		var err error
+		if in.Parent != "" {
+			spec.Endpoint, pathOnly, err = childPath(in.Endpoint)
+			if err != nil {
+				return out, err
+			}
 		}
-		if !slices.Contains(spec.Endpoints, endpoint) {
-			spec.Endpoints = append(spec.Endpoints, endpoint)
+		if !pathOnly {
+			if spec.Endpoint, err = normalizeEndpoint(in.Endpoint, !in.Local); err != nil {
+				return out, err
+			}
 		}
+	}
+	if in.Parent != "" {
+		// Checked against the parent below; a placeholder passes the shape check.
+		spec.ParentID = uuid.Nil.String()
 	}
 	if err := validateResourceSpec(spec, !in.Local); err != nil {
 		return out, err
 	}
+	spec.ParentID = ""
 	if !in.Local {
 		release, err := a.syncOwner(ctx)
 		if err != nil {
@@ -421,6 +457,11 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 			}
 			if parent.Identity == in.Name {
 				return false, Fail("invalid-resource", "a Resource cannot be its own parent")
+			}
+			if pathOnly && parent.Endpoint != "" {
+				if _, err := withPath(parent.Endpoint, spec.Endpoint); err != nil {
+					return false, err
+				}
 			}
 			spec.ParentID = parent.ID
 		}
@@ -547,7 +588,7 @@ func findResource(resources []Resource, ref string) (Resource, error) {
 	return Resource{}, Fail("ambiguous-resource", "several Resources are named "+ref+"; use the UUID from resource list")
 }
 
-func (a App) ListResources(ctx context.Context, selector, cwd, tag string) (ResourceList, error) {
+func (a App) ListResources(ctx context.Context, selector, cwd string) (ResourceList, error) {
 	out := ResourceList{Resources: []Resource{}}
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
@@ -555,12 +596,7 @@ func (a App) ListResources(ctx context.Context, selector, cwd, tag string) (Reso
 	}
 	defer db.Close()
 	out.Project = project
-	resources, err := projectResources(ctx, db, project.ID)
-	for _, r := range resources {
-		if tag == "" || slices.Contains(r.Tags, tag) {
-			out.Resources = append(out.Resources, r)
-		}
-	}
+	out.Resources, err = projectResources(ctx, db, project.ID)
 	return out, err
 }
 
@@ -569,37 +605,31 @@ type resourceReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// localRoute is this device's override for one Resource.
-type localRoute struct{ endpoint, proxy string }
-
-func readLocalRoute(ctx context.Context, q rowQuerier, device, id string) (*localRoute, error) {
-	var r localRoute
-	err := q.QueryRowContext(ctx, "SELECT endpoint,proxy FROM resource_routes WHERE resource_id=? AND device_id=?", id, device).Scan(&r.endpoint, &r.proxy)
+// readOverride is this device's endpoint override for one Resource, empty
+// when it has none.
+func readOverride(ctx context.Context, q rowQuerier, device, id string) (string, error) {
+	var endpoint string
+	err := q.QueryRowContext(ctx, "SELECT endpoint FROM resource_overrides WHERE resource_id=? AND device_id=?", id, device).Scan(&endpoint)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return "", nil
 	}
-	return &r, err
+	return endpoint, err
 }
 
 // resourceView is a Resource resolved for this device: its parent, merged
-// attributes and effective route.
+// attributes and effective endpoint.
 type resourceView struct {
 	resource   Resource
 	parent     *Resource
 	attributes map[string]string
-	route      ResourceRoute
+	endpoint   ResourceEndpoint
+	override   string
 }
 
-// effectiveRequires returns the tags a Resource requires after inheritance.
-func effectiveRequires(r Resource, parent *Resource) []string {
-	if len(r.RequiresTags) == 0 && parent != nil {
-		return parent.RequiresTags
-	}
-	return r.RequiresTags
-}
-
-// viewResource resolves inheritance and the route of one Resource.
-func viewResource(ctx context.Context, q rowQuerier, device string, deviceTags []string, resources []Resource, r Resource) (resourceView, error) {
+// viewResource resolves inheritance and the effective endpoint of one
+// Resource: this device's override, else the Resource's own URI, else the
+// parent's override or URI, with a path-only child endpoint applied to it.
+func viewResource(ctx context.Context, q rowQuerier, device string, resources []Resource, r Resource) (resourceView, error) {
 	v := resourceView{resource: r, attributes: map[string]string{}}
 	if r.ParentID != "" {
 		i := slices.IndexFunc(resources, func(p Resource) bool { return p.ID == r.ParentID })
@@ -611,92 +641,70 @@ func viewResource(ctx context.Context, q rowQuerier, device string, deviceTags [
 		maps.Copy(v.attributes, parent.Attributes)
 	}
 	maps.Copy(v.attributes, r.Attributes)
-	var missing []string
-	for _, tag := range effectiveRequires(r, v.parent) {
-		if !slices.Contains(deviceTags, tag) {
-			missing = append(missing, tag)
-		}
-	}
-	if len(missing) > 0 {
-		v.route = ResourceRoute{Status: "device-tag-missing", MissingTags: missing}
-		return v, nil
-	}
-	own, err := readLocalRoute(ctx, q, device, r.ID)
-	if err != nil {
+	var err error
+	if v.override, err = readOverride(ctx, q, device, r.ID); err != nil {
 		return v, err
 	}
-	var inherited *localRoute
-	if v.parent != nil && len(r.Endpoints) == 0 {
-		if inherited, err = readLocalRoute(ctx, q, device, v.parent.ID); err != nil {
+	_, pathOnly, _ := childPath(r.Endpoint)
+	pathOnly = pathOnly && r.Endpoint != ""
+	switch {
+	case v.override != "":
+		v.endpoint = ResourceEndpoint{Status: "resolved", Source: "override", URI: v.override}
+	case r.Endpoint != "" && !pathOnly:
+		v.endpoint = ResourceEndpoint{Status: "resolved", Source: "resource", URI: r.Endpoint}
+	case v.parent != nil:
+		base, source := v.parent.Endpoint, "parent"
+		inherited, err := readOverride(ctx, q, device, v.parent.ID)
+		if err != nil {
 			return v, err
 		}
-	}
-	endpoints, source := r.Endpoints, "resource"
-	if len(endpoints) == 0 && v.parent != nil {
-		endpoints, source = v.parent.Endpoints, "parent"
-	}
-	route := ResourceRoute{}
-	switch {
-	case own != nil && own.endpoint != "":
-		route.Endpoint, route.Source = own.endpoint, "device-local"
-	case inherited != nil && inherited.endpoint != "":
-		route.Endpoint, route.Source = inherited.endpoint, "parent-device-local"
-	case len(endpoints) == 1:
-		route.Endpoint, route.Source = endpoints[0], source
-	case len(endpoints) == 0:
-		route.Status = "route-missing"
+		if inherited != "" {
+			base, source = inherited, "parent-override"
+		}
+		if base == "" {
+			v.endpoint = ResourceEndpoint{Status: "missing"}
+			break
+		}
+		if pathOnly {
+			if base, err = withPath(base, r.Endpoint); err != nil {
+				return v, err
+			}
+		}
+		v.endpoint = ResourceEndpoint{Status: "resolved", Source: source, URI: base}
 	default:
-		route.Status = "route-ambiguous"
+		v.endpoint = ResourceEndpoint{Status: "missing"}
 	}
-	if own != nil && own.proxy != "" {
-		route.Proxy = own.proxy
-	} else if inherited != nil && inherited.proxy != "" {
-		route.Proxy = inherited.proxy
-	}
-	if route.Status == "" {
-		route.Status = "resolved"
-	}
-	v.route = route
 	return v, nil
 }
 
-// endpoint parses the resolved route, anchoring relative paths at root.
-func (v resourceView) endpoint(root string) (Endpoint, error) {
-	if v.route.Status != "resolved" {
-		return Endpoint{}, routeFailure(v.resource.Identity, v.route)
+// endpoint parses the effective URI, anchoring relative paths at root.
+func (v resourceView) parsedEndpoint(root string) (Endpoint, error) {
+	if v.endpoint.Status != "resolved" {
+		return Endpoint{}, endpointMissing(v.resource.Identity)
 	}
-	e, err := parseEndpoint(v.route.Endpoint, false)
+	e, err := parseEndpoint(v.endpoint.URI, false)
 	if err != nil {
 		return e, err
 	}
 	return e.resolvePath(root), nil
 }
 
-func routeFailure(name string, route ResourceRoute) error {
-	message := map[string]string{
-		"device-tag-missing": "this device lacks tags Resource " + name + " requires: " + strings.Join(route.MissingTags, ", ") + "; add them with ctxferry device tag add",
-		"route-missing":      "Resource " + name + " has no endpoint; add one or set a device-local route with ctxferry resource route",
-		"route-ambiguous":    "Resource " + name + " has several endpoints; choose one with ctxferry resource route",
-	}[route.Status]
-	return &Error{Code: route.Status, Message: message, Details: map[string]any{"resource": name, "route": route}}
+func endpointMissing(name string) error {
+	return &Error{Code: "endpoint-missing", Message: "Resource " + name + " has no endpoint; set one with ctxferry resource add " + name +
+		" --endpoint <uri> or on this device with ctxferry resource override " + name + " <uri>", Details: map[string]any{"resource": name}}
 }
 
-func (a App) SetResourceRoute(ctx context.Context, selector, cwd, ref, endpoint, proxy string, clearRoute bool) (ResourceDetail, error) {
+// SetResourceOverride sets or clears this device's endpoint override for a
+// Resource, for a local port or path that differs from the shared URI. The
+// override is a full URI and never leaves this device.
+func (a App) SetResourceOverride(ctx context.Context, selector, cwd, ref, endpoint string, clearOverride bool) (ResourceDetail, error) {
 	var out ResourceDetail
-	if clearRoute && (endpoint != "" || proxy != "") {
-		return out, Fail("usage", "--clear takes no endpoint or proxy")
-	}
-	if !clearRoute && endpoint == "" && proxy == "" {
-		return out, Fail("usage", "give an endpoint, --proxy, or --clear")
+	if clearOverride == (endpoint != "") {
+		return out, Fail("usage", "give an endpoint URI, or --clear")
 	}
 	var err error
 	if endpoint != "" {
 		if endpoint, err = normalizeEndpoint(endpoint, false); err != nil {
-			return out, err
-		}
-	}
-	if proxy != "" {
-		if proxy, err = normalizeEndpoint(proxy, false); err != nil {
 			return out, err
 		}
 	}
@@ -716,12 +724,12 @@ func (a App) SetResourceRoute(ctx context.Context, selector, cwd, ref, endpoint,
 			return err
 		}
 		id = r.ID
-		if clearRoute {
-			_, err := c.ExecContext(ctx, "DELETE FROM resource_routes WHERE resource_id=? AND device_id=(SELECT id FROM device)", id)
+		if clearOverride {
+			_, err := c.ExecContext(ctx, "DELETE FROM resource_overrides WHERE resource_id=? AND device_id=(SELECT id FROM device)", id)
 			return err
 		}
-		_, err = c.ExecContext(ctx, `INSERT INTO resource_routes(resource_id,device_id,endpoint,proxy) SELECT ?,id,?,? FROM device WHERE true
-			ON CONFLICT(resource_id,device_id) DO UPDATE SET endpoint=excluded.endpoint,proxy=excluded.proxy`, id, endpoint, proxy)
+		_, err = c.ExecContext(ctx, `INSERT INTO resource_overrides(resource_id,device_id,endpoint) SELECT ?,id,? FROM device WHERE true
+			ON CONFLICT(resource_id,device_id) DO UPDATE SET endpoint=excluded.endpoint`, id, endpoint)
 		return err
 	})
 	if err != nil {
@@ -731,12 +739,12 @@ func (a App) SetResourceRoute(ctx context.Context, selector, cwd, ref, endpoint,
 }
 
 func resourceDetail(ctx context.Context, db resourceReader, projectID, cwd, ref string) (ResourceDetail, error) {
-	out := ResourceDetail{Environment: Environment{OS: runtime.GOOS, Arch: runtime.GOARCH, CWD: cwd}, Observations: []Observation{}}
+	out := ResourceDetail{Environment: Environment{OS: runtime.GOOS, Arch: runtime.GOARCH, CWD: cwd}}
 	device, err := readDevice(ctx, db)
 	if err != nil {
 		return out, err
 	}
-	out.Environment.DeviceID, out.Environment.Tags = device.ID, currentDeviceTags(device)
+	out.Environment.DeviceID, out.Environment.Name, out.Environment.Tags = device.ID, device.Name, currentDeviceTags(device)
 	resources, err := projectResources(ctx, db, projectID)
 	if err != nil {
 		return out, err
@@ -745,11 +753,11 @@ func resourceDetail(ctx context.Context, db resourceReader, projectID, cwd, ref 
 	if err != nil {
 		return out, err
 	}
-	v, err := viewResource(ctx, db, device.ID, out.Environment.Tags, resources, r)
+	v, err := viewResource(ctx, db, device.ID, resources, r)
 	if err != nil {
 		return out, err
 	}
-	out.Resource, out.Parent, out.Attributes, out.Route = r, v.parent, v.attributes, v.route
+	out.Resource, out.Parent, out.Attributes, out.Endpoint, out.Override = r, v.parent, v.attributes, v.endpoint, v.override
 	return out, nil
 }
 
@@ -759,149 +767,5 @@ func (a App) InspectResource(ctx context.Context, selector, cwd, ref string) (Re
 		return ResourceDetail{}, err
 	}
 	defer db.Close()
-	out, err := resourceDetail(ctx, db, project.ID, cwd, ref)
-	if err != nil {
-		return out, err
-	}
-	rows, err := db.QueryContext(ctx, `SELECT data FROM resource_observations WHERE resource_id=? AND device_id=? ORDER BY seq DESC LIMIT 20`, out.Resource.ID, out.Environment.DeviceID)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
-			return out, err
-		}
-		var o Observation
-		if json.Unmarshal(raw, &o) == nil {
-			out.Observations = append(out.Observations, o)
-		}
-	}
-	return out, rows.Err()
-}
-
-const resourceCheckTimeout = 2 * time.Second
-
-// CheckResource probes the resolved route once. It is a diagnostic only:
-// exec never requires a probe.
-func (a App) CheckResource(ctx context.Context, selector, cwd, ref string) (Observation, error) {
-	return a.checkResource(ctx, selector, cwd, ref, nil)
-}
-
-func (a App) checkResource(ctx context.Context, selector, cwd, ref string, expected *DesktopResourceProbe) (Observation, error) {
-	var out Observation
-	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	detail, err := resourceDetail(ctx, db, project.ID, cwd, ref)
-	if err != nil {
-		return out, err
-	}
-	if detail.Route.Status != "resolved" {
-		return out, routeFailure(detail.Resource.Identity, detail.Route)
-	}
-	root := probeRoot(ctx, db, project, cwd, selector != "")
-	scope, network, target, err := resourceProbeScope(detail, root)
-	if err != nil {
-		return out, err
-	}
-	if expected != nil && (detail.Environment.DeviceID != expected.DeviceID || scope != expected.Scope) {
-		return out, Fail("selection-changed", "the target or execution environment changed; review the new route")
-	}
-	status := "unreachable"
-	if network == "file" {
-		if _, err := os.Stat(target); err == nil {
-			status = "reachable"
-		}
-	} else {
-		dialer := net.Dialer{Timeout: resourceCheckTimeout}
-		if conn, err := dialer.DialContext(ctx, network, target); err == nil {
-			conn.Close()
-			status = "reachable"
-		}
-	}
-	out = Observation{ID: uuid.NewString(), ResourceID: detail.Resource.ID, DeviceID: detail.Environment.DeviceID, Tool: network + "-connect",
-		ObservedAt: now(), Scope: scope, Status: status, EnvironmentKind: localDesktopEnvironment()}
-	if network == "file" {
-		out.Tool = "file-stat"
-	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return out, err
-	}
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	_, err = db.ExecContext(recordCtx, "INSERT INTO resource_observations(resource_id,device_id,data) VALUES(?,?,?)", out.ResourceID, out.DeviceID, string(raw))
-	return out, err
-}
-
-// probeRoot is the Project directory a check resolves checkout-relative
-// endpoints against: the caller's checkout or, for an explicitly selected
-// Project, its single bound checkout. It is empty when none resolves.
-func probeRoot(ctx context.Context, q projectReader, project Project, cwd string, explicit bool) string {
-	if loc, err := resolveCheckout(ctx, q, project, cwd, explicit); err == nil {
-		return loc.Root
-	}
-	return ""
-}
-
-// resourceProbeScope chooses what a check probes: the proxy when set, else the
-// endpoint's address, socket or file. A checkout-relative path needs a root,
-// or the probe would resolve it against the process's working directory.
-func resourceProbeScope(detail ResourceDetail, root string) (ObservationScope, string, string, error) {
-	scope := ObservationScope{Kind: "service-endpoint", OS: detail.Environment.OS, Arch: detail.Environment.Arch, ResourceRevision: detail.Resource.Revision}
-	raw := detail.Route.Endpoint
-	if detail.Route.Proxy != "" {
-		scope.Kind, raw = "proxy-endpoint", detail.Route.Proxy
-	}
-	e, err := parseEndpoint(raw, false)
-	if err != nil {
-		return scope, "", "", err
-	}
-	if (e.Scheme == "unix" || e.Scheme == "file") && e.Path != "" && !strings.HasPrefix(e.Path, "/") && root == "" {
-		return scope, "", "", Fail("checkout-not-found", "a checkout-relative endpoint needs a bound checkout of the Project on this device; run from inside one")
-	}
-	e = e.resolvePath(root)
-	network, target := "tcp", e.Address()
-	switch e.Scheme {
-	case "unix", "file":
-		network, target = e.Scheme, e.Path
-	}
-	scope.Target = target
-	return scope, network, target, nil
-}
-
-// latestObservation is this device's latest check of exactly what a check
-// would probe now: the Resource revision, the resolved endpoint or proxy (from
-// a device-local, shared or inherited route) and the platform. It is nil when
-// none matches.
-func latestObservation(ctx context.Context, q resourceReader, detail ResourceDetail, root string) (*Observation, error) {
-	if detail.Route.Status != "resolved" {
-		return nil, nil
-	}
-	scope, _, _, err := resourceProbeScope(detail, root)
-	if err != nil {
-		return nil, nil
-	}
-	rows, err := q.QueryContext(ctx, "SELECT data FROM resource_observations WHERE resource_id=? AND device_id=? ORDER BY seq DESC LIMIT 20",
-		detail.Resource.ID, detail.Environment.DeviceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		var o Observation
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		if json.Unmarshal(raw, &o) == nil && o.Scope == scope &&
-			(o.Status == "reachable" || o.Status == "unreachable") {
-			return &o, nil
-		}
-	}
-	return nil, rows.Err()
+	return resourceDetail(ctx, db, project.ID, cwd, ref)
 }

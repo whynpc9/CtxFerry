@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -144,16 +146,21 @@ func legacySummary(summary *string) *string {
 }
 
 // decodeProject reads a Project payload. One published before ADR 0002 has
-// only id, slug and createdAt.
-func decodeProject(raw []byte, p *Project, legacy *bool) error {
-	fields, err := configurationFields(raw)
-	if err != nil {
+// only id, slug and createdAt (legacy), and one published before ADR 0003 has
+// no env (legacyEnv).
+func decodeProject(raw []byte, p *Project, legacy, legacyEnv *bool) error {
+	fields, err := objectFields(raw)
+	if err != nil || !distinctMembers(raw) {
 		return Fail("incomplete", "invalid Project payload")
 	}
 	if _, ok := fields["remotes"]; ok {
-		if err := strictJSON(raw, p); err != nil {
+		var wire projectPayload
+		if err := strictJSON(raw, &wire); err != nil {
 			return err
 		}
+		*p = Project(wire)
+		_, hasEnv := fields["env"]
+		*legacyEnv = !hasEnv
 	} else {
 		var old struct {
 			ID        string `json:"id"`
@@ -164,7 +171,7 @@ func decodeProject(raw []byte, p *Project, legacy *bool) error {
 			return err
 		}
 		*p = Project{ID: old.ID, Slug: old.Slug, CreatedAt: old.CreatedAt}
-		*legacy = true
+		*legacy, *legacyEnv = true, true
 	}
 	p.normalize()
 	return nil
@@ -173,7 +180,7 @@ func decodeProject(raw []byte, p *Project, legacy *bool) error {
 // decodeContextPayload reads a ContextDoc payload. One published before ADR
 // 0002 has purpose, source and freshness fields and no name.
 func decodeContextPayload(id string, raw []byte, v *recordPayload) error {
-	fields, err := configurationFields(raw)
+	fields, err := objectFields(raw)
 	if err != nil {
 		return Fail("incomplete", "invalid context payload")
 	}
@@ -211,20 +218,20 @@ type legacyResource struct {
 
 // convert folds kind and stage into tags, the network and a single platform
 // into required device tags, and host:port into tcp:// (local-tcp:// for a
-// loopback endpoint). Required tags must all match, so a list of several
-// platforms (any one of them was enough) or a platform that is no valid tag
-// cannot be represented; convert then reports false instead of dropping the
-// restriction.
-func (old legacyResource) convert(id string, shared bool) (ResourceSpec, bool) {
-	spec := ResourceSpec{Identity: legacyResourceName(old.Identity, id), Purpose: old.Purpose, Endpoints: []string{},
+// loopback endpoint), as schema v15 (ADR 0002) did. Required tags must all
+// match, so a list of several platforms (any one of them was enough) or a
+// platform that is no valid tag cannot be represented; convert then reports
+// false instead of dropping the restriction.
+func (old legacyResource) convert(id string, shared bool) (resourceSpecV15, bool) {
+	spec := resourceSpecV15{Identity: legacyResourceName(old.Identity, id), Purpose: old.Purpose, Endpoints: []string{},
 		Tags: sortedSet([]string{legacySlug(old.Kind), legacySlug(old.Stage)}), Attributes: map[string]string{}}
 	if !plainText(spec.Purpose, 1024) {
 		spec.Purpose = shortText(spec.Purpose, 1000)
 	}
 	for _, endpoint := range old.Endpoints {
-		uri, err := normalizeEndpoint("tcp://"+endpoint, shared)
+		uri, err := tcpEndpointV15("tcp", endpoint, shared)
 		if err != nil {
-			uri, err = normalizeEndpoint("local-tcp://"+endpoint, shared)
+			uri, err = tcpEndpointV15("local-tcp", endpoint, shared)
 		}
 		if err == nil && !slices.Contains(spec.Endpoints, uri) {
 			spec.Endpoints = append(spec.Endpoints, uri)
@@ -245,14 +252,122 @@ func (old legacyResource) convert(id string, shared bool) (ResourceSpec, bool) {
 	return spec, true
 }
 
+// tcpEndpointV15 normalizes host:port as schema v15 did: a shared tcp://
+// endpoint needed a routable host and local-tcp:// a loopback one. Conversion
+// must not depend on the build, so every device derives the same endpoints.
+func tcpEndpointV15(scheme, hostport string, shared bool) (string, error) {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil || !validPort(port) {
+		return "", endpointFail("invalid host:port")
+	}
+	kind, err := hostKindV15(host)
+	if err != nil {
+		return "", err
+	}
+	if scheme == "local-tcp" && kind != "loopback" || scheme == "tcp" && shared && kind != "routable" {
+		return "", endpointFail("host does not fit the scheme")
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return scheme + "://" + net.JoinHostPort(host, port), nil
+}
+
+// hostKindV15 classifies an endpoint host: loopback, device-local (link-local,
+// single-label, .local, .localhost) or routable. It rejects invalid hosts.
+func hostKindV15(host string) (string, error) {
+	if host == "" {
+		return "", endpointFail("endpoint host is required")
+	}
+	if addr, err := netip.ParseAddr(strings.TrimSuffix(host, ".")); err == nil {
+		addr = addr.Unmap()
+		switch {
+		case addr.IsUnspecified() || addr.IsMulticast():
+			return "", endpointFail("endpoint must identify one host")
+		case addr.IsLoopback():
+			return "loopback", nil
+		case addr.IsLinkLocalUnicast() || addr.Zone() != "":
+			return "device-local", nil
+		}
+		return "routable", nil
+	}
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	if len(name) > 253 {
+		return "", endpointFail("endpoint host is invalid")
+	}
+	for _, label := range strings.Split(name, ".") {
+		if !hostLabel.MatchString(label) {
+			return "", endpointFail("endpoint host is invalid")
+		}
+	}
+	switch {
+	case name == "localhost" || strings.HasSuffix(name, ".localhost"):
+		return "loopback", nil
+	case !strings.Contains(name, ".") || strings.HasSuffix(name, ".local"):
+		return "device-local", nil
+	}
+	return "routable", nil
+}
+
+// resourceSpecV15 is a Resource payload of schema v15 (ADR 0002): several
+// endpoints, descriptive tags and required device tags.
+type resourceSpecV15 struct {
+	Identity     string            `json:"identity"`
+	ParentID     string            `json:"parentId,omitempty"`
+	Purpose      string            `json:"purpose"`
+	Endpoints    []string          `json:"endpoints"`
+	RequiresTags []string          `json:"requiresTags,omitempty"`
+	Tags         []string          `json:"tags"`
+	Attributes   map[string]string `json:"attributes"`
+}
+
+// convert keeps the one endpoint ADR 0003 allows and drops tags and required
+// device tags, which no longer gate anything. A Resource with several
+// endpoints cannot be converted without choosing one: ok is false.
+func (old resourceSpecV15) convert() (ResourceSpec, bool) {
+	spec := ResourceSpec{Identity: old.Identity, ParentID: old.ParentID, Purpose: old.Purpose, Attributes: old.Attributes}
+	if spec.Attributes == nil {
+		spec.Attributes = map[string]string{}
+	}
+	switch len(old.Endpoints) {
+	case 0:
+	case 1:
+		spec.Endpoint = old.Endpoints[0]
+	default:
+		return spec, false
+	}
+	return spec, true
+}
+
+func severalEndpoints(name string) error {
+	return Fail("migration-required", "Resource "+name+" has several endpoints, and a Resource now has one; keep one with the CtxFerry version that published it (ctxferry resource add "+name+" --endpoint <uri>), then sync")
+}
+
+// decodeResourceSpec reads a Resource payload of any published shape: before
+// ADR 0002 (kind and stage), schema v15 (endpoints) or current (endpoint).
 func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
-	fields, err := configurationFields(raw)
+	fields, err := objectFields(raw)
 	if err != nil {
 		return Fail("incomplete", "invalid Resource payload")
 	}
 	_, kind := fields["kind"]
 	_, stage := fields["stage"]
-	if !kind && !stage {
+	_, endpoints := fields["endpoints"]
+	var v15 resourceSpecV15
+	switch {
+	case kind || stage:
+		var old legacyResource
+		if err := strictJSON(raw, &old); err != nil {
+			return err
+		}
+		// Synced Resources were validated as shared; conversion keeps them valid.
+		var ok bool
+		if v15, ok = old.convert(id, true); !ok {
+			return Fail("migration-required", "Resource "+old.Identity+" is limited to several platforms, which Profile environments cannot express; narrow it to one platform with the CtxFerry version that published it, then sync")
+		}
+	case endpoints:
+		if err := strictJSON(raw, &v15); err != nil {
+			return err
+		}
+	default:
 		if err := strictJSON(raw, spec); err != nil {
 			return err
 		}
@@ -261,14 +376,9 @@ func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
 		}
 		return nil
 	}
-	var old legacyResource
-	if err := strictJSON(raw, &old); err != nil {
-		return err
-	}
-	// Synced Resources were validated as shared; conversion keeps them valid.
-	converted, ok := old.convert(id, true)
+	converted, ok := v15.convert()
 	if !ok {
-		return Fail("migration-required", "Resource "+old.Identity+" is limited to several platforms, which Profile environments cannot express; narrow it to one platform with the CtxFerry version that published it, then sync")
+		return severalEndpoints(v15.Identity)
 	}
 	*spec = converted
 	return nil
@@ -425,15 +535,43 @@ func migrateProjects(ctx context.Context, c *sql.Conn) error {
 		if _, err := c.ExecContext(ctx, "UPDATE projects SET remotes=?,subdir=? WHERE id=?", u.remotes, u.subdir, u.id); err != nil {
 			return err
 		}
-		if err := migrateIdentity(ctx, c, u.id, func() (any, error) {
-			var p Project
-			p, err := scanProject(c.QueryRowContext(ctx, "SELECT "+projectColumns+" FROM projects WHERE id=?", u.id))
-			return p, err
-		}); err != nil {
+		if err := migrateIdentity(ctx, c, u.id, func() (any, error) { return scanProjectV15(ctx, c, u.id) }); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// projectV15 is a Project payload of schema v15, before ADR 0003 added env.
+type projectV15 struct {
+	ID        string        `json:"id"`
+	Slug      string        `json:"slug"`
+	Summary   string        `json:"summary"`
+	Remotes   []string      `json:"remotes"`
+	Subdir    string        `json:"subdir"`
+	Tags      []string      `json:"tags"`
+	Links     []ProjectLink `json:"links"`
+	CreatedAt string        `json:"createdAt"`
+}
+
+// scanProjectV15 reads a Project during the v15 migration, before the
+// columns of later schemas exist.
+func scanProjectV15(ctx context.Context, c *sql.Conn, id string) (projectV15, error) {
+	var p projectV15
+	var remotes, tags, links string
+	err := c.QueryRowContext(ctx, "SELECT id,slug,summary,remotes,subdir,tags,links,created_at FROM projects WHERE id=?", id).
+		Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &p.CreatedAt)
+	if err != nil {
+		return p, err
+	}
+	if json.Unmarshal([]byte(remotes), &p.Remotes) != nil || json.Unmarshal([]byte(tags), &p.Tags) != nil ||
+		json.Unmarshal([]byte(links), &p.Links) != nil {
+		return p, Fail("invalid-record", "stored Project topology is invalid")
+	}
+	full := Project{Remotes: p.Remotes, Tags: p.Tags, Links: p.Links, Subdir: p.Subdir}
+	full.normalize()
+	p.Remotes, p.Tags, p.Links, p.Subdir = full.Remotes, full.Tags, full.Links, full.Subdir
+	return p, nil
 }
 
 // migrateIdentity moves a table-backed record's export identity to its
@@ -616,7 +754,7 @@ func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]le
 			SecretMappings []legacySecretMapping `json:"secretMappings"`
 		}
 		_ = json.Unmarshal([]byte(r.raw), &old)
-		v, err := decodeConfiguration([]byte(r.raw), false)
+		v, err := decodeConfigV15([]byte(r.raw), false)
 		if err != nil {
 			return store.ErrMigrationRequired
 		}
@@ -653,7 +791,7 @@ func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]le
 		// A Profile the current limits cannot hold (more than 128 env
 		// entries, for example) is not cut down silently: the upgrade stops
 		// before the Tasks that held these mappings are removed.
-		if validateProfileShape(v) != nil {
+		if validateProfileV15(v) != nil {
 			return store.ErrMigrationRequired
 		}
 		raw, _ := json.Marshal(v)
@@ -687,7 +825,7 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 	if err != nil {
 		return err
 	}
-	merged := map[string]configuration{}
+	merged := map[string]configV15{}
 	// wide[device][project] holds the keys a Project-wide override sets.
 	wide := map[string]map[string]map[string]bool{}
 	var devices []string
@@ -697,14 +835,14 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 			rows.Close()
 			return err
 		}
-		old, err := decodeConfiguration([]byte(raw), true)
+		old, err := decodeConfigV15([]byte(raw), true)
 		if err != nil {
 			rows.Close()
 			return store.ErrMigrationRequired
 		}
 		v, seen := merged[device]
 		if !seen {
-			v = configuration{Values: map[string]json.RawMessage{}}
+			v = configV15{Values: map[string]json.RawMessage{}}
 			devices = append(devices, device)
 			wide[device] = map[string]map[string]bool{}
 		}
@@ -746,7 +884,7 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 			continue
 		}
 		v.Revision = uuid.NewString()
-		if checkRecordSize(v) != nil {
+		if checkConfigSizeV15(v) != nil {
 			return store.ErrMigrationRequired
 		}
 		raw, err := json.Marshal(v)

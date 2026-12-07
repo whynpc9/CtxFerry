@@ -259,7 +259,7 @@ func TestEqualScopeCommonDirAmbiguity(t *testing.T) {
 	if len(unbound(t, h)["candidates"].([]any)) != 2 {
 		t.Fatal("equal scopes must be ambiguous")
 	}
-	failure(t, h.Run(t, "config", "show", "--json"), "project-unbound")
+	failure(t, h.Run(t, "env", "list", "--json"), "project-unbound")
 }
 
 func TestRootAndSingleCharacterScope(t *testing.T) {

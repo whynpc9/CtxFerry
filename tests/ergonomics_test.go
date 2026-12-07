@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"net"
 	"testing"
 )
 
@@ -15,7 +14,7 @@ func TestResourcesAreAddressedByName(t *testing.T) {
 		t.Fatal(created)
 	}
 	// Adding the same name again updates the Resource in place.
-	updated := h.Run(t, "resource", "add", "primary-db", "--purpose", "Primary database", "--tag", "postgres", "--json").Success(t)
+	updated := h.Run(t, "resource", "add", "primary-db", "--purpose", "Primary database", "--endpoint", "postgres://app@db.internal/app", "--json").Success(t)
 	if resourceString(t, updated, "id") != resourceID || string(updated.Data["created"]) != "false" {
 		t.Fatal(updated)
 	}
@@ -23,17 +22,12 @@ func TestResourcesAreAddressedByName(t *testing.T) {
 	if obj(t, detail, "resource")["id"] != resourceID || obj(t, detail, "resource")["purpose"] != "Primary database" {
 		t.Fatal(detail)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	h.Run(t, "resource", "route", "primary-db", listener.Addr().String(), "--json").Success(t)
-	if checked := h.Run(t, "resource", "check", "primary-db", "--json").Success(t); resourceString(t, checked, "resourceId") != resourceID {
-		t.Fatal(checked)
+	overridden := h.Run(t, "resource", "override", "primary-db", "postgres://app@127.0.0.1:15432/app", "--json").Success(t)
+	if obj(t, overridden, "resource")["id"] != resourceID || obj(t, overridden, "endpoint")["source"] != "override" {
+		t.Fatal(overridden)
 	}
 	failure(t, h.Run(t, "resource", "inspect", "absent-db", "--json"), "resource-not-found")
-	failure(t, h.Run(t, "resource", "route", "primary-db", "--json"), "usage")
+	failure(t, h.Run(t, "resource", "override", "primary-db", "--json"), "usage")
 	failure(t, h.Run(t, "resource", "add", "bad", "--attr", "novalue", "--json"), "usage")
 }
 

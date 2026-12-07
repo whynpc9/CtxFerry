@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +43,9 @@ INSERT INTO local_configurations VALUES('%s','%s','%s','{"values":%s,"updatedAt"
 	return root
 }
 
-func TestV15KeepsLocalOverrides(t *testing.T) {
+// Local preferences survive both upgrades as a local overlay document. The
+// device-local env value has no synced home in v16; the document lists it.
+func TestV16KeepsLocalPreferencesAsALocalOverlay(t *testing.T) {
 	root := v14Local(t, 2,
 		v14Row{0, "", `{"workflow.test":"go test","env.LOG_LEVEL":"debug","agent.model":"fast"}`},
 		v14Row{0, "/checkout/0", `{"workflow.test":"go test"}`},
@@ -54,21 +55,22 @@ func TestV15KeepsLocalOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	v, found, err := loadLocalConfiguration(t.Context(), db, v14Device)
-	if err != nil || !found {
-		t.Fatalf("local configuration: %v %v", found, err)
+	d, body, err := findContext(t.Context(), db, Scope{"workspace", "8b2a1c3e-0000-4000-8000-0000000000ff"}, "local-preferences")
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := map[string]string{"workflow.test": `"go test"`, "env.LOG_LEVEL": `"debug"`, "agent.model": `"fast"`}
-	if len(v.Values) != len(want) {
-		t.Fatalf("values: %s", v.Values)
+	if !d.Overlay || d.Policy.Storage != "local-only" || d.UpdatedAt != "2026-01-03T00:00:00Z" {
+		t.Fatalf("document: %+v", d)
 	}
-	for key, raw := range want {
-		if !sameJSON(v.Values[key], json.RawMessage(raw)) {
-			t.Fatalf("%s: %s", key, v.Values[key])
+	for _, want := range []string{"- `workflow.test`: go test", "- `agent.model`: fast", "- `LOG_LEVEL` = `debug`"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if v.UpdatedAt != "2026-01-03T00:00:00Z" {
-		t.Fatalf("updatedAt: %s", v.UpdatedAt)
+	for _, id := range []string{v14Project(0), v14Project(1)} {
+		if p, err := selectProject(t.Context(), db, id); err != nil || len(p.Env) != 0 {
+			t.Fatalf("local env reached a synced Project: %+v %v", p.Env, err)
+		}
 	}
 }
 
@@ -232,16 +234,12 @@ func TestV15KeepsLegacyAliasesDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var raw string
-	if err := db.QueryRow("SELECT payload FROM configurations WHERE id='8b2a1c3e-0000-4000-8000-0000000000e2'").Scan(&raw); err != nil {
+	p, err := selectProject(t.Context(), db, "8b2a1c3e-0000-4000-8000-000000000002")
+	if err != nil {
 		t.Fatal(err)
 	}
-	var v configuration
-	if err := json.Unmarshal([]byte(raw), &v); err != nil {
-		t.Fatal(err)
-	}
-	if v.Env["KEY_0"] != "{{secret.db-password-8b2a1c3e}}" || v.Env["KEY_1"] != "{{secret.db-password}}" {
-		t.Fatalf("converted Profile env: %v", v.Env)
+	if env := p.Variants["dev"].Env; env["KEY_0"] != "{{secret.db-password-8b2a1c3e}}" || env["KEY_1"] != "{{secret.db-password}}" {
+		t.Fatalf("converted variant env: %v", env)
 	}
 	bindings, err := projectBindings(t.Context(), db, "8b2a1c3e-0000-4000-8000-000000000002")
 	if err != nil {
@@ -260,13 +258,9 @@ func TestV15ConvertsTaskMappingsWithinProfileLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var raw string
-	if err := db.QueryRow("SELECT payload FROM configurations WHERE id='8b2a1c3e-0000-4000-8000-0000000000e2'").Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	var v configuration
-	if err := json.Unmarshal([]byte(raw), &v); err != nil || len(v.Env) != 3 || v.Env["KEY_0"] != "{{secret.api}}" {
-		t.Fatalf("converted Profile env: %s %v", raw, err)
+	p, err := selectProject(t.Context(), db, "8b2a1c3e-0000-4000-8000-000000000002")
+	if env := p.Variants["dev"].Env; err != nil || len(env) != 3 || env["KEY_0"] != "{{secret.api}}" {
+		t.Fatalf("converted variant env: %v %v", env, err)
 	}
 }
 
@@ -437,7 +431,7 @@ INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s
 		}
 		resources, err := projectResources(t.Context(), db, project)
 		db.Close()
-		if err != nil || len(resources) != 1 || !slices.Contains(resources[0].RequiresTags, "linux/amd64") {
+		if err != nil || len(resources) != 1 || resources[0].Endpoint != "tcp://db.internal:5432" {
 			t.Fatalf("one platform: %+v %v", resources, err)
 		}
 	}

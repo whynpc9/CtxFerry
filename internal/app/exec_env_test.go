@@ -1,46 +1,64 @@
 package app
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 )
 
-func TestMergeEnvFoldsNamesWhereThePlatformDoes(t *testing.T) {
-	value := func(key, scope, v string) EffectiveValue {
-		raw, _ := json.Marshal(v)
-		return EffectiveValue{Key: key, Value: raw, Origin: ConfigOrigin{Scope: scope}}
+// A variant's entry replaces the base entry it names, without case where the
+// platform's environment folds case.
+func TestEffectiveEnvFoldsNamesWhereThePlatformDoes(t *testing.T) {
+	p := Project{
+		Env:      map[string]string{"Region": "eu", "FEED": "https://feed"},
+		Variants: map[string]Variant{"us": {Env: map[string]string{"REGION": "us", "DB_PASSWORD": "{{secret.db}}"}}},
 	}
-	values := map[string]EffectiveValue{
-		"env.db_password": value("env.db_password", "project", "literal"),
-		"env.Region":      value("env.Region", "global", "eu"),
-		"env.REGION":      value("env.REGION", "local", "us"),
-	}
-	profile := map[string]string{"DB_PASSWORD": "{{secret.db}}"}
 	defer func(old bool) { foldEnvCase = old }(foldEnvCase)
 
 	foldEnvCase = true
-	got, literal, err := mergeEnv(values, profile)
-	if err != nil {
-		t.Fatal(err)
+	got := effectiveEnv(p, &SelectedVariant{Name: "us"})
+	if want := map[string]string{"REGION": "us", "FEED": "https://feed", "DB_PASSWORD": "{{secret.db}}"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("folded: %v", got)
 	}
-	// The Profile replaces the configuration value it names, and the local
-	// scope replaces the global one.
-	if want := map[string]string{"DB_PASSWORD": "{{secret.db}}", "REGION": "us"}; !reflect.DeepEqual(got, want) || literal["DB_PASSWORD"] || !literal["REGION"] {
-		t.Fatalf("folded: %v %v", got, literal)
-	}
-	values["env.region"] = value("env.region", "local", "ap")
-	if _, _, err := mergeEnv(values, nil); Classify(err).Code != "ambiguous-config" {
-		t.Fatalf("one scope, two cases: %v", err)
-	}
-	if _, _, err := mergeEnv(nil, map[string]string{"A": "1", "a": "2"}); Classify(err).Code != "invalid-config" {
-		t.Fatalf("Profile names differing in case: %v", err)
-	}
-
 	foldEnvCase = false
-	delete(values, "env.region")
-	got, _, err = mergeEnv(values, profile)
-	if err != nil || len(got) != 4 {
-		t.Fatalf("case-sensitive platform keeps every name: %v %v", got, err)
+	if got = effectiveEnv(p, &SelectedVariant{Name: "us"}); len(got) != 4 {
+		t.Fatalf("case-sensitive platform keeps every name: %v", got)
+	}
+	if got = effectiveEnv(p, nil); !reflect.DeepEqual(got, p.Env) {
+		t.Fatalf("base env: %v", got)
+	}
+	// One env cannot name a variable twice, whatever the platform.
+	if err := validateEnv(map[string]string{"A": "1", "a": "2"}); err == nil {
+		t.Fatal("names differing only in case were accepted")
+	}
+}
+
+func TestResolveVariant(t *testing.T) {
+	p := Project{Variants: map[string]Variant{
+		"dameng": {BranchPatterns: []string{"dameng", "dameng/*"}, Env: map[string]string{"A": "1"}},
+		"both":   {BranchPatterns: []string{"shared/*"}, Env: map[string]string{"A": "2"}},
+		"other":  {BranchPatterns: []string{"shared/x"}, Env: map[string]string{"A": "3"}},
+	}}
+	cases := []struct {
+		explicit, branch, want, origin, code string
+	}{
+		{"", "main", "", "", ""},
+		{"", "", "", "", ""},
+		{"", "dameng/fix", "dameng", "branch", ""},
+		{"dameng", "main", "dameng", "explicit", ""},
+		{"", "shared/x", "", "", "ambiguous-variant"},
+		{"other", "shared/x", "other", "explicit", ""},
+		{"missing", "main", "", "", "variant-not-found"},
+	}
+	for _, c := range cases {
+		v, err := resolveVariant(p, c.explicit, c.branch)
+		if c.code != "" {
+			if Classify(err).Code != c.code {
+				t.Errorf("%q on %q: %v, want %s", c.explicit, c.branch, err, c.code)
+			}
+			continue
+		}
+		if err != nil || (v == nil) != (c.want == "") || v != nil && (v.Name != c.want || v.Origin != c.origin) {
+			t.Errorf("%q on %q: %+v %v", c.explicit, c.branch, v, err)
+		}
 	}
 }

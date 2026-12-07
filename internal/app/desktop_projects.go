@@ -98,22 +98,28 @@ func (a App) ReadProjectSkills(ctx context.Context, projectID string) (SkillGrou
 	return r.SkillGroup, nil
 }
 
-// DesktopConfiguration is one Project's effective Configuration as seen from
-// one local Checkout, or from no Checkout, with the Profiles it can select.
-type DesktopConfiguration struct {
-	Explanation ConfigurationExplanation
-	Profiles    []Profile
+// DesktopProjectEnv is one Project's execution environment as seen from one
+// local Checkout, or from no Checkout: its env and variants, the variant that
+// applies there, and the private AGENTS.md overlay context inject renders.
+type DesktopProjectEnv struct {
+	Project Project
+	Branch  string
+	// Active is the variant exec applies without --variant, nil for base
+	// env. ActiveProblem is ambiguous-variant when several match.
+	Active        *SelectedVariant
+	ActiveProblem string
 	// CheckoutProblem is checkout-unavailable when the bound directory is
-	// missing; the Configuration is then read without a Checkout.
+	// missing; the Project is then read without a Checkout.
 	CheckoutProblem string
 	// Links are the Project's links resolved on this device.
-	Links []LinkStatus
+	Links   []LinkStatus
+	Overlay ContextInjection
 }
 
-// ReadDesktopConfiguration reads with explain on so every value carries the
-// scopes it overrides. An empty checkout reads the Project without one.
-func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout string) (DesktopConfiguration, error) {
-	var out DesktopConfiguration
+// ReadDesktopProjectEnv reads a Project's env for a Checkout. An empty
+// checkout reads the Project without one.
+func (a App) ReadDesktopProjectEnv(ctx context.Context, projectID, checkout string) (DesktopProjectEnv, error) {
+	var out DesktopProjectEnv
 	cwd := a.DataDir
 	if checkout != "" {
 		if info, err := os.Stat(checkout); err != nil || !info.IsDir() {
@@ -127,16 +133,17 @@ func (a App) ReadDesktopConfiguration(ctx context.Context, projectID, checkout s
 		return out, err
 	}
 	defer db.Close()
-	loc, err := configLocation(ctx, db, projectID, cwd)
+	loc, err := locateProject(ctx, db, projectID, cwd)
 	if err != nil {
 		return out, err
 	}
-	if out.Profiles, err = projectProfiles(ctx, db, loc.workspace, loc.project.ID); err != nil {
-		return out, err
+	out.Project, out.Branch = loc.project, loc.branch
+	if out.Active, err = resolveVariant(loc.project, "", loc.branch); err != nil {
+		out.ActiveProblem = Classify(err).Code
 	}
 	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
 		return out, err
 	}
-	out.Explanation, err = explainConfigurationAt(ctx, db, loc, "", true)
+	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd)
 	return out, err
 }

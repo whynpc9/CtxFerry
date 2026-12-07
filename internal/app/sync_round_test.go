@@ -168,7 +168,7 @@ func putShared(t *testing.T, a App, name, revision, body string) ContextDoc {
 	t.Helper()
 	title, summary := "Runbook", "summary"
 	r, err := a.PutContext(t.Context(), "shared", "", ContextInput{
-		Name: name, Scope: ConfigScope{Kind: scopeProject}, IfRevision: revision, Title: &title, Summary: &summary, Body: body,
+		Name: name, Scope: ContextScope{Kind: scopeProject}, IfRevision: revision, Title: &title, Summary: &summary, Body: body,
 	})
 	if err != nil {
 		t.Fatal(err)

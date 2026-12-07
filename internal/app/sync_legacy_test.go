@@ -97,9 +97,10 @@ func TestLegacyChangesCovered(t *testing.T) {
 		"retired added":      {func(f map[string][]byte) { f["records/m.json"] = []byte(`{"kind":"membership","id":"m"}`) }, false},
 		"mappings changed":   {func(f map[string][]byte) { f["records/c.json"] = config(`[{"bindingId":"b"}]`) }, false},
 		"new mapped Profile": {func(f map[string][]byte) { f["records/n.json"] = config(`[{"bindingId":"b"}]`) }, false},
+		// ADR 0003 retired configuration records too.
 		"other config change": {func(f map[string][]byte) {
 			f["records/c.json"] = []byte(`{"kind":"configuration","payload":{"profile":"ops","secretMappings":[]}}`)
-		}, true},
+		}, false},
 	} {
 		head := maps.Clone(base)
 		tc.change(head)

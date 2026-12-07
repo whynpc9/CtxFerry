@@ -2,7 +2,6 @@ package tests
 
 import (
 	"encoding/json"
-	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -17,8 +16,7 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 	ctx := t.Context()
 	bound := bind(t, h, "--slug=checkout")
 	project := obj(t, bound, "project")["id"].(string)
-	h.Run(t, "profile", "create", "dev", "--json").Success(t)
-	resource := resourceString(t, h.Run(t, "resource", "add", "test-db", "--purpose", "Integration service", "--json").Success(t), "id")
+	resource := resourceString(t, h.Run(t, "resource", "add", "test-db", "--purpose", "Integration service", "--endpoint", "postgres://app@db.internal/app", "--json").Success(t), "id")
 
 	profile := provider.Profile{Provider: "fake", Name: "team", Method: "machine"}
 	ref := provider.Locator{ProjectID: "backend", Environment: "sandbox", Path: "/apps", Key: "BACKEND_DB"}
@@ -35,12 +33,13 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 	if _, err := core.BindSecret(ctx, project, "", app.SecretBindInput{Alias: "login", From: "fake://team/apps#BACKEND_DB", Resource: "test-db"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.ChangeProfile(ctx, project, "", "dev", app.ProfileChange{SetEnv: map[string]string{"DB_PASSWORD": "{{secret.test-db:login}}"}}); err != nil {
+	if _, err := core.ChangeEnv(ctx, project, "", app.EnvChange{Variant: "dev", Set: map[string]string{"DB_PASSWORD": "{{secret.test-db:login}}"}}); err != nil {
 		t.Fatal(err)
 	}
 	view, err := core.DesktopSecrets(ctx, project)
 	if err != nil || len(view.Bindings) != 1 || view.Bindings[0].Ref() != "test-db:login" || len(view.Resources) != 1 ||
-		len(view.Providers) != 1 || len(view.Profiles) != 1 || !slices.Equal(view.Profiles[0].Secrets, []string{"test-db:login"}) ||
+		len(view.Providers) != 1 || !slices.Equal(app.BindingUsers(view.Project, view.Bindings[0]), []string{"variant dev"}) ||
+		view.Endpoints["test-db"].URI != "postgres://app@db.internal/app" ||
 		fake.LoginCount() != 0 || len(fake.Lookups()) != 0 {
 		t.Fatalf("desktop secret metadata: %+v, %v", view, err)
 	}
@@ -68,32 +67,20 @@ func TestDesktopCredentialAndResourceActions(t *testing.T) {
 		t.Fatal("entry check did not use the exact binding")
 	}
 
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
+	// The Resources page reads endpoints without contacting the service and
+	// edits only this device's override.
+	if _, err := core.SetDesktopResourceOverride(ctx, project, resource, "postgres://app@127.0.0.1:15432/app", false); err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	h.Run(t, "resource", "route", "test-db", "localhost:5432", "--proxy", listener.Addr().String(), "--json").Success(t)
 	fleet, err := core.DesktopFleetView(ctx, project, resource)
-	if err != nil || fleet.Probe == nil || fleet.Probe.Scope.Kind != "proxy-endpoint" ||
-		fleet.Probe.Scope.Target != listener.Addr().String() || len(fleet.Devices) != 1 || len(fleet.Devices[0].Observations) != 0 {
-		t.Fatalf("passive fleet route and observation metadata: %+v, %v", fleet, err)
+	if err != nil || len(fleet.Resources) != 1 || fleet.Selected == nil || fleet.Selected.Endpoint.Source != "override" ||
+		fleet.Resources[0].Override != "postgres://app@127.0.0.1:15432/app" {
+		t.Fatalf("desktop Resources view: %+v, %v", fleet, err)
 	}
-	h.Run(t, "resource", "route", "test-db", "--clear", "--json").Success(t)
-	h.Run(t, "resource", "route", "test-db", listener.Addr().String(), "--json").Success(t)
-	if _, err := core.ProbeDesktopResource(ctx, *fleet.Probe); err == nil || app.Classify(err).Code != "selection-changed" {
-		t.Fatalf("obsolete probe target was accepted: %v", err)
+	if _, err := core.SetDesktopResourceOverride(ctx, project, resource, "", true); err != nil {
+		t.Fatal(err)
 	}
-	fleet, err = core.DesktopFleetView(ctx, project, resource)
-	if err != nil || fleet.Probe == nil || len(fleet.Devices[0].Observations) != 0 {
-		t.Fatalf("reading the route performed or recorded a probe: %+v, %v", fleet, err)
-	}
-	observation, err := core.ProbeDesktopResource(ctx, *fleet.Probe)
-	if err != nil || observation.Status != "reachable" || observation.ServiceVerified {
-		t.Fatalf("local TCP probe: %+v, %v", observation, err)
-	}
-	fleet, err = core.DesktopFleetView(ctx, project, resource)
-	if err != nil || len(fleet.Devices[0].Observations) != 1 || fleet.Devices[0].Observations[0].ID != observation.ID {
-		t.Fatal("desktop did not reread its persisted observation", err)
+	if fleet, err = core.DesktopFleetView(ctx, project, resource); err != nil || fleet.Selected.Endpoint.Source != "resource" {
+		t.Fatalf("cleared override: %+v, %v", fleet, err)
 	}
 }

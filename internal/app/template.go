@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// A Profile env template interpolates placeholders exactly once:
+// A Project env template interpolates placeholders exactly once:
 //
-//	{{res.<name>.endpoint|host|port|url|attr.<key>}}
+//	{{res.<name>.url|endpoint|scheme|user|host|port|path|attr.<key>}}
 //	{{secret.<alias>}}            a standalone SecretBinding
 //	{{secret.<resource>:<alias>}} a SecretBinding on a Resource
-//	{{use.<k>.endpoint|host|port|url|attr.<key>|secret}}
+//	{{use.<k>.url|endpoint|scheme|user|host|port|path|attr.<key>|secret}}
 //
 // Resolved values are never parsed again, never reach a shell and never read
 // the caller's environment. Every "{{" must open a valid placeholder.
@@ -19,7 +19,7 @@ type placeholder struct {
 	resource string
 	alias    string
 	use      string
-	field    string // endpoint, host, port, url, attr or secret
+	field    string // url, endpoint, scheme, user, host, port, path, attr or secret
 	attr     string
 }
 
@@ -29,9 +29,9 @@ type templatePart struct {
 }
 
 var (
-	resPlaceholder    = regexp.MustCompile(`^res\.([a-z0-9][a-z0-9_-]{0,62})\.(endpoint|host|port|url|attr\.([A-Za-z0-9][A-Za-z0-9_-]{0,62}))$`)
+	resPlaceholder    = regexp.MustCompile(`^res\.([a-z0-9][a-z0-9_-]{0,62})\.(endpoint|scheme|user|host|port|path|url|attr\.([A-Za-z0-9][A-Za-z0-9_-]{0,62}))$`)
 	secretPlaceholder = regexp.MustCompile(`^secret\.(?:([a-z0-9][a-z0-9_-]{0,62}):)?([a-z0-9][a-z0-9_-]{0,62})$`)
-	usePlaceholder    = regexp.MustCompile(`^use\.([a-z0-9][a-z0-9_]{0,30})\.(endpoint|host|port|url|secret|attr\.([A-Za-z0-9][A-Za-z0-9_-]{0,62}))$`)
+	usePlaceholder    = regexp.MustCompile(`^use\.([a-z0-9][a-z0-9_]{0,30})\.(endpoint|scheme|user|host|port|path|url|secret|attr\.([A-Za-z0-9][A-Za-z0-9_-]{0,62}))$`)
 	useKey            = regexp.MustCompile(`^[a-z0-9][a-z0-9_]{0,30}$`)
 )
 
@@ -100,6 +100,12 @@ func endpointField(name string, e Endpoint, attrs map[string]string, field, attr
 		if value == "" {
 			value = e.Path
 		}
+	case "scheme":
+		value = e.Scheme
+	case "user":
+		value = e.User
+	case "path":
+		value = e.Path
 	case "host":
 		value = e.Host
 	case "port":

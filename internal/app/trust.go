@@ -17,21 +17,20 @@ import (
 
 // trustFormat versions the reviewed field set. Adding a reviewed field changes
 // every digest, so devices review again rather than trusting unseen fields.
-const trustFormat = "ctxferry-execution-trust-v2"
+const trustFormat = "ctxferry-execution-trust-v3"
 
-// ReviewedDefinition is what a device reviews before a Profile may deliver
-// secrets in a repository: the effective env templates, which of them are
-// literal text from configuration rather than templates, the bindings they
-// reference, and every persistent binding of the Project (so exec --use can
-// attach any reviewed one). Secret values are never part of it.
+// ReviewedDefinition is what a device reviews before a Project (or one of its
+// variants) may deliver secrets in a repository: the effective env templates,
+// the bindings they reference, and every persistent binding of the Project
+// (so exec --use can attach any reviewed one). Secret values are never part
+// of it.
 type ReviewedDefinition struct {
 	Format    string            `json:"format"`
-	ProfileID string            `json:"profileId"`
-	Profile   string            `json:"profile,omitempty"`
+	ProjectID string            `json:"projectId"`
+	Variant   string            `json:"variant,omitempty"`
 	RepoScope string            `json:"repoScope"`
 	Subdir    string            `json:"subdir"`
 	Env       map[string]string `json:"env"`
-	Literal   []string          `json:"literal"`
 	Bindings  []ReviewedBinding `json:"bindings"`
 }
 
@@ -50,10 +49,8 @@ func reviewedBinding(b SecretBinding) ReviewedBinding {
 
 // Digest identifies a reviewed definition. It is also the preview token that
 // enabling may present, so a definition that changed after the preview is
-// never enabled by mistake. The display-only Profile name and binding refs
-// are excluded.
+// never enabled by mistake. The display-only binding refs are excluded.
 func (r ReviewedDefinition) Digest() string {
-	r.Profile = ""
 	r.Bindings = slices.Clone(r.Bindings)
 	for i := range r.Bindings {
 		r.Bindings[i].Ref = ""
@@ -74,10 +71,10 @@ type ExecutionChange struct {
 	Current json.RawMessage `json:"current,omitempty"`
 }
 
-// ExecutionReview is trust preview and trust enable for one Profile and
-// repository scope on this device.
+// ExecutionReview is trust preview and trust enable for one Project (or
+// variant) and repository scope on this device.
 type ExecutionReview struct {
-	Profile   string `json:"profile,omitempty"`
+	Variant   string `json:"variant,omitempty"`
 	RepoScope string `json:"repoScope"`
 	// State is enabled, not-enabled, execution-definition-changed or
 	// not-required (nothing delivers secrets).
@@ -94,21 +91,14 @@ type trustRecord struct {
 	definition        ReviewedDefinition
 }
 
-// trustKey identifies an approval within a device and repository: the
-// Profile, or the Project when no Profile is in effect, so Projects sharing
-// one clone (a monorepo) keep separate approvals.
-func (p ExecPlan) trustKey() string {
-	if p.reviewed.ProfileID != "" {
-		return p.reviewed.ProfileID
-	}
-	return "project:" + p.Project.ID
-}
-
-func loadTrust(ctx context.Context, q rowQuerier, device, key string, r ReviewedDefinition) (*trustRecord, error) {
+// loadTrust reads the approval of one Project and variant ("" for the base
+// env) in a repository on this device. Projects sharing one clone (a
+// monorepo) keep separate approvals.
+func loadTrust(ctx context.Context, q rowQuerier, device string, r ReviewedDefinition) (*trustRecord, error) {
 	var out trustRecord
 	var raw string
-	err := q.QueryRowContext(ctx, `SELECT digest,definition,enabled_at FROM execution_trust WHERE device_id=? AND profile_id=? AND repo_scope=?`,
-		device, key, r.RepoScope).Scan(&out.digest, &raw, &out.enabledAt)
+	err := q.QueryRowContext(ctx, `SELECT digest,definition,enabled_at FROM execution_trust WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=?`,
+		device, r.ProjectID, r.Variant, r.RepoScope).Scan(&out.digest, &raw, &out.enabledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -127,12 +117,9 @@ func trustStamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05
 // executionChanges lists reviewed fields that differ.
 func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 	flat := func(r ReviewedDefinition) map[string]any {
-		m := map[string]any{"format": r.Format, "profileId": r.ProfileID, "repoScope": r.RepoScope, "subdir": r.Subdir}
+		m := map[string]any{"format": r.Format, "projectId": r.ProjectID, "variant": r.Variant, "repoScope": r.RepoScope, "subdir": r.Subdir}
 		for k, v := range r.Env {
 			m["env."+k] = v
-		}
-		for _, k := range r.Literal {
-			m["literal."+k] = true
 		}
 		for _, b := range r.Bindings {
 			m["bindings."+b.ID] = ReviewedBinding{ID: b.ID, ResourceID: b.ResourceID, TrustMode: b.TrustMode, ProviderProfile: b.ProviderProfile, Locator: b.Locator}
@@ -168,9 +155,9 @@ func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 
 // trustFailure explains why a reviewed definition is not enabled here.
 func trustFailure(current ReviewedDefinition, record *trustRecord) error {
-	details := map[string]any{"profile": current.Profile, "repoScope": current.RepoScope, "state": "not-enabled", "preview": current.Digest()}
+	details := map[string]any{"variant": current.Variant, "repoScope": current.RepoScope, "state": "not-enabled", "preview": current.Digest()}
 	if record == nil {
-		return &Error{Code: "trust-required", Message: "secret delivery for this Profile is not enabled in this repository on this device; review it with ctxferry trust preview, then ctxferry trust enable", Details: details}
+		return &Error{Code: "trust-required", Message: "secret delivery for this Project" + variantPhrase(current.Variant) + " is not enabled in this repository on this device; review it with ctxferry trust preview" + variantFlag(current.Variant) + ", then ctxferry trust enable" + variantFlag(current.Variant), Details: details}
 	}
 	details["state"] = "execution-definition-changed"
 	fields := []string{}
@@ -178,13 +165,27 @@ func trustFailure(current ReviewedDefinition, record *trustRecord) error {
 		fields = append(fields, change.Field)
 	}
 	details["changedFields"] = fields
-	return &Error{Code: "execution-definition-changed", Message: "the Profile's execution definition changed since it was enabled on this device; review it with ctxferry trust preview", Details: details}
+	return &Error{Code: "execution-definition-changed", Message: "the execution definition of this Project" + variantPhrase(current.Variant) + " changed since it was enabled on this device; review it with ctxferry trust preview" + variantFlag(current.Variant), Details: details}
+}
+
+func variantPhrase(variant string) string {
+	if variant == "" {
+		return ""
+	}
+	return " (variant " + variant + ")"
+}
+
+func variantFlag(variant string) string {
+	if variant == "" {
+		return ""
+	}
+	return " --variant " + variant
 }
 
 // PreviewTrust shows the definition exec would deliver secrets under, compared
 // with what this device enabled.
-func (a App) PreviewTrust(ctx context.Context, selector, cwd, profile string) (ExecutionReview, error) {
-	plan, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Profile: profile}, nil)
+func (a App) PreviewTrust(ctx context.Context, selector, cwd, variant string) (ExecutionReview, error) {
+	plan, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Variant: variant}, nil)
 	if err != nil {
 		return ExecutionReview{}, err
 	}
@@ -193,7 +194,7 @@ func (a App) PreviewTrust(ctx context.Context, selector, cwd, profile string) (E
 
 func (a App) review(ctx context.Context, plan ExecPlan) (ExecutionReview, error) {
 	current := plan.reviewed
-	review := ExecutionReview{Profile: current.Profile, RepoScope: current.RepoScope, Changes: []ExecutionChange{}}
+	review := ExecutionReview{Variant: current.Variant, RepoScope: current.RepoScope, Changes: []ExecutionChange{}}
 	if !plan.trustApplies {
 		review.State = "not-required"
 		return review, nil
@@ -204,7 +205,7 @@ func (a App) review(ctx context.Context, plan ExecPlan) (ExecutionReview, error)
 		return review, err
 	}
 	defer db.Close()
-	record, err := loadTrust(ctx, db, plan.device, plan.trustKey(), current)
+	record, err := loadTrust(ctx, db, plan.device, current)
 	if err != nil {
 		return review, err
 	}
@@ -229,8 +230,8 @@ var enableDiscovered, enableLocked = func() {}, func() {}
 // token it is refused (preview-stale) unless the definition is unchanged. The
 // definition is prepared again while the store write lock is held, so no
 // catalog change can commit between the check and the stored approval.
-func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview string) (ExecutionReview, error) {
-	discovered, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Profile: profile}, nil)
+func (a App) EnableTrust(ctx context.Context, selector, cwd, variant, preview string) (ExecutionReview, error) {
+	discovered, err := a.prepareExec(ctx, ExecRequest{Project: selector, CWD: cwd, Variant: variant}, nil)
 	if err != nil {
 		return ExecutionReview{}, err
 	}
@@ -264,12 +265,12 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview st
 			return err
 		}
 		stamp := trustStamp(time.Now())
-		if _, err := c.ExecContext(ctx, `INSERT INTO execution_trust VALUES(?,?,?,?,?,?)
-			ON CONFLICT(device_id,profile_id,repo_scope) DO UPDATE SET digest=excluded.digest,definition=excluded.definition,enabled_at=excluded.enabled_at`,
-			plan.device, plan.trustKey(), current.RepoScope, digest, string(raw), stamp); err != nil {
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_trust VALUES(?,?,?,?,?,?,?)
+			ON CONFLICT(device_id,project_id,variant,repo_scope) DO UPDATE SET digest=excluded.digest,definition=excluded.definition,enabled_at=excluded.enabled_at`,
+			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest, string(raw), stamp); err != nil {
 			return err
 		}
-		out = ExecutionReview{Profile: current.Profile, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
+		out = ExecutionReview{Variant: current.Variant, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
 			Definition: &current, EnabledAt: stamp, Changes: []ExecutionChange{}}
 		return nil
 	})
@@ -278,7 +279,7 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, profile, preview st
 
 // requireTrust checks the persistent approval of a plan that delivers secrets.
 func requireTrust(ctx context.Context, q rowQuerier, plan ExecPlan) error {
-	record, err := loadTrust(ctx, q, plan.device, plan.trustKey(), plan.reviewed)
+	record, err := loadTrust(ctx, q, plan.device, plan.reviewed)
 	if err != nil {
 		return err
 	}
@@ -292,9 +293,9 @@ func requireTrust(ctx context.Context, q rowQuerier, plan ExecPlan) error {
 const MaxLeaseTTL = time.Hour
 
 // LeaseRequest is what a human approves with trust grant: the confirm-each-run
-// bindings an execution needs, in which repository and Profile.
+// bindings an execution needs, in which repository and variant.
 type LeaseRequest struct {
-	Profile   string            `json:"profile,omitempty"`
+	Variant   string            `json:"variant,omitempty"`
 	RepoScope string            `json:"repoScope"`
 	Command   []string          `json:"command"`
 	Bindings  []ReviewedBinding `json:"bindings"`
@@ -313,7 +314,7 @@ type LeaseReceipt struct {
 // covers the definition and the bindings, not the command.
 func leaseToken(device string, plan ExecPlan) string {
 	h := sha256.New()
-	for _, part := range []string{trustFormat, device, plan.reviewed.ProfileID, plan.reviewed.RepoScope, plan.reviewed.Digest()} {
+	for _, part := range []string{trustFormat, device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, plan.reviewed.Digest()} {
 		h.Write([]byte(part + "\x00"))
 	}
 	for _, b := range plan.confirm {
@@ -344,9 +345,9 @@ func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
 	}
 	request := plan.leaseRequest()
 	raw, _ := json.Marshal(request)
-	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,profile_id,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?)
+	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0`,
-		token, plan.device, plan.trustKey(), plan.reviewed.RepoScope, string(raw), now()); err != nil {
+		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), now()); err != nil {
 		return err
 	}
 	refs := []string{}

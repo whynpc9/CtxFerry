@@ -59,7 +59,7 @@ type SyncResult struct {
 	ResolvedRevision string `json:"-"`
 }
 
-const plaintextBoundary = "Shared records and their bodies are uploaded in plaintext. Local-only records, checkout bindings, route facts, TCP observations, credential stores and authentication are excluded. Shared prose can contain pasted secrets; inspect it before publishing."
+const plaintextBoundary = "Shared records and their bodies are uploaded in plaintext. Local-only records, checkout bindings, endpoint overrides, credential stores and authentication are excluded. Shared prose can contain pasted secrets; inspect it before publishing."
 
 type publishedEnvelope struct {
 	SchemaVersion    int    `json:"schemaVersion"`

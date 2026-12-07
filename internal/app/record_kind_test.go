@@ -35,7 +35,7 @@ func TestRecordKindsAreComplete(t *testing.T) {
 			t.Fatalf("record kind %q names missing projection table %q: %v", k.name, k.table, err)
 		}
 	}
-	for _, name := range []string{"project", "device", "context", "configuration", "resource", secretBindingKind, artifactKind, skillPinKind, skillGroupKind} {
+	for _, name := range []string{"project", "device", "provider", "context", "resource", secretBindingKind, artifactKind, skillPinKind, skillGroupKind} {
 		if !seen[name] {
 			t.Fatalf("published kind %q is not registered", name)
 		}

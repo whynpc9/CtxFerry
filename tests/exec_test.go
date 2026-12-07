@@ -59,7 +59,7 @@ func installChild(t *testing.T, dir, fixture string) string {
 }
 
 type execEvent struct {
-	Type, Data, Encoding, Origin, Project, Profile string
+	Type, Data, Encoding, Origin, Project, Variant string
 	ExitCode                                       *int
 	Truncated                                      *bool
 	Error                                          *struct {
@@ -186,9 +186,8 @@ func newExecWorld(t *testing.T) *execWorld {
 		{"resource", "add", "db", "--endpoint", "tcp://db.internal:5432", "--attr", "database=app", "--purpose", "Integration database"},
 		{"secret", "bind", "password", "--from", "fake://team/apps#DB_PASSWORD", "--resource", "db"},
 		{"secret", "bind", "api", "--from", "fake://team/apps#API_KEY"},
-		{"profile", "create", "dev"},
-		{"profile", "env", "set", "DATABASE_URL", "postgres://app:{{secret.db:password}}@{{res.db.endpoint}}/{{res.db.attr.database}}", "--profile", "dev"},
-		{"config", "set", "env.LOG_LEVEL", "debug"},
+		{"env", "set", "--variant", "dev", "DATABASE_URL", "postgres://app:{{secret.db:password}}@{{res.db.endpoint}}/{{res.db.attr.database}}"},
+		{"env", "set", "LOG_LEVEL", "debug"},
 	} {
 		w.run(t, append(args, "--json")...).Success(t)
 	}
@@ -205,19 +204,19 @@ func (w *execWorld) enableTrust(t *testing.T, flags ...string) {
 	w.run(t, append([]string{"trust", "enable", "--preview", token, "--json"}, flags...)...).Success(t)
 }
 
-func TestExecRendersProfileEnvironmentAndRedactsSecrets(t *testing.T) {
+func TestExecRendersProjectEnvironmentAndRedactsSecrets(t *testing.T) {
 	for name, value := range map[string]string{"GH_TOKEN": "synthetic", "BW_SESSION": "synthetic", "DATABASE_URL": "caller-value"} {
 		t.Setenv(name, value)
 	}
 	w := newExecWorld(t)
-	report := []string{"exec", "--profile", "dev", "--json", "--", w.program, "credentials", "DATABASE_URL", "LOG_LEVEL"}
+	report := []string{"exec", "--variant", "dev", "--json", "--", w.program, "credentials", "DATABASE_URL", "LOG_LEVEL"}
 
-	// Secret delivery needs this device's trust for the Profile.
+	// Secret delivery needs this device's trust for the Project and variant.
 	details := execFailure(t, w.run(t, report...), "trust-required")
 	if details == nil {
 		t.Fatal("trust-required carries no details")
 	}
-	w.enableTrust(t, "--profile", "dev")
+	w.enableTrust(t, "--variant", "dev")
 	got := execReport(t, w.run(t, report...))
 	want := "postgres://app:" + dbPassword + "@db.internal:5432/app"
 	if got.Digests["DATABASE_URL"] != sha(want) || got.Digests["LOG_LEVEL"] != sha("debug") {
@@ -230,39 +229,39 @@ func TestExecRendersProfileEnvironmentAndRedactsSecrets(t *testing.T) {
 	}
 
 	// A hostile child printing its secret sees it redacted in every stream.
-	leak := w.run(t, "exec", "--profile", "dev", "--", w.program, "leak", "DATABASE_URL")
+	leak := w.run(t, "exec", "--variant", "dev", "--", w.program, "leak", "DATABASE_URL")
 	if leak.ExitCode != 5 || !strings.Contains(leak.Stdout, "[REDACTED]") || !strings.Contains(leak.Stderr, "diagnostic [REDACTED]") {
 		t.Fatalf("leak run: %+v", leak)
 	}
 
 	// --use exports a Resource and a binding for this invocation only.
-	use := execReport(t, w.run(t, "exec", "--profile", "dev", "--use", "pg=db:password", "--json", "--",
+	use := execReport(t, w.run(t, "exec", "--variant", "dev", "--use", "pg=db:password", "--json", "--",
 		w.program, "credentials", "CTXFERRY_USE_PG_HOST", "CTXFERRY_USE_PG_PORT", "CTXFERRY_USE_PG_ATTR_DATABASE", "CTXFERRY_USE_PG_SECRET"))
 	if use.Digests["CTXFERRY_USE_PG_HOST"] != sha("db.internal") || use.Digests["CTXFERRY_USE_PG_PORT"] != sha("5432") ||
 		use.Digests["CTXFERRY_USE_PG_ATTR_DATABASE"] != sha("app") || use.Digests["CTXFERRY_USE_PG_SECRET"] != sha(dbPassword) {
 		t.Fatalf("--use environment: %+v", use)
 	}
 
-	// Without secrets, exec needs no trust: the default Profile is empty.
+	// Without secrets, exec needs no trust: the base env holds only LOG_LEVEL.
 	plain := execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "LOG_LEVEL", "DATABASE_URL"))
 	if plain.Digests["LOG_LEVEL"] != sha("debug") || plain.Digests["DATABASE_URL"] != "" {
-		t.Fatalf("default Profile environment: %+v", plain)
+		t.Fatalf("base environment: %+v", plain)
 	}
 
-	// A change to what the Profile delivers needs a new review.
-	w.run(t, "profile", "env", "set", "API_KEY", "{{secret.api}}", "--profile", "dev", "--json").Success(t)
+	// A change to what the variant delivers needs a new review.
+	w.run(t, "env", "set", "--variant", "dev", "API_KEY", "{{secret.api}}", "--json").Success(t)
 	failure := execFailure(t, w.run(t, report...), "execution-definition-changed")
 	if failure["state"] != "execution-definition-changed" {
 		t.Fatalf("details: %+v", failure)
 	}
-	review := w.run(t, "trust", "preview", "--profile", "dev", "--json").Success(t)
+	review := w.run(t, "trust", "preview", "--variant", "dev", "--json").Success(t)
 	if !strings.Contains(string(review.Data["changes"]), "API_KEY") {
 		t.Fatalf("preview does not show the env change: %s", review.Data["changes"])
 	}
-	w.enableTrust(t, "--profile", "dev")
+	w.enableTrust(t, "--variant", "dev")
 	execReport(t, w.run(t, report...))
 
-	status := w.run(t, "secret", "status", "--profile", "dev", "--json").Success(t)
+	status := w.run(t, "secret", "status", "--variant", "dev", "--json").Success(t)
 	if string(status.Data["ready"]) != "true" {
 		t.Fatalf("secret status: %+v", status.Data)
 	}
@@ -271,8 +270,7 @@ func TestExecRendersProfileEnvironmentAndRedactsSecrets(t *testing.T) {
 func TestExecConfirmEachRunNeedsApproval(t *testing.T) {
 	w := newExecWorld(t)
 	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "API_KEY", "{{secret.api}}", "--profile", "dev", "--json").Success(t)
-	w.run(t, "profile", "select", "dev", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
 	w.enableTrust(t)
 	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
 
@@ -307,85 +305,106 @@ func TestExecConfirmEachRunNeedsApproval(t *testing.T) {
 	}
 }
 
-func TestExecResolvesProfileAndCheckoutFromTheWorkingDirectory(t *testing.T) {
+func TestExecResolvesVariantAndCheckoutFromTheWorkingDirectory(t *testing.T) {
 	w := newExecWorld(t)
-	w.run(t, "profile", "create", "release", "--json").Success(t)
-	w.run(t, "profile", "branch", "set", "release/*", "--profile", "release", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "STAGE", "release", "--profile", "release", "--json").Success(t)
+	w.run(t, "env", "set", "--variant", "release", "--branch", "release/*", "STAGE", "release", "--json").Success(t)
+	w.run(t, "env", "set", "STAGE", "base", "--json").Success(t)
 	git(t, w.h, "add", "-A")
 	git(t, w.h, "commit", "-m", "tools")
 
-	active := func(dir string) map[string]any {
+	active := func(dir string, flags ...string) map[string]any {
 		t.Helper()
-		r := w.runIn(t, dir, "context", "show", "--json").Success(t)
-		var env struct{ Profile map[string]any }
+		r := w.runIn(t, dir, append([]string{"context", "show", "--json"}, flags...)...).Success(t)
+		var env struct{ Variant map[string]any }
 		if err := json.Unmarshal(r.Data["environment"], &env); err != nil {
 			t.Fatalf("environment: %s", r.Data["environment"])
 		}
-		return env.Profile
+		return env.Variant
 	}
-	// No Profile is selected, matches the branch or is named default.
-	if p := active(w.h.Dir); p != nil {
-		t.Fatalf("default resolution: %+v", p)
+	// No variant matches the branch: the base env applies.
+	if v := active(w.h.Dir); v != nil {
+		t.Fatalf("base resolution: %+v", v)
 	}
-	w.run(t, "profile", "create", "default", "--json").Success(t)
-	if p := active(w.h.Dir); p["name"] != "default" || p["origin"] != "default" {
-		t.Fatalf("default resolution: %+v", p)
+	if got := execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "STAGE")); got.Digests["STAGE"] != sha("base") {
+		t.Fatalf("base exec: %+v", got)
 	}
 	// A worktree of the bound clone resolves to the same Project without a binding.
 	tree := filepath.Join(t.TempDir(), "release")
 	git(t, w.h, "worktree", "add", "-b", "release/1", tree)
-	if p := active(tree); p["name"] != "release" || p["origin"] != "branch" {
-		t.Fatalf("branch resolution: %+v", p)
+	if v := active(tree); v["name"] != "release" || v["origin"] != "branch" {
+		t.Fatalf("branch resolution: %+v", v)
 	}
 	got := execReport(t, w.runIn(t, tree, "exec", "--json", "--", w.program, "credentials", "STAGE"))
 	if got.Digests["STAGE"] != sha("release") {
 		t.Fatalf("worktree exec: %+v", got)
 	}
 	// A worktree nested inside the bound checkout is its own checkout: its
-	// branch selects the Profile, not the enclosing checkout's.
+	// branch selects the variant, not the enclosing checkout's.
 	nested := filepath.Join(w.h.Dir, ".worktrees", "release-2")
 	git(t, w.h, "worktree", "add", "-b", "release/2", nested)
-	if p := active(nested); p["name"] != "release" || p["origin"] != "branch" {
-		t.Fatalf("nested worktree resolution: %+v", p)
+	if v := active(nested); v["name"] != "release" || v["origin"] != "branch" {
+		t.Fatalf("nested worktree resolution: %+v", v)
 	}
 	got = execReport(t, w.runIn(t, nested, "exec", "--json", "--", w.program, "credentials", "STAGE"))
 	if got.Digests["STAGE"] != sha("release") {
 		t.Fatalf("nested worktree exec: %+v", got)
 	}
-	w.runIn(t, tree, "profile", "select", "dev", "--json").Success(t)
-	if p := active(tree); p["name"] != "dev" || p["origin"] != "selection" {
-		t.Fatalf("selection: %+v", p)
+	if v := active(tree, "--variant", "dev"); v["name"] != "dev" || v["origin"] != "explicit" {
+		t.Fatalf("explicit: %+v", v)
 	}
 	// Trust is per repository: enabling it in one worktree covers the others.
-	w.enableTrust(t, "--profile", "dev")
-	execReport(t, w.runIn(t, tree, "exec", "--json", "--", w.program, "credentials", "DATABASE_URL"))
+	w.enableTrust(t, "--variant", "dev")
+	execReport(t, w.runIn(t, tree, "exec", "--variant", "dev", "--json", "--", w.program, "credentials", "DATABASE_URL"))
 
-	// Two Profiles matching one branch are ambiguous.
-	w.run(t, "profile", "create", "hotfix", "--json").Success(t)
-	w.run(t, "profile", "branch", "set", "release/*", "--profile", "hotfix", "--json").Success(t)
-	w.runIn(t, tree, "profile", "clear", "--json").Success(t)
-	execFailure(t, w.runIn(t, tree, "exec", "--json", "--", w.program, "credentials"), "ambiguous-profile")
+	// Two variants matching one branch are ambiguous.
+	w.run(t, "env", "set", "--variant", "hotfix", "--branch", "release/*", "STAGE", "hotfix", "--json").Success(t)
+	execFailure(t, w.runIn(t, tree, "exec", "--json", "--", w.program, "credentials"), "ambiguous-variant")
+	execFailure(t, w.runIn(t, tree, "exec", "--variant", "nope", "--json", "--", w.program, "credentials"), "variant-not-found")
 }
 
-func TestExecRefusesResourcesThisDeviceCannotReach(t *testing.T) {
+// A device-local override replaces the shared endpoint; a Resource with no
+// endpoint anywhere stops exec.
+func TestExecUsesThisDevicesEndpointOverride(t *testing.T) {
 	w := newExecWorld(t)
-	w.run(t, "resource", "add", "vpn-db", "--endpoint", "tcp://10.20.0.5:5432", "--requires-tag", "corp-vpn", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "VPN_DB", "{{res.vpn-db.endpoint}}", "--profile", "dev", "--json").Success(t)
-	args := []string{"exec", "--profile", "dev", "--json", "--", w.program, "credentials", "VPN_DB"}
-	w.enableTrust(t, "--profile", "dev")
-	details := execFailure(t, w.run(t, args...), "device-tag-missing")
-	if !strings.Contains(fmtJSON(details), "corp-vpn") {
+	w.run(t, "resource", "add", "vpn-db", "--endpoint", "tcp://10.20.0.5:5432", "--json").Success(t)
+	w.run(t, "env", "set", "--variant", "dev", "VPN_DB", "{{res.vpn-db.endpoint}}", "--json").Success(t)
+	args := []string{"exec", "--variant", "dev", "--json", "--", w.program, "credentials", "VPN_DB"}
+	w.enableTrust(t, "--variant", "dev")
+	if got := execReport(t, w.run(t, args...)); got.Digests["VPN_DB"] != sha("10.20.0.5:5432") {
+		t.Fatalf("shared endpoint: %+v", got)
+	}
+	w.run(t, "resource", "override", "vpn-db", "127.0.0.1:15432", "--json").Success(t)
+	if got := execReport(t, w.run(t, args...)); got.Digests["VPN_DB"] != sha("127.0.0.1:15432") {
+		t.Fatalf("overridden endpoint: %+v", got)
+	}
+	w.run(t, "resource", "add", "upstream", "--purpose", "No endpoint yet", "--json").Success(t)
+	details := execFailure(t, w.run(t, "exec", "--use", "u=upstream", "--json", "--", w.program, "credentials"), "endpoint-missing")
+	if !strings.Contains(fmtJSON(details), "upstream") {
 		t.Fatalf("details: %+v", details)
 	}
-	w.run(t, "device", "tag", "add", "corp-vpn", "--json").Success(t)
-	if got := execReport(t, w.run(t, args...)); got.Digests["VPN_DB"] != sha("10.20.0.5:5432") {
-		t.Fatalf("tagged device: %+v", got)
+}
+
+// Service URIs carry their scheme, user and database path to templates and
+// --use without any credential.
+func TestExecDeliversServiceURIFields(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "resource", "add", "mysql", "--endpoint", "mysql://root@127.0.0.1:3306", "--json").Success(t)
+	w.run(t, "resource", "add", "sakila", "--parent", "mysql", "--endpoint", "/sakila", "--json").Success(t)
+	w.run(t, "env", "set", "DSN", "{{res.sakila.scheme}}://{{res.sakila.user}}@{{res.sakila.host}}:{{res.sakila.port}}/{{res.sakila.path}}", "--json").Success(t)
+	got := execReport(t, w.run(t, "exec", "--use", "m=sakila", "--json", "--", w.program, "credentials", "DSN",
+		"CTXFERRY_USE_M_SCHEME", "CTXFERRY_USE_M_USER", "CTXFERRY_USE_M_PATH", "CTXFERRY_USE_M_URL", "CTXFERRY_USE_M_ENDPOINT"))
+	want := map[string]string{"DSN": "mysql://root@127.0.0.1:3306/sakila", "CTXFERRY_USE_M_SCHEME": "mysql", "CTXFERRY_USE_M_USER": "root",
+		"CTXFERRY_USE_M_PATH": "sakila", "CTXFERRY_USE_M_URL": "mysql://root@127.0.0.1:3306/sakila", "CTXFERRY_USE_M_ENDPOINT": "127.0.0.1:3306"}
+	for name, value := range want {
+		if got.Digests[name] != sha(value) {
+			t.Errorf("%s does not carry %q: %+v", name, value, got)
+		}
 	}
-	// A device-local route overrides the shared endpoint.
-	w.run(t, "resource", "route", "vpn-db", "127.0.0.1:15432", "--json").Success(t)
-	if got := execReport(t, w.run(t, args...)); got.Digests["VPN_DB"] != sha("127.0.0.1:15432") {
-		t.Fatalf("routed device: %+v", got)
+	// A checkout-relative SQLite path resolves in the Project's checkout.
+	w.run(t, "resource", "add", "fixture", "--endpoint", "sqlite://fixtures/app.db", "--json").Success(t)
+	got = execReport(t, w.run(t, "exec", "--use", "f=fixture", "--json", "--", w.program, "credentials", "CTXFERRY_USE_F_PATH"))
+	if got.Digests["CTXFERRY_USE_F_PATH"] != sha(filepath.Join(w.h.Dir, "fixtures", "app.db")) {
+		t.Fatalf("relative path: %+v", got)
 	}
 }
 
@@ -397,14 +416,14 @@ func fmtJSON(v any) string {
 // Interrupting exec while a provider read is pending stops cleanly.
 func TestExecInterruptedDuringSecretResolution(t *testing.T) {
 	w := newExecWorld(t)
-	w.enableTrust(t, "--profile", "dev")
+	w.enableTrust(t, "--variant", "dev")
 	started := make(chan struct{})
 	w.services.Providers.Adapters = map[string]provider.Adapter{"fake": blockingResolve{w.fake, started}}
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() { <-started; cancel() }()
 	t.Chdir(w.h.Dir)
 	var stdout, stderr bytes.Buffer
-	code := cli.RunWithServices(ctx, []string{"--data-dir", w.h.DataDir, "exec", "--profile", "dev", "--json", "--", w.program, "marker"}, &stdout, &stderr, w.services)
+	code := cli.RunWithServices(ctx, []string{"--data-dir", w.h.DataDir, "exec", "--variant", "dev", "--json", "--", w.program, "marker"}, &stdout, &stderr, w.services)
 	if code == 0 {
 		t.Fatalf("interrupted exec succeeded: %s", stdout.String())
 	}
@@ -427,24 +446,24 @@ func (b blockingResolve) Resolve(ctx context.Context, _ provider.Profile, _ []by
 func TestExecParentAndChildTemplatesShareTheParentBinding(t *testing.T) {
 	w := newExecWorld(t)
 	w.run(t, "resource", "add", "app-db", "--parent", "db", "--attr", "database=app", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "A_PARENT", "{{secret.db:password}}", "--profile", "dev", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "Z_CHILD", "{{secret.app-db:password}}", "--profile", "dev", "--json").Success(t)
-	w.enableTrust(t, "--profile", "dev")
-	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "A_PARENT", "Z_CHILD"))
+	w.run(t, "env", "set", "--variant", "dev", "A_PARENT", "{{secret.db:password}}", "--json").Success(t)
+	w.run(t, "env", "set", "--variant", "dev", "Z_CHILD", "{{secret.app-db:password}}", "--json").Success(t)
+	w.enableTrust(t, "--variant", "dev")
+	got := execReport(t, w.run(t, "exec", "--variant", "dev", "--json", "--", w.program, "credentials", "A_PARENT", "Z_CHILD"))
 	if got.Digests["A_PARENT"] != sha(dbPassword) || got.Digests["Z_CHILD"] != sha(dbPassword) {
 		t.Fatalf("inherited binding rendered: %+v", got)
 	}
 }
 
-func TestTrustReviewsProfilesWithRuntimeAttachments(t *testing.T) {
+func TestTrustReviewsVariantsWithRuntimeAttachments(t *testing.T) {
 	w := newExecWorld(t)
-	w.run(t, "profile", "env", "set", "SOURCE_PASSWORD", "{{use.src.secret}}", "--profile", "dev", "--json").Success(t)
-	w.enableTrust(t, "--profile", "dev")
-	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--use", "src=db:password", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"))
+	w.run(t, "env", "set", "--variant", "dev", "SOURCE_PASSWORD", "{{use.src.secret}}", "--json").Success(t)
+	w.enableTrust(t, "--variant", "dev")
+	got := execReport(t, w.run(t, "exec", "--variant", "dev", "--use", "src=db:password", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"))
 	if got.Digests["SOURCE_PASSWORD"] != sha(dbPassword) {
 		t.Fatalf("runtime attachment rendered: %+v", got)
 	}
-	execFailure(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"), "binding-missing")
+	execFailure(t, w.run(t, "exec", "--variant", "dev", "--json", "--", w.program, "credentials", "SOURCE_PASSWORD"), "binding-missing")
 }
 
 func TestExecConfirmOnlyAttachmentNeedsNoPersistentTrust(t *testing.T) {
@@ -544,30 +563,18 @@ func TestMonorepoProjectsKeepSeparateTrust(t *testing.T) {
 	}
 }
 
-func TestExecAmbiguityOnlyCountsDeliveredValues(t *testing.T) {
+// A variant's entry replaces the base entry it names; the rest is inherited.
+func TestExecVariantOverlaysTheBaseEnv(t *testing.T) {
 	w := newExecWorld(t)
-	for _, args := range [][]string{
-		{"project", "tag", "add", "red", "blue"},
-		{"config", "set", "env.REGION", "eu", "--scope", "tag:red"},
-		{"config", "set", "env.REGION", "us", "--scope", "tag:blue"},
-		{"config", "set", "workflow.review", "one", "--scope", "tag:red"},
-		{"config", "set", "workflow.review", "two", "--scope", "tag:blue"},
-	} {
-		w.run(t, append(args, "--json")...).Success(t)
+	w.run(t, "env", "set", "REGION", "eu", "--json").Success(t)
+	w.run(t, "env", "set", "--variant", "dev", "REGION", "ap", "--json").Success(t)
+	w.enableTrust(t, "--variant", "dev")
+	got := execReport(t, w.run(t, "exec", "--variant", "dev", "--json", "--", w.program, "credentials", "REGION", "LOG_LEVEL"))
+	if got.Digests["REGION"] != sha("ap") || got.Digests["LOG_LEVEL"] != sha("debug") {
+		t.Fatalf("variant overlay: %+v", got)
 	}
-	// The agent landing page shows no env.* values, so their ambiguity
-	// cannot hide it; an ambiguous preference it shows still does.
-	failure(t, w.run(t, "context", "show", "--json"), "ambiguous-config")
-	w.run(t, "config", "unset", "workflow.review", "--scope", "tag:blue", "--json").Success(t)
-	w.run(t, "context", "show", "--json").Success(t)
-	// The default (empty) Profile delivers the ambiguous env value.
-	execFailure(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"), "ambiguous-config")
-	// A Profile env entry decides it, and workflow.* never blocks exec.
-	w.run(t, "profile", "env", "set", "REGION", "ap", "--profile", "dev", "--json").Success(t)
-	w.enableTrust(t, "--profile", "dev")
-	got := execReport(t, w.run(t, "exec", "--profile", "dev", "--json", "--", w.program, "credentials", "REGION"))
-	if got.Digests["REGION"] != sha("ap") {
-		t.Fatalf("Profile override: %+v", got)
+	if got := execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION")); got.Digests["REGION"] != sha("eu") {
+		t.Fatalf("base env: %+v", got)
 	}
 }
 
@@ -595,21 +602,25 @@ func TestResourceWithBindingsStaysShared(t *testing.T) {
 	w.run(t, "resource", "add", "solo", "--endpoint", "tcp://solo.internal:1", "--purpose", "Unbound", "--local", "--json").Success(t)
 }
 
-// Profiles reach Windows devices, where names match without case.
-func TestProfileEnvNamesDifferByMoreThanCase(t *testing.T) {
+// Env reaches Windows devices, where names match without case: setting a
+// name replaces the entry that differs only in case.
+func TestEnvNamesDifferByMoreThanCase(t *testing.T) {
 	w := newExecWorld(t)
-	w.run(t, "profile", "env", "set", "DB_PASSWORD", "x", "--profile", "dev", "--json").Success(t)
-	failure(t, w.run(t, "profile", "env", "set", "db_password", "y", "--profile", "dev", "--json"), "invalid-config")
+	w.run(t, "env", "set", "--variant", "dev", "DB_PASSWORD", "x", "--json").Success(t)
+	w.run(t, "env", "set", "--variant", "dev", "db_password", "y", "--json").Success(t)
+	list := w.run(t, "env", "list", "--variant", "dev", "--json").Success(t)
+	if eff := string(list.Data["effective"]); !strings.Contains(eff, `"db_password":"y"`) || strings.Contains(eff, "DB_PASSWORD") {
+		t.Fatal(eff)
+	}
 }
 
 // A child inherits its parent's definition, so a disputed parent blocks it.
 func TestExecRefusesAChildOfAConflictedParent(t *testing.T) {
 	w := newExecWorld(t)
 	w.run(t, "resource", "add", "app-db", "--parent", "db", "--purpose", "App database", "--json").Success(t)
-	// The Profile references only the child, never the parent directly.
-	w.run(t, "profile", "create", "child", "--json").Success(t)
-	w.run(t, "profile", "env", "set", "APP_DB", "{{res.app-db.endpoint}}", "--profile", "child", "--json").Success(t)
-	execReport(t, w.run(t, "exec", "--profile", "child", "--json", "--", w.program, "credentials", "APP_DB"))
+	// The variant references only the child, never the parent directly.
+	w.run(t, "env", "set", "--variant", "child", "APP_DB", "{{res.app-db.endpoint}}", "--json").Success(t)
+	execReport(t, w.run(t, "exec", "--variant", "child", "--json", "--", w.program, "credentials", "APP_DB"))
 	parent := obj(t, w.run(t, "resource", "inspect", "db", "--json").Success(t), "resource")["id"].(string)
 	db, err := sql.Open("sqlite", store.Path(w.h.DataDir))
 	if err != nil {
@@ -619,28 +630,21 @@ func TestExecRefusesAChildOfAConflictedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	execFailure(t, w.run(t, "exec", "--profile", "child", "--json", "--", w.program, "credentials", "APP_DB"), "binding-conflict")
+	execFailure(t, w.run(t, "exec", "--variant", "child", "--json", "--", w.program, "credentials", "APP_DB"), "binding-conflict")
 }
 
-// Configuration env values are literal text. A Profile template with the
-// same text delivers the credential instead, so the switch needs a review
-// even though the env text and the reviewed bindings are unchanged.
-func TestTrustReviewsLiteralToTemplateSwitch(t *testing.T) {
+// Trust is kept per variant: the base env and each variant are reviewed and
+// enabled separately.
+func TestTrustIsPerVariant(t *testing.T) {
 	w := newExecWorld(t)
-	w.run(t, "config", "set", "env.TOKEN", "{{secret.api}}", "--json").Success(t)
-	w.enableTrust(t, "--profile", "dev")
-	report := []string{"exec", "--profile", "dev", "--json", "--", w.program, "credentials", "TOKEN"}
-	if got := execReport(t, w.run(t, report...)); got.Digests["TOKEN"] != sha("{{secret.api}}") {
-		t.Fatalf("literal TOKEN: %+v", got)
+	w.run(t, "env", "set", "TOKEN", "{{secret.api}}", "--json").Success(t)
+	w.enableTrust(t)
+	if got := execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "TOKEN")); got.Digests["TOKEN"] != sha(apiKey) {
+		t.Fatalf("base TOKEN: %+v", got)
 	}
-	w.run(t, "profile", "env", "set", "TOKEN", "{{secret.api}}", "--profile", "dev", "--json").Success(t)
-	execFailure(t, w.run(t, report...), "execution-definition-changed")
-	review := w.run(t, "trust", "preview", "--profile", "dev", "--json").Success(t)
-	if !strings.Contains(string(review.Data["changes"]), "literal.TOKEN") {
-		t.Fatalf("preview does not show the literal change: %s", review.Data["changes"])
-	}
-	w.enableTrust(t, "--profile", "dev")
-	if got := execReport(t, w.run(t, report...)); got.Digests["TOKEN"] != sha(apiKey) {
-		t.Fatalf("templated TOKEN: %+v", got)
+	execFailure(t, w.run(t, "exec", "--variant", "dev", "--json", "--", w.program, "credentials", "TOKEN"), "trust-required")
+	review := w.run(t, "trust", "preview", "--variant", "dev", "--json").Success(t)
+	if string(review.Data["variant"]) != `"dev"` || !strings.Contains(string(review.Data["definition"]), "DATABASE_URL") {
+		t.Fatalf("variant review: %s", review.Data["definition"])
 	}
 }

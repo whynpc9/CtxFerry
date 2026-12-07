@@ -1,0 +1,236 @@
+package app
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/whynpc9/CtxFerry/internal/store"
+)
+
+const (
+	v15Workspace = "8b2a1c3e-0000-4000-8000-0000000000ff"
+	v15Device    = "8b2a1c3e-0000-4000-8000-000000000001"
+	v15Project   = "8b2a1c3e-0000-4000-8000-000000000002"
+	v15Resource  = "8b2a1c3e-0000-4000-8000-0000000000a1"
+)
+
+// v15Config is one configurations row: project "" is global or a tag.
+type v15Row struct {
+	id, project string
+	payload     map[string]any
+}
+
+func v15Payload(extra map[string]any, values map[string]any) map[string]any {
+	p := map[string]any{"values": values, "updatedAt": "2026-01-01T00:00:00Z", "revision": "8b2a1c3e-0000-4000-8000-0000000000e0"}
+	maps.Copy(p, extra)
+	return p
+}
+
+// v15Catalog builds a schema v15 catalog with the Project tagged backend, one
+// Resource with the endpoints given and a route on this device, and the
+// configuration rows given.
+func v15Catalog(t *testing.T, endpoints []string, local map[string]any, rows ...v15Row) string {
+	t.Helper()
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at,tags) VALUES('%s','api','2026-01-01T00:00:00Z','["backend"]');`, v15Workspace, v15Device, v15Project)
+	env := publishedEnvelope{SchemaVersion: 1, ID: v15Resource, Kind: "resource", WorkspaceID: v15Workspace, Scope: Scope{"project", v15Project},
+		Revision: "8b2a1c3e-0000-4000-8000-0000000000b1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000b2", Policy: Policy{"shared", "full"},
+		Payload: resourceSpecV15{Identity: "db", Purpose: "Database", Endpoints: endpoints, Tags: []string{"pg"}, RequiresTags: []string{"vpn"}, Attributes: map[string]string{}}}
+	env.Provenance.DeviceID, env.Provenance.UpdatedAt = v15Device, "2026-01-01T00:00:00Z"
+	raw, _ := json.Marshal(env)
+	data += fmt.Sprintf(`
+INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s');
+INSERT INTO resource_routes VALUES('%s','%s','tcp://127.0.0.1:15432','');
+INSERT INTO export_identities VALUES('%s','8b2a1c3e-0000-4000-8000-0000000000c1','8b2a1c3e-0000-4000-8000-0000000000c2','old-fingerprint','');`,
+		v15Resource, v15Project, raw, v15Resource, v15Device, v15Project)
+	for _, r := range rows {
+		payload, _ := json.Marshal(r.payload)
+		project := "NULL"
+		if r.project != "" {
+			project = "'" + r.project + "'"
+		}
+		data += fmt.Sprintf("\nINSERT INTO configurations VALUES('%s',%s,'%s');", r.id, project, payload)
+	}
+	if local != nil {
+		payload, _ := json.Marshal(v15Payload(nil, local))
+		data += fmt.Sprintf("\nINSERT INTO local_configurations VALUES('%s','%s');", v15Device, payload)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 15, data); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func v15Rows() []v15Row {
+	return []v15Row{
+		{"8b2a1c3e-0000-4000-8000-0000000000d1", "", v15Payload(nil, map[string]any{
+			"provider.team": map[string]any{"provider": "infisical", "method": "personal", "projectId": "backend", "environment": "dev"},
+			"agent.model":   "fast", "env.REGION": "eu", "env.LOG": "warn"})},
+		{"8b2a1c3e-0000-4000-8000-0000000000d2", "", v15Payload(map[string]any{"tag": "backend"}, map[string]any{"env.LOG": "info"})},
+		{"8b2a1c3e-0000-4000-8000-0000000000d3", v15Project, v15Payload(nil, map[string]any{"env.REGION": "ap", "workflow.test": "go test ./..."})},
+		{"8b2a1c3e-0000-4000-8000-0000000000d4", v15Project, v15Payload(map[string]any{"profile": "default", "env": map[string]string{"API_KEY": "{{secret.api}}"}}, map[string]any{})},
+		{"8b2a1c3e-0000-4000-8000-0000000000d5", v15Project, v15Payload(map[string]any{"profile": "dameng", "branchPatterns": []string{"dameng/*"},
+			"env": map[string]string{"DB_URL": "{{res.db.url}}"}}, map[string]any{"env.MODE": "dm", "agent.reviewer": "careful"})},
+	}
+}
+
+func TestV16ConvertsConfigurationProfilesAndResources(t *testing.T) {
+	db, err := store.Open(t.Context(), v15Catalog(t, []string{"tcp://db.internal:5432"}, map[string]any{"workflow.local": "yes"}, v15Rows()...), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+
+	providers, err := readProviders(ctx, db)
+	if err != nil || len(providers) != 1 || providers[0].Name != "team" || providers[0].ProjectID != "backend" || providers[0].ID != providerID(v15Workspace, "team") {
+		t.Fatalf("providers: %+v %v", providers, err)
+	}
+	p, err := selectProject(ctx, db, v15Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Project scope beats the tag, the tag beats global, and the default
+	// Profile's env joins the base env.
+	if want := map[string]string{"REGION": "ap", "LOG": "info", "API_KEY": "{{secret.api}}"}; !reflect.DeepEqual(p.Env, want) {
+		t.Fatalf("env: %v", p.Env)
+	}
+	if want := map[string]Variant{"dameng": {BranchPatterns: []string{"dameng/*"}, Env: map[string]string{"MODE": "dm", "DB_URL": "{{res.db.url}}"}}}; !reflect.DeepEqual(p.Variants, want) {
+		t.Fatalf("variants: %+v", p.Variants)
+	}
+
+	docs := map[string]string{
+		"workspace/preferences":       "- `agent.model`: fast",
+		"project/preferences":         "- `workflow.test`: go test ./...",
+		"project/preferences-dameng":  "- `agent.reviewer`: careful",
+		"workspace/local-preferences": "- `workflow.local`: yes",
+	}
+	for ref, want := range docs {
+		kind, name, _ := strings.Cut(ref, "/")
+		scope := Scope{"workspace", v15Workspace}
+		if kind == "project" {
+			scope = Scope{"project", v15Project}
+		}
+		d, body, err := findContext(ctx, db, scope, name)
+		if err != nil || !d.Overlay || !strings.Contains(body, want) {
+			t.Fatalf("%s: %+v %q %v", ref, d, body, err)
+		}
+		if local := d.Policy.Storage == "local-only"; local != (name == "local-preferences") {
+			t.Fatalf("%s storage: %s", ref, d.Policy.Storage)
+		}
+	}
+	if n := countRows(t, db, "SELECT count(*) FROM context_fts"); n != len(docs) {
+		t.Fatalf("search index holds %d documents", n)
+	}
+
+	resources, err := projectResources(ctx, db, v15Project)
+	if err != nil || len(resources) != 1 || resources[0].Endpoint != "tcp://db.internal:5432" || resources[0].Revision == "8b2a1c3e-0000-4000-8000-0000000000b1" {
+		t.Fatalf("resources: %+v %v", resources, err)
+	}
+	if override, err := readOverride(ctx, db, v15Device, v15Resource); err != nil || override != "tcp://127.0.0.1:15432" {
+		t.Fatalf("override: %q %v", override, err)
+	}
+	for _, table := range []string{"configurations", "local_configurations", "profile_selections", "resource_routes", "resource_observations"} {
+		if n := countRows(t, db, "SELECT count(*) FROM sqlite_master WHERE name=?", table); n != 0 {
+			t.Fatalf("table %s survived", table)
+		}
+	}
+}
+
+// Devices that convert the same published data independently publish the
+// same identities.
+func TestV16ConversionIsDeterministic(t *testing.T) {
+	identities := func() map[string][3]string {
+		db, err := store.Open(t.Context(), v15Catalog(t, []string{"tcp://db.internal:5432"}, nil, v15Rows()...), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		out := map[string][3]string{}
+		rows, err := db.Query("SELECT id,revision,previous_revision FROM export_identities")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var v [3]string
+			if err := rows.Scan(&id, &v[0], &v[1]); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = v
+		}
+		var raw string
+		if err := db.QueryRow("SELECT metadata FROM records WHERE id=?", v15Resource).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var env publishedEnvelope
+		_ = json.Unmarshal([]byte(raw), &env)
+		out["resource"] = [3]string{env.Revision, env.PreviousRevision}
+		return out
+	}
+	first, second := identities(), identities()
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("conversions differ:\n%v\n%v", first, second)
+	}
+	if p := first[v15Project]; p[0] == "8b2a1c3e-0000-4000-8000-0000000000c1" || p[1] != "8b2a1c3e-0000-4000-8000-0000000000c1" {
+		t.Fatalf("the published Project did not move to a successor revision: %v", p)
+	}
+	if r := first["resource"]; r[1] != "8b2a1c3e-0000-4000-8000-0000000000b1" {
+		t.Fatalf("the Resource revision: %v", r)
+	}
+}
+
+func TestV16RefusesWhatItCannotConvert(t *testing.T) {
+	rows := v15Rows()
+	for name, tc := range map[string]struct {
+		endpoints []string
+		rows      []v15Row
+	}{
+		"several endpoints": {[]string{"tcp://a.internal:1", "tcp://b.internal:1"}, rows},
+		"literal that reads as a template": {[]string{"tcp://a.internal:1"}, append(rows[:0:0],
+			v15Row{"8b2a1c3e-0000-4000-8000-0000000000d6", v15Project, v15Payload(nil, map[string]any{"env.GREETING": "{{secret.x}}"})})},
+		"tags that disagree": {[]string{"tcp://a.internal:1"}, []v15Row{
+			{"8b2a1c3e-0000-4000-8000-0000000000d7", "", v15Payload(map[string]any{"tag": "backend"}, map[string]any{"env.LOG": "info"})},
+		}},
+	} {
+		root := v15Catalog(t, tc.endpoints, nil, tc.rows...)
+		if name == "tags that disagree" {
+			// A second tag on the Project sets LOG differently.
+			db, err := sql.Open("sqlite", store.Path(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, _ := json.Marshal(v15Payload(map[string]any{"tag": "payments"}, map[string]any{"env.LOG": "debug"}))
+			_, err = db.Exec("UPDATE projects SET tags='[\"backend\",\"payments\"]'; INSERT INTO configurations VALUES('8b2a1c3e-0000-4000-8000-0000000000d8',NULL,?)", string(payload))
+			db.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		db, err := store.Open(t.Context(), root, false)
+		if db != nil {
+			db.Close()
+		}
+		if !errors.Is(err, store.ErrMigrationRequired) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func countRows(t *testing.T, db *sql.DB, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

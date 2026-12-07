@@ -8,12 +8,12 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-const trustHelp = `Review and enable secret delivery for a Profile in this repository.
+const trustHelp = `Review and enable secret delivery for the Project in this repository.
 
-Trust is kept per device, Profile and repository (the Git clone shared by its
-worktrees). The reviewed definition covers the Profile's env templates, config
-env.* values, the Project subdirectory and every SecretBinding the Profile can
-deliver, with its provider and locator. A synchronized change to any of these
+Trust is kept per device, Project, variant and repository (the Git clone shared
+by its worktrees). The reviewed definition covers the env templates (the base
+env plus the variant's), the Project subdirectory and every SecretBinding they
+can deliver, with its provider and locator. A synchronized change to any of these
 blocks secret delivery with execution-definition-changed until it is previewed
 and enabled again. Trust records and grants stay on this device.
 
@@ -24,19 +24,19 @@ ctxferry trust grant.`
 func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.Command {
 	group := &cobra.Command{Use: "trust", Short: "Review, enable and grant secret delivery on this device", Long: trustHelp}
 	for _, action := range []string{"preview", "enable"} {
-		var profile, preview string
+		var variant, preview string
 		cmd := &cobra.Command{Use: action, Args: cobra.NoArgs, Long: trustHelp}
 		cmd.Short = "Show the execution definition and what changed since it was enabled"
 		if action == "enable" {
 			cmd.Short = "Enable the previewed execution definition on this device"
 			cmd.Flags().StringVar(&preview, "preview", "", "Preview token from trust preview")
 		}
-		cmd.Flags().StringVar(&profile, "profile", "", "Profile (default: the active Profile)")
+		cmd.Flags().StringVar(&variant, "variant", "", "Variant (default: the one matching this branch, else none)")
 		cmd.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
 			if action == "enable" {
-				return a.EnableTrust(ctx, *project, cwd, profile, preview)
+				return a.EnableTrust(ctx, *project, cwd, variant, preview)
 			}
-			return a.PreviewTrust(ctx, *project, cwd, profile)
+			return a.PreviewTrust(ctx, *project, cwd, variant)
 		})
 		group.AddCommand(cmd)
 	}

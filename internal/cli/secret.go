@@ -16,14 +16,14 @@ const secretBindHelp = `Create or update a SecretBinding: an alias for one provi
 <resource>:<alias> and inherited by the Resource's children.
 --confirm-each-run requires approval for every run that delivers it.
 
-Reference a binding from a Profile env template, e.g.
-  ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}'`
+Reference a binding from an env template, e.g.
+  ctxferry env set OPENAI_API_KEY '{{secret.openai}}'`
 
 const importEnvHelp = `Create provider entries from env file fields and bind each one.
 
 Each selected field becomes an entry keyed by the field name under --from (a
 provider URI without #key) and a SecretBinding whose alias is the field name
-as a slug. --set-env also maps each field in the active Profile's env. Values
+as a slug. --set-env also maps each field in the Project's env (or --variant's). Values
 never leave the provider transfer.
 
 Entries are created only when absent. --recover <field> verifies an existing
@@ -34,16 +34,16 @@ func secretCommands(ctx context.Context, invoke invoker, project *string) (*cobr
 	secret := &cobra.Command{Use: "secret", Short: "Bind provider entries and check their availability"}
 	list := &cobra.Command{Use: "list", Short: "List SecretBindings without contacting a provider", Args: cobra.NoArgs,
 		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.ListSecrets(ctx, *project, cwd) })}
-	var statusProfile string
-	status := &cobra.Command{Use: "status [alias]", Short: "Check the active Profile's secrets (or one) on this device", Args: cobra.MaximumNArgs(1)}
-	status.Flags().StringVar(&statusProfile, "profile", "", "Profile (default: the active Profile)")
+	var statusVariant string
+	status := &cobra.Command{Use: "status [alias]", Short: "Check the secrets exec would deliver here (or one) on this device", Args: cobra.MaximumNArgs(1)}
+	status.Flags().StringVar(&statusVariant, "variant", "", "Variant (default: the one matching this branch, else none)")
 	status.RunE = func(cmd *cobra.Command, args []string) error {
 		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
 			ref := ""
 			if len(args) > 0 {
 				ref = args[0]
 			}
-			return a.StatusSecret(ctx, *project, cwd, statusProfile, ref)
+			return a.StatusSecret(ctx, *project, cwd, statusVariant, ref)
 		})(cmd, args)
 	}
 	var in app.SecretBindInput
@@ -66,7 +66,8 @@ func secretCommands(ctx context.Context, invoke invoker, project *string) (*cobr
 	importEnv.Flags().StringArrayVar(&imp.Fields, "field", nil, "Field to import (repeatable; default: every field)")
 	importEnv.Flags().StringArrayVar(&imp.Recover, "recover", nil, "Field whose existing entry to verify and bind (repeatable)")
 	importEnv.Flags().BoolVar(&imp.ConfirmEachRun, "confirm-each-run", false, "Require approval for every run that delivers them")
-	importEnv.Flags().BoolVar(&imp.SetEnv, "set-env", false, "Also map each field in the active Profile's env")
+	importEnv.Flags().BoolVar(&imp.SetEnv, "set-env", false, "Also map each field in the Project's env")
+	importEnv.Flags().StringVar(&imp.Variant, "variant", "", "With --set-env, map the fields in this variant's env")
 	importEnv.RunE = func(cmd *cobra.Command, args []string) error {
 		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
 			return a.ImportEnv(ctx, *project, cwd, args[0], imp)

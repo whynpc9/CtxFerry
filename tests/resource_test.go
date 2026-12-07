@@ -2,16 +2,13 @@ package tests
 
 import (
 	"encoding/json"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
@@ -42,7 +39,7 @@ func resourceString(t *testing.T, r testcli.Response, key string) string {
 	return value
 }
 
-func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
+func TestResourceEndpointsAndOverridesAcrossDevices(t *testing.T) {
 	var metadata atomic.Value
 	metadata.Store(privateMetadata)
 	a, remote := syncHarness(t, &metadata)
@@ -51,157 +48,76 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 		h.Run(t, "project", "bind", ".", "--project", "checkout", "--json").Success(t)
 	}
 	putDoc(t, a, "existing-notes", "older document").Success(t)
-	a.Run(t, "device", "tag", "add", "dev-vpn", "--json").Success(t)
 	enableSync(t, a)
 	a.Run(t, "sync", "init", "--preview", previewSync(t, a), "--json").Success(t)
 	b := joinDevice(t, a, true)
 	bind(b)
-	b.Run(t, "context", "get", "existing-notes", "--json").Success(t)
-	b.Run(t, "device", "tag", "add", "dev-vpn", "--json").Success(t)
 	b.Run(t, "sync", "--json").Success(t)
 	a.Run(t, "sync", "--json").Success(t)
 	originalHead := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	address := listener.Addr().String()
-	for _, endpoint := range []string{address, "127.0.0.1.:5432", "[::ffff:127.0.0.1]:5432", "localhost:5432", "postgres://user:secret@db.example.com:5432", "http://user:secret@db.example.com/"} {
+	for _, endpoint := range []string{"postgres://user:secret@db.example.com:5432", "http://user:secret@db.example.com/",
+		"mysql://db.example.com/app?password=secret", "https://api.example.com/v1#secret", "file:///etc/app.db"} {
 		r := addResource(t, a, "rejected", "invalid endpoint", "shared", "--endpoint", endpoint)
 		failure(t, r, "invalid-endpoint")
 		if strings.Contains(r.Stdout+r.Stderr, "user:secret") {
 			t.Fatal("rejected credentials echoed")
 		}
 	}
-	local := addResource(t, a, "private-local-service", "local development", "local-only", "--endpoint", address).Success(t)
-	registered := addResource(t, a, "test-db", "Run integration tests", "shared", "--endpoint", "db.example.invalid:5432",
-		"--requires-tag", "dev-vpn", "--tag", "postgres", "--attr", "database=app").Success(t)
-	configID := fieldID(t, setConfig(t, a, "project", "agent.timeout", "30", "--json"))
+	local := addResource(t, a, "private-local-service", "local development", "local-only", "--endpoint", "tcp://127.0.0.1:7000").Success(t)
+	server := addResource(t, a, "mysql", "Local MySQL", "shared", "--endpoint", "mysql://root@127.0.0.1:3306", "--attr", "charset=utf8mb4").Success(t)
+	registered := addResource(t, a, "sakila", "Sample database", "shared", "--parent", "mysql", "--endpoint", "sakila").Success(t)
 	resource := obj(t, registered, "resource")
 	id := resource["id"].(string)
-	if !reflect.DeepEqual(resource["endpoints"], []any{"tcp://db.example.invalid:5432"}) ||
-		!reflect.DeepEqual(resource["requiresTags"], []any{"dev-vpn"}) || !reflect.DeepEqual(resource["attributes"], map[string]any{"database": "app"}) {
+	if resource["endpoint"] != "/sakila" || resource["parentId"] != resourceString(t, server, "id") {
 		t.Fatal(registered)
 	}
-	inspect := func(h *testcli.Harness) testcli.Response {
+	inspect := func(h *testcli.Harness, name string) map[string]any {
 		t.Helper()
-		return h.Run(t, "resource", "inspect", "test-db", "--json").Success(t)
+		return obj(t, h.Run(t, "resource", "inspect", name, "--json").Success(t), "endpoint")
 	}
-	setRoute := func(h *testcli.Harness, args ...string) {
-		t.Helper()
-		res := h.Run(t, append([]string{"resource", "route", "test-db", "--json"}, args...)...).Success(t)
-		if route := obj(t, res, "route"); route["status"] != "resolved" || len(args) == 1 && route["source"] != "device-local" {
-			t.Fatal(route)
-		}
+	if e := inspect(a, "sakila"); e["status"] != "resolved" || e["source"] != "parent" || e["uri"] != "mysql://root@127.0.0.1:3306/sakila" {
+		t.Fatal(e)
 	}
-	if list := a.Run(t, "resource", "list", "--tag", "postgres", "--json").Success(t); !strings.Contains(string(list.Data["resources"]), "Run integration tests") ||
-		strings.Contains(string(list.Data["resources"]), "local development") {
+	// This device reaches the server through a forwarded port.
+	a.Run(t, "resource", "override", "mysql", "mysql://root@127.0.0.1:13306", "--json").Success(t)
+	if e := inspect(a, "sakila"); e["source"] != "parent-override" || e["uri"] != "mysql://root@127.0.0.1:13306/sakila" {
+		t.Fatal(e)
+	}
+	failure(t, a.Run(t, "resource", "override", "mysql", "mysql://root:pw@127.0.0.1:13306", "--json"), "invalid-endpoint")
+	failure(t, a.Run(t, "resource", "override", "mysql", "--clear", "mysql://x@y", "--json"), "usage")
+	if list := a.Run(t, "resource", "list", "--json").Success(t); !strings.Contains(string(list.Data["resources"]), "Sample database") {
 		t.Fatal(list)
 	}
-	if route := obj(t, inspect(a), "route"); route["status"] != "resolved" || route["endpoint"] != "tcp://db.example.invalid:5432" {
-		t.Fatal(route)
-	}
-	setRoute(a, address)
-	before := inspect(a)
-	if string(before.Data["observations"]) != "[]" {
-		t.Fatal(before)
-	}
-	show := a.Run(t, "context", "show", "--json").Success(t)
-	if res := string(show.Data["resources"]); !strings.Contains(res, "Run integration tests") || strings.Contains(res, address) {
-		t.Fatal(show)
-	}
-	// The listener starts open before the read commands. No connection should
-	// be queued until an explicit check.
-	if err := listener.SetDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := listener.Accept()
-	if err == nil {
-		conn.Close()
-		t.Fatal("a read or route change connected to the service")
-	}
-	if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
-		t.Fatal(err)
-	}
-	check := func(h *testcli.Harness, status, scopeKind string) testcli.Response {
-		t.Helper()
-		r := h.Run(t, "resource", "check", "test-db", "--json").Success(t)
-		scope := obj(t, r, "scope")
-		if resourceString(t, r, "status") != status || resourceString(t, r, "tool") != "tcp-connect" || string(r.Data["serviceVerified"]) != "false" ||
-			resourceString(t, r, "resourceId") != id || scope["kind"] != scopeKind || scope["target"] != address ||
-			scope["os"] != runtime.GOOS || scope["arch"] != runtime.GOARCH || scope["resourceRevision"] != resource["revision"] {
-			t.Fatal(r)
-		}
-		if _, err := time.Parse(time.RFC3339Nano, resourceString(t, r, "observedAt")); err != nil {
-			t.Fatal(err)
-		}
-		return r
-	}
-	first := check(a, "reachable", "service-endpoint")
+
 	a.Run(t, "sync", "--json").Success(t)
 	head := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1")
 	path := "records/" + id[:2] + "/" + id + ".json"
-	configPath := "records/" + configID[:2] + "/" + configID + ".json"
 	diff := strings.Fields(git(t, a, "--git-dir", remote, "diff", "--name-only", originalHead, head))
-	if len(diff) != 2 || !slices.Contains(diff, path) || !slices.Contains(diff, configPath) {
+	if len(diff) != 2 || !slices.Contains(diff, path) {
 		t.Fatal("unexpected published changes", diff)
 	}
-	raw := git(t, a, "--git-dir", remote, "show", head+":"+path)
-	for _, sentinel := range []string{address, "private-local-service", resourceString(t, local, "id"), resourceString(t, first, "id"), "tcp-connect", "observations", "proxy"} {
-		if strings.Contains(raw, sentinel) {
-			t.Fatal("device-local data published", sentinel)
-		}
-	}
-	b.Run(t, "sync", "--json").Success(t)
-	effectiveField(t, explain(t, b), "agent.timeout", "project", float64(30))
-	failure(t, b.Run(t, "resource", "inspect", "private-local-service", "--json"), "resource-not-found")
-	onB := inspect(b)
-	if obj(t, onB, "route")["status"] != "resolved" || string(onB.Data["observations"]) != "[]" ||
-		!reflect.DeepEqual(obj(t, before, "resource"), obj(t, onB, "resource")) {
-		t.Fatal(onB)
-	}
-	// A device without the required tag cannot use the Resource.
-	c := joinDevice(t, a, true)
-	bind(c)
-	detail := c.Run(t, "resource", "inspect", "test-db", "--json").Success(t)
-	if route := obj(t, detail, "route"); route["status"] != "device-tag-missing" || !reflect.DeepEqual(route["missingTags"], []any{"dev-vpn"}) {
-		t.Fatal(detail)
-	}
-	failure(t, c.Run(t, "resource", "check", "test-db", "--json"), "device-tag-missing")
-	setRoute(b, "--proxy", address)
-	second := check(b, "reachable", "proxy-endpoint")
-	if resourceString(t, first, "deviceId") == resourceString(t, second, "deviceId") {
-		t.Fatal("simulated Devices share an identity")
-	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	third := check(a, "unreachable", "service-endpoint")
-	for _, h := range []*testcli.Harness{b, a} {
-		h.Run(t, "sync", "--json").Success(t)
-	}
-	if got := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1"); got != head {
-		t.Fatal("local checks or route facts published a commit", got)
-	}
-	for _, tc := range []struct {
-		h    *testcli.Harness
-		want []testcli.Response
-	}{{a, []testcli.Response{third, first}}, {b, []testcli.Response{second}}} {
-		detail := inspect(tc.h)
-		if !reflect.DeepEqual(obj(t, before, "resource"), obj(t, detail, "resource")) {
-			t.Fatal("check changed Resource intent", detail)
-		}
-		var history []map[string]json.RawMessage
-		if err := json.Unmarshal(detail.Data["observations"], &history); err != nil || len(history) != len(tc.want) {
-			t.Fatalf("wrong history: %s (%v)", detail.Data["observations"], err)
-		}
-		for i, want := range tc.want {
-			if !reflect.DeepEqual(history[i], want.Data) {
-				t.Fatal("recorded observation differs from check result", history[i], want)
+	for _, p := range diff {
+		raw := git(t, a, "--git-dir", remote, "show", head+":"+p)
+		for _, sentinel := range []string{"13306", "private-local-service", resourceString(t, local, "id"), "override"} {
+			if strings.Contains(raw, sentinel) {
+				t.Fatal("device-local data published", sentinel)
 			}
 		}
+	}
+	raw := git(t, a, "--git-dir", remote, "show", head+":"+path)
+	b.Run(t, "sync", "--json").Success(t)
+	failure(t, b.Run(t, "resource", "inspect", "private-local-service", "--json"), "resource-not-found")
+	if e := inspect(b, "sakila"); e["source"] != "parent" || e["uri"] != "mysql://root@127.0.0.1:3306/sakila" {
+		t.Fatal("another device's override applied", e)
+	}
+	a.Run(t, "resource", "override", "mysql", "--clear", "--json").Success(t)
+	if e := inspect(a, "sakila"); e["source"] != "parent" {
+		t.Fatal(e)
+	}
+	a.Run(t, "sync", "--json").Success(t)
+	if got := git(t, a, "--git-dir", remote, "rev-parse", "ctxferry-v1"); got != head {
+		t.Fatal("an override change published a commit", got)
 	}
 
 	// A shared Resource must reference a live Project in the same snapshot.
@@ -222,101 +138,55 @@ func TestResourceRoutesAndObservationsAcrossDevices(t *testing.T) {
 	git(t, a, "-C", catalog, "add", "--", path)
 	git(t, a, "-C", catalog, "commit", "-m", "Orphan Resource")
 	git(t, a, "-C", catalog, "push", "origin", "ctxferry-v1")
+	before := inspect(b, "sakila")
 	failure(t, b.Run(t, "sync", "--json"), "incomplete")
-	if !reflect.DeepEqual(obj(t, onB, "resource"), obj(t, inspect(b), "resource")) {
+	if !reflect.DeepEqual(before, inspect(b, "sakila")) {
 		t.Fatal("invalid snapshot changed the installed Resource")
 	}
 }
 
-func TestResourceRouteConditions(t *testing.T) {
+func TestResourceWithoutEndpoint(t *testing.T) {
 	h := contextHarness(t)
-	for _, tc := range []struct {
-		name, want string
-		args       []string
-	}{
-		{"gated", "device-tag-missing", []string{"--requires-tag", "no-such-tag"}},
-		{"unrouted", "route-missing", nil},
-		{"twin", "route-ambiguous", []string{"--endpoint", "localhost:1", "--endpoint", "localhost:2"}},
-	} {
-		addResource(t, h, tc.name, "Check route conditions", "local-only", tc.args...).Success(t)
-		inspected := h.Run(t, "resource", "inspect", tc.name, "--json").Success(t)
-		if obj(t, inspected, "route")["status"] != tc.want || string(inspected.Data["observations"]) != "[]" {
-			t.Fatal(inspected)
-		}
-		failure(t, h.Run(t, "resource", "check", tc.name, "--json"), tc.want)
+	addResource(t, h, "api", "Upstream API", "local-only").Success(t)
+	if e := obj(t, h.Run(t, "resource", "inspect", "api", "--json").Success(t), "endpoint"); e["status"] != "missing" {
+		t.Fatal(e)
 	}
-	// A device-local route resolves an ambiguous Resource.
-	h.Run(t, "resource", "route", "twin", "localhost:2", "--json").Success(t)
-	if route := obj(t, h.Run(t, "resource", "inspect", "twin", "--json").Success(t), "route"); route["status"] != "resolved" {
-		t.Fatal(route)
+	h.Run(t, "resource", "override", "api", "https://api.example.com", "--json").Success(t)
+	if e := obj(t, h.Run(t, "resource", "inspect", "api", "--json").Success(t), "endpoint"); e["status"] != "resolved" || e["source"] != "override" {
+		t.Fatal(e)
+	}
+	// The retired commands and flags are gone.
+	for _, args := range [][]string{{"resource", "check", "api"}, {"resource", "route", "api", "x:1"}, {"resource", "list", "--tag", "x"},
+		{"resource", "add", "x", "--requires-tag", "vpn"}} {
+		failure(t, h.Run(t, append(args, "--json")...), "usage")
 	}
 }
 
 func TestResourceHierarchyAndTypedEndpoints(t *testing.T) {
 	h := contextHarness(t)
-	addResource(t, h, "pg", "Postgres server", "shared", "--endpoint", "tcp://db.example.com:5432").Success(t)
+	addResource(t, h, "pg", "Postgres server", "shared", "--endpoint", "postgres://app@db.example.com").Success(t)
 	child := addResource(t, h, "app-db", "Application database", "shared", "--parent", "pg", "--attr", "database=app").Success(t)
 	if obj(t, child, "resource")["parentId"] == "" {
 		t.Fatal(child)
 	}
-	// A child without endpoints inherits its parent's route.
+	// A child without an endpoint inherits its parent's; default ports fill in.
 	detail := h.Run(t, "resource", "inspect", "app-db", "--json").Success(t)
-	if route := obj(t, detail, "route"); route["status"] != "resolved" || route["endpoint"] != "tcp://db.example.com:5432" ||
+	if e := obj(t, detail, "endpoint"); e["status"] != "resolved" || e["uri"] != "postgres://app@db.example.com" ||
 		obj(t, detail, "parent")["identity"] != "pg" {
 		t.Fatal(detail)
 	}
 	// No grandchildren, and the parent must exist.
 	failure(t, addResource(t, h, "deep", "x", "shared", "--parent", "app-db"), "invalid-resource")
 	failure(t, addResource(t, h, "orphan", "x", "shared", "--parent", "absent"), "resource-not-found")
-	for _, endpoint := range []string{"https://api.example.com/v1", "unix:///var/run/docker.sock", "file://fixtures/data.json", "local-tcp://127.0.0.1:8080"} {
+	for _, endpoint := range []string{"https://api.example.com/v1", "unix:///var/run/docker.sock", "file://fixtures/data.json", "sqlite://fixtures/app.db",
+		"local-tcp://127.0.0.1:8080", "dm://SYSDBA@10.0.0.5:5236", "redis://cache.internal", "localhost:5432"} {
 		addResource(t, h, "typed", "typed endpoint", "shared", "--endpoint", endpoint).Success(t)
 	}
-	failure(t, addResource(t, h, "bad", "x", "shared", "--endpoint", "local-tcp://db.example.com:1"), "invalid-endpoint")
+	addResource(t, h, "tcp", "raw", "shared", "--endpoint", "tcp://db.example.com:1").Success(t)
+	failure(t, addResource(t, h, "bad", "x", "shared", "--parent", "tcp", "--endpoint", "/app"), "invalid-endpoint")
+	failure(t, addResource(t, h, "bad", "x", "shared", "--endpoint", "/app"), "invalid-endpoint")
 	failure(t, addResource(t, h, "bad", "x", "shared", "--endpoint", "file:///etc/passwd"), "invalid-endpoint")
 	failure(t, addResource(t, h, "bad", "x", "shared", "--attr", "password=postgres://u:hunter2@db/x"), "secret-detected")
-}
-
-// textField returns the rest of the first line that starts with prefix.
-func textField(text, prefix string) string {
-	for _, line := range strings.SplitAfter(text, "\n") {
-		if rest, ok := strings.CutPrefix(line, prefix); ok {
-			return rest
-		}
-	}
-	return ""
-}
-
-// A checkout-relative endpoint is probed in the Project's checkout, never in
-// the caller's working directory.
-func TestCheckResolvesRelativeEndpointsInTheCheckout(t *testing.T) {
-	h := contextHarness(t)
-	checkout := h.Dir
-	addResource(t, h, "fixture", "SQLite fixture", "shared", "--endpoint", "file://fixtures/db.sqlite").Success(t)
-	slug := obj(t, h.Run(t, "project", "inspect", "--json").Success(t), "project")["slug"].(string)
-	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(outside, "fixtures"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "fixtures", "db.sqlite"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	h.Dir = outside
-	check := func() string {
-		t.Helper()
-		return resourceString(t, h.Run(t, "resource", "check", "fixture", "--project", slug, "--json").Success(t), "status")
-	}
-	if status := check(); status != "unreachable" {
-		t.Fatalf("an unrelated file in the working directory was probed: %s", status)
-	}
-	if err := os.MkdirAll(filepath.Join(checkout, "fixtures"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(checkout, "fixtures", "db.sqlite"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if status := check(); status != "reachable" {
-		t.Fatalf("the checkout's fixture was not probed: %s", status)
-	}
 }
 
 // Every attribute fits its own limit, but JSON escapes each "<" as <,
@@ -332,4 +202,14 @@ func TestResourceAddRefusesARecordTooLargeToPublish(t *testing.T) {
 		t.Fatal("the oversized Resource was stored")
 	}
 	addResource(t, h, "narrow", "Fits", "shared", args[:8]...).Success(t)
+}
+
+// textField returns the rest of the first line that starts with prefix.
+func textField(text, prefix string) string {
+	for _, line := range strings.SplitAfter(text, "\n") {
+		if rest, ok := strings.CutPrefix(line, prefix); ok {
+			return rest
+		}
+	}
+	return ""
 }

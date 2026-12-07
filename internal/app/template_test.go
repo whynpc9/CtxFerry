@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -37,16 +36,16 @@ func TestParseTemplate(t *testing.T) {
 	}
 }
 
-func TestProfileEnvSecretScanIgnoresPlaceholders(t *testing.T) {
-	ok := configuration{Env: map[string]string{
+func TestEnvSecretScanIgnoresPlaceholders(t *testing.T) {
+	ok := map[string]string{
 		"DATABASE_URL": "postgres://app:{{secret.db:password}}@{{res.db.endpoint}}/{{res.db.attr.database}}",
 		"LOG_LEVEL":    "debug",
-	}}
-	if err := validateProfileShape(ok); err != nil {
+	}
+	if err := validateEnv(ok); err != nil {
 		t.Fatal(err)
 	}
-	literal := configuration{Env: map[string]string{"DATABASE_URL": "postgres://app:hunter2-literal@{{res.db.endpoint}}/app"}}
-	if err := validateProfileShape(literal); err == nil || Classify(err).Code != "secret-detected" {
+	literal := map[string]string{"DATABASE_URL": "postgres://app:hunter2-literal@{{res.db.endpoint}}/app"}
+	if err := validateEnv(literal); err == nil || Classify(err).Code != "secret-detected" {
 		t.Fatalf("literal credential accepted: %v", err)
 	}
 	for _, env := range []map[string]string{
@@ -54,27 +53,24 @@ func TestProfileEnvSecretScanIgnoresPlaceholders(t *testing.T) {
 		{"lower-case": "x"},
 		{"MULTI": "a\nb"},
 	} {
-		if err := validateProfileShape(configuration{Env: env}); err == nil {
+		if err := validateEnv(env); err == nil {
 			t.Fatalf("%v accepted", env)
 		}
 	}
 }
 
-func TestGuardedConfigurationChange(t *testing.T) {
-	v := configuration{Values: map[string]json.RawMessage{"workflow.test": json.RawMessage(`"make test"`)}}
-	for name, tc := range map[string]struct {
-		change ConfigurationChange
-		ok     bool
-	}{
-		"unguarded":       {ConfigurationChange{Key: "workflow.test"}, true},
-		"same value":      {ConfigurationChange{Key: "workflow.test", Guarded: true, Expected: json.RawMessage(`"make test"`)}, true},
-		"changed value":   {ConfigurationChange{Key: "workflow.test", Guarded: true, Expected: json.RawMessage(`"go test"`)}, false},
-		"expected unset":  {ConfigurationChange{Key: "workflow.test", Guarded: true}, false},
-		"unset as review": {ConfigurationChange{Key: "workflow.lint", Guarded: true}, true},
+func TestDistinctMembers(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"a":1,"b":{"c":[{"d":1},{"d":2}]}}`:   true,
+		`{"a":1,"a":2}`:                         false,
+		`{"env":{"A":"x","A":"y"}}`:             false,
+		`{"v":{"x":{"env":{"B":"1","B":"2"}}}}`: false,
+		`[{"a":1},{"a":1}]`:                     true,
+		`{"a":[1,{"b":2,"b":3}]}`:               false,
+		`{"a":`:                                 false,
 	} {
-		err := tc.change.check(v)
-		if (err == nil) != tc.ok || err != nil && Classify(err).Code != "revision-conflict" {
-			t.Errorf("%s: %v", name, err)
+		if got := distinctMembers([]byte(raw)); got != want {
+			t.Errorf("%s: %v", raw, got)
 		}
 	}
 }

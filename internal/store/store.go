@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 15
+const SchemaVersion = 16
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > legacyVersion {
+	if version < 1 || version > 15 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -48,9 +48,17 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 		return err
 	}
 	defer db.Close()
-	for v := 0; v < version; v++ {
+	for v := 0; v < min(version, legacyVersion); v++ {
 		if _, err = db.ExecContext(ctx, legacySchemas[v]); err != nil {
 			return err
+		}
+	}
+	if version == 15 {
+		// An empty catalog needs no data conversion between the two parts.
+		for _, script := range []string{profileSchema, profileCleanupSchema} {
+			if _, err = db.ExecContext(ctx, script); err != nil {
+				return err
+			}
 		}
 	}
 	_, err = db.ExecContext(ctx, data)
@@ -128,7 +136,42 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 16 {
+		if err = migrateV16(ctx, db); err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
+}
+
+// migrateV16 applies ADR 0003: Project env and variants replace Profiles and
+// layered configuration, named providers become their own records, and a
+// Resource keeps one endpoint with a device-local override. The registered
+// migration converts the retired data between the additive and the
+// destructive schema, in one write transaction.
+func migrateV16(ctx context.Context, db *sql.DB) error {
+	return Write(ctx, db, func(c *sql.Conn) error {
+		var v int
+		if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > schemaVersion {
+			return ErrUnsupportedSchema
+		}
+		if v >= 16 {
+			return nil // Another process upgraded the catalog first.
+		}
+		if _, err := c.ExecContext(ctx, overlaySchema); err != nil {
+			return err
+		}
+		if migrate := Migrations[16]; migrate != nil {
+			if err := migrate(ctx, c); err != nil {
+				return err
+			}
+		}
+		_, err := c.ExecContext(ctx, overlayCleanupSchema)
+		return err
+	})
 }
 
 // migrateV15 rebuilds tables whose constraints change, which SQLite allows
@@ -156,7 +199,7 @@ func migrateV15(ctx context.Context, db *sql.DB) error {
 	if v > schemaVersion {
 		return ErrUnsupportedSchema
 	}
-	if v == schemaVersion {
+	if v >= 15 {
 		return nil // Another process upgraded the catalog first.
 	}
 	if _, err = c.ExecContext(ctx, profileSchema); err != nil {
@@ -472,3 +515,51 @@ DROP TABLE repositories;
 DROP TABLE onboarding;
 DROP TABLE onboarding_notes;
 PRAGMA user_version=15;`
+
+// overlaySchema is the additive part of ADR 0003: Projects carry their env
+// and variants, named providers are workspace records, and a Resource has at
+// most one device-local endpoint override.
+const overlaySchema = `
+ALTER TABLE projects ADD COLUMN env TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE projects ADD COLUMN variants TEXT NOT NULL DEFAULT '{}';
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
+CREATE TABLE resource_overrides (
+  resource_id TEXT NOT NULL REFERENCES records(id),
+  device_id TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  PRIMARY KEY(resource_id,device_id)
+);`
+
+// overlayCleanupSchema retires layered configuration, Profile selections,
+// routes and probes, and keys execution trust by Project and variant.
+const overlayCleanupSchema = `
+DROP TABLE configurations;
+DROP TABLE local_configurations;
+DROP TABLE profile_selections;
+DROP TABLE resource_routes;
+DROP TABLE resource_observations;
+DROP TABLE execution_trust;
+DROP TABLE trust_leases;
+CREATE TABLE execution_trust (
+  device_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  repo_scope TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  definition TEXT NOT NULL,
+  enabled_at TEXT NOT NULL,
+  PRIMARY KEY(device_id,project_id,variant,repo_scope)
+);
+CREATE TABLE trust_leases (
+  token TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  repo_scope TEXT NOT NULL,
+  request TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  granted_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT '',
+  remaining INTEGER NOT NULL DEFAULT 0
+);
+PRAGMA user_version=16;`

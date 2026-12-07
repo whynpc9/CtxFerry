@@ -1,6 +1,6 @@
 # 0002: First-principles simplification — Profile-centered environments, topology, and minimal CLI
 
-- Status: accepted
+- Status: accepted; superseded in part by [ADR 0003](0003-private-agents-overlay-and-minimal-execution.md) (layered `config`, Profiles, network routing and probes)
 - Date: 2026-12-06
 - Supersedes: parts of [ADR 0001](0001-standalone-credentials.md) (`exec`-only Tasks, `--like` flag, and per-Task slot/requirement mappings; standalone credentials and the `default` Profile remain)
 

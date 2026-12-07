@@ -21,8 +21,9 @@ type EnvImport struct {
 	Fields         []string
 	Recover        []string
 	ConfirmEachRun bool
-	// SetEnv also maps each field in the effective Profile's env.
+	// SetEnv also maps each field in Project.env, or in Variant's env.
 	SetEnv   bool
+	Variant  string
 	ScanOnly bool
 }
 
@@ -35,7 +36,7 @@ type EnvImportItem struct {
 type EnvImportReceipt struct {
 	Fields  []string        `json:"fields"`
 	Imports []EnvImportItem `json:"imports"`
-	Profile string          `json:"profile,omitempty"`
+	Variant string          `json:"variant,omitempty"`
 }
 
 func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvImport) (EnvImportReceipt, error) {
@@ -65,7 +66,7 @@ func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvIm
 	if err != nil {
 		return out, err
 	}
-	loc, err := configLocation(ctx, db, selector, cwd)
+	loc, err := locateProject(ctx, db, selector, cwd)
 	if err != nil {
 		db.Close()
 		return out, err
@@ -127,11 +128,10 @@ func (a App) ImportEnv(ctx context.Context, selector, cwd, path string, in EnvIm
 		env[it.field] = "{{secret." + result.Binding.Ref() + "}}"
 	}
 	if in.SetEnv && len(env) > 0 {
-		receipt, err := a.ChangeProfile(ctx, selector, cwd, "", ProfileChange{SetEnv: env})
-		if err != nil {
+		if _, err := a.ChangeEnv(ctx, selector, cwd, EnvChange{Variant: in.Variant, Set: env}); err != nil {
 			return out, err
 		}
-		out.Profile = receipt.Profile.Name
+		out.Variant = in.Variant
 	}
 	return out, nil
 }
@@ -159,7 +159,7 @@ func partialEnvImport(err error, field string, created []string) error {
 	return &failure
 }
 
-func (a App) transferEnvValue(ctx context.Context, loc configurationLocation, adapter provider.Adapter, importer provider.Importer,
+func (a App) transferEnvValue(ctx context.Context, loc projectLocation, adapter provider.Adapter, importer provider.Importer,
 	profile provider.Profile, locator provider.Locator, recover bool, value []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

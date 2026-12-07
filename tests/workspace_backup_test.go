@@ -38,7 +38,7 @@ func TestWorkspaceBackupContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO execution_trust VALUES ('device','profile','repo','digest','trust-sentinel','stamp')"); err != nil {
+	if _, err = db.Exec("INSERT INTO execution_trust VALUES ('device','project','','repo','digest','trust-sentinel','stamp')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

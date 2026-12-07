@@ -2,21 +2,43 @@ package app
 
 import (
 	"context"
+	"maps"
 	"net/url"
+	"slices"
 
 	"github.com/whynpc9/CtxFerry/internal/provider"
 )
 
 // DesktopSecrets is one Project's credential view: its SecretBindings, the
-// Resources they may attach to, the named providers and the Profiles whose
-// env references them. Reading it consults no provider or secure storage.
+// Resources they may attach to, the named providers and the Project whose env
+// and variants reference them. Reading it consults no provider or secure
+// storage.
 type DesktopSecrets struct {
 	Bindings  []SecretBinding
 	Resources []Resource
 	Providers []ProviderEntry
-	Profiles  []Profile
-	// Routes is each Resource's route on this device, by name.
-	Routes map[string]ResourceRoute
+	Project   Project
+	// Endpoints is each Resource's effective endpoint on this device, by name.
+	Endpoints map[string]ResourceEndpoint
+}
+
+// BindingUsers names where a Project's env references a binding: "Project
+// env" and "variant <name>".
+func BindingUsers(p Project, b SecretBinding) []string {
+	uses := func(env map[string]string) bool {
+		_, secrets := envReferences(env)
+		return slices.Contains(secrets, b.Ref())
+	}
+	var out []string
+	if uses(p.Env) {
+		out = append(out, "Project env")
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Variants)) {
+		if uses(p.Variants[name].Env) {
+			out = append(out, "variant "+name)
+		}
+	}
+	return out
 }
 
 func (a App) DesktopSecrets(ctx context.Context, project string) (DesktopSecrets, error) {
@@ -38,28 +60,21 @@ func (a App) DesktopSecrets(ctx context.Context, project string) (DesktopSecrets
 	if err != nil {
 		return out, err
 	}
-	out.Routes = map[string]ResourceRoute{}
-	tags := currentDeviceTags(device)
+	out.Endpoints = map[string]ResourceEndpoint{}
 	for _, r := range out.Resources {
-		v, err := viewResource(ctx, db, device.ID, tags, out.Resources, r)
+		v, err := viewResource(ctx, db, device.ID, out.Resources, r)
 		if err != nil {
 			return out, err
 		}
-		out.Routes[r.Identity] = v.route
+		out.Endpoints[r.Identity] = v.endpoint
 	}
-	var workspace string
-	if err := db.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace); err != nil {
-		return out, err
-	}
-	if out.Profiles, err = projectProfiles(ctx, db, workspace, p.ID); err != nil {
-		return out, err
-	}
-	providers, err := namedProviders(ctx, db)
+	out.Project = p
+	providers, err := readProviders(ctx, db)
 	if err != nil {
 		return out, err
 	}
-	for name, np := range providers {
-		out.Providers = append(out.Providers, ProviderEntry{name, np})
+	for _, np := range providers {
+		out.Providers = append(out.Providers, ProviderEntry{np.Name, np.NamedProvider})
 	}
 	return out, nil
 }
