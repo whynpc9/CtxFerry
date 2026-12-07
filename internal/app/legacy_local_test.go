@@ -11,17 +11,31 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
-// v14Local builds a v14 catalog whose device kept per-checkout local overrides.
-func v14Local(t *testing.T, payloads ...string) string {
+// v14Row is a local override kept before ADR 0002: Project index, checkout
+// ("" for the whole Project) and values.
+type v14Row struct {
+	project  int
+	checkout string
+	values   string
+}
+
+const v14Device = "8b2a1c3e-0000-4000-8000-000000000001"
+
+func v14Project(i int) string { return fmt.Sprintf("8b2a1c3e-0000-4000-8000-00000000000%d", i+2) }
+
+// v14Local builds a v14 catalog with the given number of Projects whose
+// device kept the given local overrides.
+func v14Local(t *testing.T, projects int, rows ...v14Row) string {
 	t.Helper()
-	const device, project = "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
-	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'8b2a1c3e-0000-4000-8000-000000000003','2026-01-01T00:00:00Z');
-INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%[1]s','laptop','linux','amd64','2026-01-01T00:00:00Z');
-INSERT INTO projects(id,slug,created_at) VALUES('%[2]s','api','2026-01-01T00:00:00Z');`, device, project)
-	for i, values := range payloads {
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'8b2a1c3e-0000-4000-8000-0000000000ff','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');`, v14Device)
+	for i := range projects {
+		data += fmt.Sprintf("\nINSERT INTO projects(id,slug,created_at) VALUES('%s','api%d','2026-01-01T00:00:00Z');", v14Project(i), i)
+	}
+	for i, r := range rows {
 		data += fmt.Sprintf(`
-INSERT INTO local_configurations VALUES('%s','%s','/checkout/%d','{"values":%s,"updatedAt":"2026-01-0%dT00:00:00Z","revision":"8b2a1c3e-0000-4000-8000-00000000001%d"}');`,
-			device, project, i, values, i+1, i)
+INSERT INTO local_configurations VALUES('%s','%s','%s','{"values":%s,"updatedAt":"2026-01-0%dT00:00:00Z","revision":"8b2a1c3e-0000-4000-8000-00000000001%d"}');`,
+			v14Device, v14Project(r.project), r.checkout, r.values, i+1, i)
 	}
 	root := t.TempDir()
 	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
@@ -31,13 +45,16 @@ INSERT INTO local_configurations VALUES('%s','%s','/checkout/%d','{"values":%s,"
 }
 
 func TestV15KeepsLocalOverrides(t *testing.T) {
-	root := v14Local(t, `{"workflow.test":"go test","env.LOG_LEVEL":"debug"}`, `{"workflow.test":"go test","agent.model":"fast"}`)
+	root := v14Local(t, 2,
+		v14Row{0, "", `{"workflow.test":"go test","env.LOG_LEVEL":"debug","agent.model":"fast"}`},
+		v14Row{0, "/checkout/0", `{"workflow.test":"go test"}`},
+		v14Row{1, "", `{"workflow.test":"go test","env.LOG_LEVEL":"debug","agent.model":"fast"}`})
 	db, err := store.Open(t.Context(), root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	v, found, err := loadLocalConfiguration(t.Context(), db, "8b2a1c3e-0000-4000-8000-000000000001")
+	v, found, err := loadLocalConfiguration(t.Context(), db, v14Device)
 	if err != nil || !found {
 		t.Fatalf("local configuration: %v %v", found, err)
 	}
@@ -50,18 +67,30 @@ func TestV15KeepsLocalOverrides(t *testing.T) {
 			t.Fatalf("%s: %s", key, v.Values[key])
 		}
 	}
-	if v.UpdatedAt != "2026-01-02T00:00:00Z" {
+	if v.UpdatedAt != "2026-01-03T00:00:00Z" {
 		t.Fatalf("updatedAt: %s", v.UpdatedAt)
 	}
 }
 
-func TestV15RefusesConflictingLocalOverrides(t *testing.T) {
-	root := v14Local(t, `{"workflow.test":"go test"}`, `{"workflow.test":"make test"}`)
-	if db, err := store.Open(t.Context(), root, false); !errors.Is(err, store.ErrMigrationRequired) {
+// An override promoted to the device-wide local scope must not reach a
+// Project or checkout it did not apply to before.
+func TestV15RefusesLocalOverridesThatWouldSpread(t *testing.T) {
+	for name, tc := range map[string]struct {
+		projects int
+		rows     []v14Row
+	}{
+		"different values": {1, []v14Row{{0, "", `{"workflow.test":"go test"}`}, {0, "/checkout/0", `{"workflow.test":"make test"}`}}},
+		"one checkout":     {1, []v14Row{{0, "/checkout/0", `{"env.DB_HOST":"localhost"}`}}},
+		"one Project":      {2, []v14Row{{0, "", `{"env.DB_HOST":"localhost"}`}}},
+		"key missing in B": {2, []v14Row{{0, "", `{"env.DB_HOST":"localhost","agent.model":"fast"}`}, {1, "", `{"agent.model":"fast"}`}}},
+	} {
+		db, err := store.Open(t.Context(), v14Local(t, tc.projects, tc.rows...), false)
 		if db != nil {
 			db.Close()
 		}
-		t.Fatalf("conflicting overrides: %v", err)
+		if !errors.Is(err, store.ErrMigrationRequired) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

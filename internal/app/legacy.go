@@ -659,20 +659,30 @@ func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]le
 	return nil
 }
 
-// migrateLocalConfigurations folds the per-checkout local overrides kept before
-// ADR 0002 into each device's single local scope. A key that checkouts set to
-// different values cannot be represented there, so the upgrade stops with
-// migration-required instead of choosing one.
+// migrateLocalConfigurations folds the local overrides kept before ADR 0002
+// into each device's single local scope. They applied per Project, to the
+// whole Project or to one checkout, while the local scope applies to every
+// Project on the device. A key is promoted only when it already applied
+// everywhere with one value: every Project in the catalog has a Project-wide
+// override setting it, and no override sets it differently. Anything else
+// would change another Project's or checkout's effective configuration, so
+// the upgrade stops with migration-required instead.
 func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
-	rows, err := c.QueryContext(ctx, "SELECT device_id,payload FROM local_configurations_v14 ORDER BY device_id,project_id,checkout")
+	projects, err := queryStrings(ctx, c, "SELECT id FROM projects")
+	if err != nil {
+		return err
+	}
+	rows, err := c.QueryContext(ctx, "SELECT device_id,project_id,checkout,payload FROM local_configurations_v14 ORDER BY device_id,project_id,checkout")
 	if err != nil {
 		return err
 	}
 	merged := map[string]configuration{}
+	// wide[device][project] holds the keys a Project-wide override sets.
+	wide := map[string]map[string]map[string]bool{}
 	var devices []string
 	for rows.Next() {
-		var device, raw string
-		if err := rows.Scan(&device, &raw); err != nil {
+		var device, project, checkout, raw string
+		if err := rows.Scan(&device, &project, &checkout, &raw); err != nil {
 			rows.Close()
 			return err
 		}
@@ -685,6 +695,7 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 		if !seen {
 			v = configuration{Values: map[string]json.RawMessage{}}
 			devices = append(devices, device)
+			wide[device] = map[string]map[string]bool{}
 		}
 		for key, value := range old.Values {
 			if prior, ok := v.Values[key]; ok && !sameJSON(prior, value) {
@@ -692,6 +703,12 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 				return store.ErrMigrationRequired
 			}
 			v.Values[key] = value
+			if checkout == "" {
+				if wide[device][project] == nil {
+					wide[device][project] = map[string]bool{}
+				}
+				wide[device][project][key] = true
+			}
 		}
 		if old.UpdatedAt > v.UpdatedAt {
 			v.UpdatedAt = old.UpdatedAt
@@ -702,6 +719,15 @@ func migrateLocalConfigurations(ctx context.Context, c *sql.Conn) error {
 	rows.Close()
 	if err != nil {
 		return err
+	}
+	for _, device := range devices {
+		for key := range merged[device].Values {
+			for _, project := range projects {
+				if !wide[device][project][key] {
+					return store.ErrMigrationRequired
+				}
+			}
+		}
 	}
 	for _, device := range devices {
 		v := merged[device]
