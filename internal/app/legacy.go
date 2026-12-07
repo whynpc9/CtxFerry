@@ -77,6 +77,28 @@ func legacyDocName(title, id string) string {
 	return name + "-" + suffix
 }
 
+// legacyResourceName names a Resource published before ADR 0002. An identity
+// that is already a valid name keeps it; old identities were unique, so those
+// cannot collide. Any other identity is slugged and, because distinct
+// identities ("db.dev", "DB_dev") can slug alike, ends with the start of its
+// record ID, like legacyDocName. It depends only on the record, so every
+// device derives the same name.
+func legacyResourceName(identity, id string) string {
+	if resourceName.MatchString(identity) {
+		return identity
+	}
+	suffix := strings.ReplaceAll(id, "-", "")
+	suffix = suffix[:min(8, len(suffix))]
+	name := legacySlug(identity)
+	if name == "x" {
+		return "resource-" + suffix
+	}
+	if len(name) > 54 {
+		name = strings.TrimRight(name[:54], "-")
+	}
+	return name + "-" + suffix
+}
+
 // legacyTitle fits a title published before ADR 0002 to the current rule: one
 // line of at most 1024 bytes without control characters. Like legacyDocName it
 // depends only on the record, so every device converts it alike.
@@ -178,8 +200,8 @@ type legacyResource struct {
 // convert folds kind and stage into tags, the network and a single platform
 // into required device tags, and host:port into tcp:// (local-tcp:// for a
 // loopback endpoint).
-func (old legacyResource) convert(shared bool) ResourceSpec {
-	spec := ResourceSpec{Identity: legacySlug(old.Identity), Purpose: old.Purpose, Endpoints: []string{},
+func (old legacyResource) convert(id string, shared bool) ResourceSpec {
+	spec := ResourceSpec{Identity: legacyResourceName(old.Identity, id), Purpose: old.Purpose, Endpoints: []string{},
 		Tags: sortedSet([]string{legacySlug(old.Kind), legacySlug(old.Stage)}), Attributes: map[string]string{}}
 	if !plainText(spec.Purpose, 1024) {
 		spec.Purpose = shortText(spec.Purpose, 1000)
@@ -206,7 +228,7 @@ func (old legacyResource) convert(shared bool) ResourceSpec {
 	return spec
 }
 
-func decodeResourceSpec(raw []byte, spec *ResourceSpec) error {
+func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
 	fields, err := configurationFields(raw)
 	if err != nil {
 		return Fail("incomplete", "invalid Resource payload")
@@ -227,7 +249,7 @@ func decodeResourceSpec(raw []byte, spec *ResourceSpec) error {
 		return err
 	}
 	// Synced Resources were validated as shared; conversion keeps them valid.
-	*spec = old.convert(true)
+	*spec = old.convert(id, true)
 	return nil
 }
 
@@ -457,7 +479,7 @@ func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, er
 				if json.Unmarshal(wire.Payload, &old) != nil || old.Kind == "" && old.Stage == "" {
 					continue
 				}
-				payload = old.convert(env.Policy.Storage == "shared")
+				payload = old.convert(r.id, env.Policy.Storage == "shared")
 			} else {
 				var spec SecretBindingSpec
 				if decodeSecretBinding(wire.Payload, &spec) != nil {

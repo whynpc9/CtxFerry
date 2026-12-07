@@ -370,7 +370,7 @@ var resourceKind = recordKind{
 	name:  "resource",
 	table: "records",
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		return decodeResourceSpec(payload, &r.Resource)
+		return decodeResourceSpec(r.ID, payload, &r.Resource)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy.AgentDisclosure != "full" || validateResourceSpec(r.Resource, true) != nil {

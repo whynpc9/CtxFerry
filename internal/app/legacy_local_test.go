@@ -205,3 +205,46 @@ func TestV15RefusesProfilesBeyondTheEnvLimit(t *testing.T) {
 		t.Fatalf("129 mapped variables: %v", err)
 	}
 }
+
+// Distinct legacy identities that slug alike stay distinct, and a valid one
+// keeps its name.
+func TestV15KeepsLegacyResourceNamesDistinct(t *testing.T) {
+	const workspace, device, project = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%s','api','2026-01-01T00:00:00Z');`, workspace, device, project)
+	ids := map[string]string{"0a1b2c3d-0000-4000-8000-000000000001": "db.dev", "9f8e7d6c-0000-4000-8000-000000000002": "db-dev"}
+	for id, identity := range ids {
+		env := publishedEnvelope{SchemaVersion: 1, ID: id, Kind: "resource", WorkspaceID: workspace, Scope: Scope{"project", project},
+			Revision: "8b2a1c3e-0000-4000-8000-0000000000a1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000a2", Policy: Policy{"shared", "full"},
+			Payload: legacyResource{Identity: identity, Kind: "postgres", Stage: "dev", Purpose: "Database", Endpoints: []string{"db.internal:5432"}, Platforms: []string{}}}
+		env.Provenance.DeviceID, env.Provenance.UpdatedAt = device, "2026-01-01T00:00:00Z"
+		raw, _ := json.Marshal(env)
+		data += fmt.Sprintf("\nINSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s');", id, project, raw)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resources, err := projectResources(t.Context(), db, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, r := range resources {
+		names[r.ID] = r.Identity
+	}
+	if names["0a1b2c3d-0000-4000-8000-000000000001"] != "db-dev-0a1b2c3d" || names["9f8e7d6c-0000-4000-8000-000000000002"] != "db-dev" {
+		t.Fatalf("migrated names: %v", names)
+	}
+	for _, name := range []string{"db-dev", "db-dev-0a1b2c3d"} {
+		if _, err := findResource(resources, name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
