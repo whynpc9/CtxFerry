@@ -185,7 +185,8 @@ ctxferry trust enable --profile dev --preview <preview>
 Trust is keyed by device, Profile and repository: every worktree of one Git
 clone shares it, while another clone of the same repository needs its own
 approval. The reviewed definition covers the Profile's env templates, the
-effective `env.*` values, the Project subdirectory and every SecretBinding the
+effective `env.*` values and which of them are literal text (listed in
+`literal`), the Project subdirectory and every SecretBinding the
 Profile can deliver, with its Resource, trust mode, provider and locator. The
 state is `not-enabled`, `enabled`, `execution-definition-changed` or
 `not-required` when the Profile delivers no secrets. For a changed definition,

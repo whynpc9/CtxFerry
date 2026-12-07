@@ -312,7 +312,11 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	}
 	plan.Secrets = sortedSet(plan.Secrets)
 	// The reviewed definition covers what may deliver secrets here.
-	plan.reviewed = ReviewedDefinition{Format: trustFormat, RepoScope: l.checkout.repoScope(), Subdir: project.Subdir, Env: templates, Bindings: []ReviewedBinding{}}
+	plan.reviewed = ReviewedDefinition{Format: trustFormat, RepoScope: l.checkout.repoScope(), Subdir: project.Subdir, Env: templates,
+		Literal: slices.Sorted(maps.Keys(literal)), Bindings: []ReviewedBinding{}}
+	if plan.reviewed.Literal == nil {
+		plan.reviewed.Literal = []string{}
+	}
 	if plan.Profile != nil {
 		plan.reviewed.ProfileID, plan.reviewed.Profile = plan.Profile.ID, plan.Profile.Name
 	}

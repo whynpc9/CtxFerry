@@ -124,7 +124,7 @@ ctxferry trust preview --profile dev --json
 ctxferry trust enable --profile dev --preview <preview>
 ```
 
-信任按设备、Profile 和仓库区分：同一个 Git 克隆的所有 worktree 共享信任，而同一仓库的另一个克隆需要单独批准。被审查的定义包括 Profile 的环境模板、生效的 `env.*` 值、Project 子目录，以及该 Profile 可以交付的每个 SecretBinding 及其 Resource、信任模式、Provider 和定位符。状态为 `not-enabled`、`enabled`、`execution-definition-changed`，或在 Profile 不交付 Secret 时为 `not-required`。对于已变更的定义，比较 `definition`、`enabled` 和列出的 `changes`。
+信任按设备、Profile 和仓库区分：同一个 Git 克隆的所有 worktree 共享信任，而同一仓库的另一个克隆需要单独批准。被审查的定义包括 Profile 的环境模板、生效的 `env.*` 值及其中哪些是字面文本（列在 `literal` 中）、Project 子目录，以及该 Profile 可以交付的每个 SecretBinding 及其 Resource、信任模式、Provider 和定位符。状态为 `not-enabled`、`enabled`、`execution-definition-changed`，或在 Profile 不交付 Secret 时为 `not-required`。对于已变更的定义，比较 `definition`、`enabled` 和列出的 `changes`。
 
 如果定义在预览后发生变化，`enable` 返回 `preview-stale`。在被审查字段发生同步或本地变更后，`exec` 会以 `execution-definition-changed` 停止，直到此设备重新预览并启用。信任记录从不同步，也不包含在备份中。
 

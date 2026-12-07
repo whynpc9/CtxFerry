@@ -27,13 +27,13 @@ func TestTextRenderingIsReadable(t *testing.T) {
 
 func TestTrustPreviewShowsEveryReviewedBindingField(t *testing.T) {
 	review := app.ExecutionReview{Profile: "dev", RepoScope: "git-common-dir:/repo/.git", State: "not-enabled", Preview: "token",
-		Definition: &app.ReviewedDefinition{Env: map[string]string{"DATABASE_URL": "{{res.db.url}}"}, Bindings: []app.ReviewedBinding{{
+		Definition: &app.ReviewedDefinition{Env: map[string]string{"DATABASE_URL": "{{res.db.url}}", "TOKEN": "{{secret.api}}"}, Literal: []string{"TOKEN"}, Bindings: []app.ReviewedBinding{{
 			ID: "bind-1", Ref: "db:login", ResourceID: "res-1", TrustMode: "confirm-each-run"}}}}
 	var out strings.Builder
 	if err := render(&out, review); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"db:login", "bind-1", "res-1", "confirm-each-run", "DATABASE_URL", "{{res.db.url}}", "trust enable --preview token --profile dev"} {
+	for _, want := range []string{"db:login", "bind-1", "res-1", "confirm-each-run", "DATABASE_URL", "{{res.db.url}}", "TOKEN = {{secret.api}} (literal)", "trust enable --preview token --profile dev"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("preview omits %q:\n%s", want, out.String())
 		}

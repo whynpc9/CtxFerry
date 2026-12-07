@@ -621,3 +621,26 @@ func TestExecRefusesAChildOfAConflictedParent(t *testing.T) {
 	db.Close()
 	execFailure(t, w.run(t, "exec", "--profile", "child", "--json", "--", w.program, "credentials", "APP_DB"), "binding-conflict")
 }
+
+// Configuration env values are literal text. A Profile template with the
+// same text delivers the credential instead, so the switch needs a review
+// even though the env text and the reviewed bindings are unchanged.
+func TestTrustReviewsLiteralToTemplateSwitch(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "config", "set", "env.TOKEN", "{{secret.api}}", "--json").Success(t)
+	w.enableTrust(t, "--profile", "dev")
+	report := []string{"exec", "--profile", "dev", "--json", "--", w.program, "credentials", "TOKEN"}
+	if got := execReport(t, w.run(t, report...)); got.Digests["TOKEN"] != sha("{{secret.api}}") {
+		t.Fatalf("literal TOKEN: %+v", got)
+	}
+	w.run(t, "profile", "env", "set", "TOKEN", "{{secret.api}}", "--profile", "dev", "--json").Success(t)
+	execFailure(t, w.run(t, report...), "execution-definition-changed")
+	review := w.run(t, "trust", "preview", "--profile", "dev", "--json").Success(t)
+	if !strings.Contains(string(review.Data["changes"]), "literal.TOKEN") {
+		t.Fatalf("preview does not show the literal change: %s", review.Data["changes"])
+	}
+	w.enableTrust(t, "--profile", "dev")
+	if got := execReport(t, w.run(t, report...)); got.Digests["TOKEN"] != sha(apiKey) {
+		t.Fatalf("templated TOKEN: %+v", got)
+	}
+}

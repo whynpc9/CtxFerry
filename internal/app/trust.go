@@ -20,7 +20,8 @@ import (
 const trustFormat = "ctxferry-execution-trust-v2"
 
 // ReviewedDefinition is what a device reviews before a Profile may deliver
-// secrets in a repository: the effective env templates, the bindings they
+// secrets in a repository: the effective env templates, which of them are
+// literal text from configuration rather than templates, the bindings they
 // reference, and every persistent binding of the Project (so exec --use can
 // attach any reviewed one). Secret values are never part of it.
 type ReviewedDefinition struct {
@@ -30,6 +31,7 @@ type ReviewedDefinition struct {
 	RepoScope string            `json:"repoScope"`
 	Subdir    string            `json:"subdir"`
 	Env       map[string]string `json:"env"`
+	Literal   []string          `json:"literal"`
 	Bindings  []ReviewedBinding `json:"bindings"`
 }
 
@@ -128,6 +130,9 @@ func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 		m := map[string]any{"format": r.Format, "profileId": r.ProfileID, "repoScope": r.RepoScope, "subdir": r.Subdir}
 		for k, v := range r.Env {
 			m["env."+k] = v
+		}
+		for _, k := range r.Literal {
+			m["literal."+k] = true
 		}
 		for _, b := range r.Bindings {
 			m["bindings."+b.ID] = ReviewedBinding{ID: b.ID, ResourceID: b.ResourceID, TrustMode: b.TrustMode, ProviderProfile: b.ProviderProfile, Locator: b.Locator}

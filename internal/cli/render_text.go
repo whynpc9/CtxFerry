@@ -458,6 +458,11 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 		}
 		slices.Sort(keys)
 		for _, k := range keys {
+			if slices.Contains(d.Literal, k) {
+				// Configuration text, delivered as written.
+				p.line("Env %s = %s (literal)", k, oneLine(d.Env[k]))
+				continue
+			}
 			p.line("Env %s = %s", k, oneLine(d.Env[k]))
 		}
 		// Every reviewed field of each binding, so a first approval shows the
