@@ -75,6 +75,16 @@ func migrateV16(ctx context.Context, c *sql.Conn) error {
 			return store.ErrMigrationRequired
 		}
 	}
+	// A Resource conflict keeps both sides in the v15 shape, which this
+	// version may not express (several endpoints), and the upgrade does not
+	// convert them; resolve it with the older version too.
+	disputed, err := resourceConflicts(ctx, c)
+	if err != nil {
+		return err
+	}
+	if disputed {
+		return store.ErrMigrationRequired
+	}
 	if err := migrateProviders(ctx, c, workspace, configs); err != nil {
 		return err
 	}
@@ -102,6 +112,37 @@ func migrateV16(ctx context.Context, c *sql.Conn) error {
 		}
 	}
 	return reindex(ctx, c)
+}
+
+// resourceConflicts reports an active conflict on a Resource: its record,
+// or any retained version of kind resource.
+func resourceConflicts(ctx context.Context, c *sql.Conn) (bool, error) {
+	rows, err := c.QueryContext(ctx, `SELECT x.id, coalesce(x.base,x''), x.local, x.remote, EXISTS(SELECT 1 FROM records r WHERE r.id=x.id AND r.kind='resource')
+		FROM sync_conflicts x WHERE x.active=1`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var base, local, remote []byte
+		var resource bool
+		if err := rows.Scan(&id, &base, &local, &remote, &resource); err != nil {
+			return false, err
+		}
+		if resource {
+			return true, nil
+		}
+		for _, version := range [][]byte{base, local, remote} {
+			var head struct {
+				Kind string `json:"kind"`
+			}
+			if json.Unmarshal(version, &head) == nil && head.Kind == "resource" {
+				return true, nil
+			}
+		}
+	}
+	return false, rows.Err()
 }
 
 // retiredSyncIDs finds pending sync state of retired record kinds whose

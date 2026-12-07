@@ -372,3 +372,27 @@ func TestV16DropsRefusedEndpointsFromDeletedResources(t *testing.T) {
 		t.Fatalf("converted tombstone: %+v %v", r.Resource, err)
 	}
 }
+
+// A Resource conflict retains both sides in the v15 shape; the upgrade stops
+// until the older version resolves it, whether or not the projection fits.
+func TestV16RefusesAConflictedResource(t *testing.T) {
+	root := v15Catalog(t, []string{"tcp://db.internal:5432"}, nil, v15Rows()...)
+	remote, _ := json.Marshal(map[string]any{"schemaVersion": 1, "id": v15Resource, "kind": "resource",
+		"payload": map[string]any{"identity": "db", "endpoints": []string{"tcp://a.internal:1", "tcp://b.internal:1"}}})
+	raw, err := sql.Open("sqlite", store.Path(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`INSERT INTO sync_conflicts(token,id,base,local,remote,head,active) VALUES('token',?,NULL,x'7b7d',?,'head',1)`, v15Resource, remote)
+	raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("upgrade with a conflicted Resource: %v", err)
+	}
+}

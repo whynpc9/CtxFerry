@@ -81,7 +81,7 @@ ctxferry sync status --json
 | `ambiguous-checkout` | 显式 `--project` 在此设备上有多个检出目录 | 在目标检出目录或 worktree 内运行命令 |
 | `ambiguous-variant` | 多个变体的分支模式匹配当前分支 | 传入 `--variant <name>`，或用 `env set --variant <name> --branch …` 收窄模式 |
 | `variant-not-found` | `--variant` 指定的变体在 Project 中不存在 | 选择 `env list` 列出的变体 |
-| `migration-required` | catalog 或某条同步记录需要此 CLI 无法完成的升级，例如包含 `{{` 的字面 `env.*` 值，两个标签对同一变量设置了不同的值，或某条配置记录存在未解决的同步冲突 | 阅读消息，按其说明用旧版 CLI（或手动）修正该值或解决冲突后重新运行；或者升级发布该记录的设备 |
+| `migration-required` | catalog 或某条同步记录需要此 CLI 无法完成的升级，例如包含 `{{` 的字面 `env.*` 值，两个标签对同一变量设置了不同的值，或某条配置或 Resource 记录存在未解决的同步冲突 | 阅读消息，按其说明用旧版 CLI（或手动）修正该值或解决冲突后重新运行；或者升级发布该记录的设备 |
 | `sync-disabled` | 未配置同步目标 | 继续本地使用，或按照[私有同步](sync.md)配置 |
 | `enabled` 但没有已确认 head | 首次发布尚未完成 | 检查 `sync preview`，再显式运行 `sync init --preview <id>` |
 | `pending` | 本地工作或不确定的发布等待协调 | 运行 `ctxferry sync`；重试会检查已接受候选是否已存在 |
