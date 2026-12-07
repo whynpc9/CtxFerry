@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -62,5 +63,25 @@ func TestFitContextPageBoundsVariants(t *testing.T) {
 	fit, err = FitContextPage(r, ContextShowBudget, size)
 	if n, _ := size(fit); err != nil || n > ContextShowBudget || fit.Execution.VariantsOmitted == 0 || len(fit.Execution.Variants)+fit.Execution.VariantsOmitted != 400 {
 		t.Fatalf("400 variants: kept %d, omitted %d, %v", len(fit.Execution.Variants), fit.Execution.VariantsOmitted, err)
+	}
+}
+
+// Valid base env names alone can exceed the budget: they are omitted from
+// the end and counted, rather than making the page fail.
+func TestFitContextPageBoundsEnvNames(t *testing.T) {
+	size := func(r ContextResult) (int, error) {
+		b, err := json.Marshal(r)
+		return len(b), err
+	}
+	r := ContextResult{Project: Project{ID: uuid.NewString(), Slug: "api", Subdir: "."}, Documents: []ContextEntry{}, Execution: &ExecutionIndex{Env: []string{}}}
+	for i := range 128 {
+		r.Execution.Env = append(r.Execution.Env, fmt.Sprintf("%s_%03d", strings.Repeat("N", 96), i))
+	}
+	fit, err := FitContextPage(r, ContextShowBudget, size)
+	if n, _ := size(fit); err != nil || n > ContextShowBudget || fit.Execution.EnvOmitted == 0 || len(fit.Execution.Env)+fit.Execution.EnvOmitted != 128 {
+		t.Fatalf("128 long env names: kept %d, omitted %d, %v", len(fit.Execution.Env), fit.Execution.EnvOmitted, err)
+	}
+	if len(r.Execution.Env) != 128 {
+		t.Fatal("fitting changed the caller's env names")
 	}
 }

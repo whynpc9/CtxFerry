@@ -15,9 +15,9 @@ const ContextShowBudget = 8192
 // entry kept, so the next page resumes after it. When the page still does not
 // fit, long strings are compacted, variants keep only their names and peer
 // devices are dropped; then variants are dropped from the end and counted in
-// VariantsOmitted. The rest of the header (project, environment, topology and
-// env names) is never dropped, and a page that still does not fit fails with
-// size-limit.
+// VariantsOmitted, then base env names likewise in EnvOmitted. The rest of
+// the header (project, environment and topology) is never dropped, and a page
+// that still does not fit fails with size-limit.
 func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, error)) (ContextResult, error) {
 	compact := false
 	for {
@@ -37,6 +37,11 @@ func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, 
 				e := *r.Execution
 				e.Variants = e.Variants[:len(e.Variants)-1]
 				e.VariantsOmitted++
+				r.Execution = &e
+			case r.Execution != nil && len(r.Execution.Env) > 0:
+				e := *r.Execution
+				e.Env = e.Env[:len(e.Env)-1]
+				e.EnvOmitted++
 				r.Execution = &e
 			default:
 				return r, Fail("size-limit", "required context metadata exceeds the 8192-byte show budget")

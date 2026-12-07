@@ -81,7 +81,7 @@ ctxferry context show --cursor <nextCursor> --json
 
 On a crowded page, long text is shortened and variants keep only their
 names. If they still do not fit, `variantsOmitted` counts the variants left
-off; `ctxferry env list` shows them all.
+off, then `envOmitted` the base env names; `ctxferry env list` shows them all.
 
 `--variant <name>` shows another variant as active for one call. After
 configuring sync, add `--sync` to `show`, `get` or `search` to wait for a

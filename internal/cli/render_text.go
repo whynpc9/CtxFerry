@@ -258,6 +258,9 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 	}
 	if x := r.Execution; x != nil {
 		p.field("Env", list(x.Env))
+		if x.EnvOmitted > 0 {
+			p.line("%d more env entries: ctxferry env list", x.EnvOmitted)
+		}
 		variants := [][]string{}
 		for _, v := range x.Variants {
 			row := []string{v.Name}

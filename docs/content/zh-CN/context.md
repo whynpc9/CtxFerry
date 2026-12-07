@@ -57,7 +57,7 @@ ctxferry context search "build test" --json
 ctxferry context show --cursor <nextCursor> --json
 ```
 
-页面内容过多时，长文本会被缩短，变体只保留名称。如果仍然放不下，`variantsOmitted` 会统计未列出的变体数量；`ctxferry env list` 会显示全部变体。
+页面内容过多时，长文本会被缩短，变体只保留名称。如果仍然放不下，`variantsOmitted` 会统计未列出的变体数量，随后 `envOmitted` 统计未列出的基础 env 名称；`ctxferry env list` 会显示全部内容。
 
 `--variant <name>` 在单次调用中把另一个变体显示为生效变体。配置同步后，可以给 `show`、`get` 或 `search` 添加 `--sync`，在读取前等待一次成功的同步。
 

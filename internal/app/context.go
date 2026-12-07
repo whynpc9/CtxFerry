@@ -104,6 +104,9 @@ type ExecutionIndex struct {
 	// VariantsOmitted counts variants left off a crowded page; env list
 	// shows them all.
 	VariantsOmitted int `json:"variantsOmitted,omitempty"`
+	// EnvOmitted counts base env names left off a page that cannot hold
+	// them all; env list shows them.
+	EnvOmitted int `json:"envOmitted,omitempty"`
 }
 
 // ContextEntry is a bounded document index entry.
