@@ -424,7 +424,7 @@ var resourceKind = recordKind{
 	// Resources are addressed by name within their Project.
 	uniqueKey: func(r remoteRecord) string { return "resource:" + r.Scope.ID + ":" + r.Resource.Identity },
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
-		return decodeResourceSpec(r.ID, payload, &r.Resource)
+		return decodeResourceSpec(r.ID, payload, &r.Resource, r.Deleted)
 	},
 	validate: func(r remoteRecord, _ *snapshotCheck) error {
 		if r.Scope.Kind != "project" || r.Policy.AgentDisclosure != "full" || validateResourceSpec(r.Resource, true) != nil {

@@ -285,3 +285,23 @@ func TestV16HandlesRestoredDeletions(t *testing.T) {
 		t.Fatal("the Project tombstone was dropped")
 	}
 }
+
+// A v15 Resource with several endpoints cannot be converted, but its
+// tombstone, kept by a workspace restore, still decodes so sync continues.
+func TestV16DecodesTombstonesOfSeveralEndpointResources(t *testing.T) {
+	envelope := func(deleted bool) []byte {
+		env := publishedEnvelope{SchemaVersion: 1, ID: v15Resource, Kind: "resource", WorkspaceID: v15Workspace, Scope: Scope{"project", v15Project},
+			Revision: "8b2a1c3e-0000-4000-8000-0000000000b1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000b2", Policy: Policy{"shared", "full"}, Deleted: deleted,
+			Payload: resourceSpecV15{Identity: "db", Purpose: "Database", Endpoints: []string{"tcp://a.internal:1", "tcp://b.internal:1"}, Attributes: map[string]string{}}}
+		env.Provenance.DeviceID, env.Provenance.UpdatedAt = v15Device, "2026-01-01T00:00:00Z"
+		b, _ := json.Marshal(env)
+		return b
+	}
+	if _, err := decodeRecord(envelope(false)); Classify(err).Code != "migration-required" {
+		t.Fatalf("live Resource with several endpoints: %v", err)
+	}
+	r, err := decodeRecord(envelope(true))
+	if err != nil || r.Resource.Identity != "db" || r.Resource.Endpoint != "" {
+		t.Fatalf("tombstone: %+v %v", r.Resource, err)
+	}
+}

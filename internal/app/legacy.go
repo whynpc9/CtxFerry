@@ -343,7 +343,10 @@ func severalEndpoints(name string) error {
 
 // decodeResourceSpec reads a Resource payload of any published shape: before
 // ADR 0002 (kind and stage), schema v15 (endpoints) or current (endpoint).
-func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
+// A deleted Resource's payload is never used again, so a tombstone of one
+// that cannot be expressed now decodes without its endpoint instead of
+// stopping sync.
+func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec, deleted bool) error {
 	fields, err := objectFields(raw)
 	if err != nil {
 		return Fail("incomplete", "invalid Resource payload")
@@ -360,7 +363,7 @@ func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
 		}
 		// Synced Resources were validated as shared; conversion keeps them valid.
 		var ok bool
-		if v15, ok = old.convert(id, true); !ok {
+		if v15, ok = old.convert(id, true); !ok && !deleted {
 			return Fail("migration-required", "Resource "+old.Identity+" is limited to several platforms, which Profile environments cannot express; narrow it to one platform with the CtxFerry version that published it, then sync")
 		}
 	case endpoints:
@@ -375,6 +378,9 @@ func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec) error {
 			spec.Attributes = map[string]string{}
 		}
 		return nil
+	}
+	if deleted && len(v15.Endpoints) > 1 {
+		v15.Endpoints = nil
 	}
 	converted, ok := v15.convert()
 	if !ok {
