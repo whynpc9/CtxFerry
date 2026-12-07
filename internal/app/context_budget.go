@@ -56,6 +56,11 @@ func compactContextPage(r *ContextResult) {
 		return &c
 	}
 	r.Project.Summary = CompactText(r.Project.Summary)
+	// The Project repeats its links next to their Topology status.
+	r.Project.Links = append([]ProjectLink(nil), r.Project.Links...)
+	for i := range r.Project.Links {
+		r.Project.Links[i].Purpose = CompactText(r.Project.Links[i].Purpose)
+	}
 	r.Documents = append([]ContextEntry(nil), r.Documents...)
 	for i := range r.Documents {
 		r.Documents[i].Title = CompactText(r.Documents[i].Title)
