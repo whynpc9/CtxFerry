@@ -75,16 +75,16 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	clickProjectTab(t, window, "Environment")
 	access("Private AGENTS.md overlay")
 	access("project/house-rules")
-	click("Remove LOG from Variant dev")
+	click("Remove LOG from variant dev")
 	access("debug → Removed · the base env's info applies")
 	click("Cancel")
 	before, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
 	if err != nil || len(before.Variants) != 1 {
 		t.Fatalf("cancel changed the env: %#v, %v", before, err)
 	}
-	click("Remove LOG from Variant dev")
-	click("Remove from Variant dev")
-	access("Remove from Variant dev · LOG")
+	click("Remove LOG from variant dev")
+	click("Remove from variant dev")
+	access("Remove from variant dev · LOG")
 
 	after, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
 	if err != nil || len(after.Variants) != 0 || after.Env["LOG"] != "info" {

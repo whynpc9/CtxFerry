@@ -44,6 +44,14 @@ func envScopeLabel(variant string) string {
 	return "Variant " + variant
 }
 
+// envScopeRef names the base env or a variant inside a sentence or action.
+func envScopeRef(variant string) string {
+	if variant == "" {
+		return "base env"
+	}
+	return "variant " + variant
+}
+
 // envEntries is the env of the base or of one variant in the latest read.
 func (p *projectPage) envEntries(variant string) map[string]string {
 	if variant == "" {
@@ -129,7 +137,7 @@ func (p *projectPage) variantStatus(c *ui.Context) {
 }
 
 func (p *projectPage) envCard(c *ui.Context, variant string) {
-	scope := envScopeLabel(variant)
+	scope, ref := envScopeLabel(variant), envScopeRef(variant)
 	entries := p.envEntries(variant)
 	card(c).Children(func() {
 		sub := "Rendered for every branch"
@@ -155,27 +163,27 @@ func (p *projectPage) envCard(c *ui.Context, variant string) {
 				ui.Row(c).FillWidth().Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
 					mono(c, name).Width(170).Shrink(0).NoWrap().Ellipsis("…")
 					mono(c, entries[name]).Grow(1).MinWidth(0).TruncateMiddle().Tooltip(entries[name])
-					ui.Button(c, "Edit…").Label("Edit " + name + " in " + scope).Disabled(p.overlayBusy()).OnClick(func() {
+					ui.Button(c, "Edit…").Label("Edit " + name + " in " + ref).Disabled(p.overlayBusy()).OnClick(func() {
 						p.editor = projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]}
 					})
-					ui.Button(c, "Remove…").Label("Remove " + name + " from " + scope).Disabled(p.overlayBusy()).OnClick(func() {
+					ui.Button(c, "Remove…").Label("Remove " + name + " from " + ref).Disabled(p.overlayBusy()).OnClick(func() {
 						p.editor = projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true}
 					})
 				})
 			}
 		})
 		ui.Row(c).Gap(sp2).Wrap().Children(func() {
-			ui.Button(c, "Add entry…").Label("Add entry to " + scope).Disabled(p.overlayBusy()).OnClick(func() {
+			ui.Button(c, "Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: editEntry, variant: variant}
 			})
 			if variant == "" {
 				return
 			}
-			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + scope).Disabled(p.overlayBusy()).OnClick(func() {
+			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: editBranches, variant: variant,
 					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")}
 			})
-			ui.Button(c, "Remove variant…").Label("Remove " + scope).Disabled(p.overlayBusy()).OnClick(func() {
+			ui.Button(c, "Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusy()).OnClick(func() {
 				p.editor = projectEditor{open: true, mode: removeVariant, variant: variant, review: true}
 			})
 		})
@@ -239,7 +247,7 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 					ui.TextInput(c, &e.name).Label("Variable name").Placeholder("DATABASE_URL").FillWidth().Disabled(p.busy)
 				}
 				ui.TextInput(c, &e.input).Label("Template").Placeholder("{{res.db.url}}").FillWidth().Disabled(p.busy)
-				muted(c, "Literal text, or templates {{res.<resource>.url}} (also .scheme .user .host .port .path) and {{secret.<alias>}}. Secret values never enter the env; exec resolves them on this device.")
+				muted(c, "Literal text, or templates {{res.<resource>.<field>}} and {{secret.<alias>}}. Fields: "+strings.Join(resourceTemplateFields, " ")+" attr.<key>. Secret values never enter the env; exec resolves them on this device.")
 				p.editorActions(c, "Review change", strings.TrimSpace(e.name) == "", func() { e.review, e.err = true, nil })
 			}
 		})
@@ -257,16 +265,16 @@ func (p *projectPage) editorAction() string {
 	e := p.editor
 	switch e.mode {
 	case removeEntry:
-		return "Remove from " + envScopeLabel(e.variant)
+		return "Remove from " + envScopeRef(e.variant)
 	case editBranches:
 		if e.newVariant {
-			return "Create " + envScopeLabel(strings.TrimSpace(e.variant))
+			return "Create " + envScopeRef(strings.TrimSpace(e.variant))
 		}
 		return "Save branch patterns"
 	case removeVariant:
-		return "Remove " + envScopeLabel(e.variant)
+		return "Remove " + envScopeRef(e.variant)
 	}
-	return "Save to " + envScopeLabel(e.variant)
+	return "Save to " + envScopeRef(e.variant)
 }
 
 func branchList(input string) []string {

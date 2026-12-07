@@ -24,14 +24,14 @@ The K3.1 Pro reviewer inspected every frame at native resolution against ADR 000
 
 | Dimension | Initial (`0afcd5b`) | Recheck (`5b9dd28`) |
 | --- | ---: | ---: |
-| Typography | 8.4 | RECHECK |
-| Hierarchy | 8.4 | RECHECK |
-| Spacing and density | 8.0 | RECHECK |
-| Color and contrast | 8.7 | RECHECK |
-| Iconography | 8.5 | RECHECK |
-| Consistency and polish | 7.9 | RECHECK |
-| Clarity | 7.7 | RECHECK |
-| Mean | 8.2 | RECHECK |
+| Typography | 8.4 | 8.5 |
+| Hierarchy | 8.4 | 8.5 |
+| Spacing and density | 8.0 | 8.2 |
+| Color and contrast | 8.7 | 8.7 |
+| Iconography | 8.5 | 8.5 |
+| Consistency and polish | 7.9 | 8.4 |
+| Clarity | 7.7 | 8.4 |
+| Mean | 8.2 | 8.5 |
 
 The initial review found the main ADR 0003 workflows represented correctly. `staging/*` matches `staging/preview`, and removing the variant's `LOG_LEVEL` shows the base value that would apply. Shared service URIs are distinguished from device-local overrides, and no secret value appears. Resources show no route, probe, reachability or tag-gating UI.
 
@@ -45,7 +45,11 @@ The initial review found the main ADR 0003 workflows represented correctly. `sta
 | 4 | The template guide omitted `.endpoint` and `.attr.<key>` | Resolved: the guide lists both, with a `.attr.engine` example and a note on endpoint versus URL (`07`) |
 | 5 | The sync inspector clipped the local revision UUID | Resolved: the revision uses the wrapping monospace key-value row (`14`) |
 
-RECHECK_NOTES
+The recheck confirmed all five findings resolved and agreed with keeping the run record's JSON field named `profile`, so existing synced runs stay readable. It found no visual regression and three low-severity copy issues, fixed after `5b9dd28` in the commit that records this review:
+
+- The env entry editor's template help omitted `.endpoint` and `.attr.<key>`. It now lists the same fields as the Resource inspector, from one shared list.
+- A global overlay's recipients read **Every Project in this Workspace**, but `context inject` also prints global overlays outside any bound Project. It now reads **Every Project, and directories outside a bound Project**.
+- Actions capitalized the scope mid-sentence, as in **Remove from Variant staging**. They now read **Remove from variant staging** and **Save to base env** (`05`, `19`).
 
 ## Verification
 

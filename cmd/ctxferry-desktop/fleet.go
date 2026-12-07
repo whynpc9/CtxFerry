@@ -200,7 +200,7 @@ func (d *desktop) fleetTable(c *ui.Context) {
 		ui.Divider(c)
 		section(c, "Templates")
 		muted(c, "Use these in env templates (ctxferry env set) or export them with exec --use. url is the whole URI; endpoint is host:port, or the socket or file path.")
-		for _, field := range []string{"url", "scheme", "user", "host", "port", "path", "endpoint"} {
+		for _, field := range resourceTemplateFields {
 			mono(c, "{{res."+s.Resource.Identity+"."+field+"}}")
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.Attributes)) {
@@ -208,6 +208,10 @@ func (d *desktop) fleetTable(c *ui.Context) {
 		}
 	})
 }
+
+// resourceTemplateFields are the {{res.<name>.<field>}} fields besides
+// attr.<key>; the Resource inspector and the env editor both list them.
+var resourceTemplateFields = []string{"url", "scheme", "user", "host", "port", "path", "endpoint"}
 
 func (d *desktop) fleetInspector(c *ui.Context) {
 	f := &d.fleet

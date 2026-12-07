@@ -31,7 +31,7 @@ func overlayRef(scope, name string, local bool) string {
 func overlayScopeText(scope string) string {
 	switch {
 	case scope == "global":
-		return "Every Project in this Workspace"
+		return "Every Project, and directories outside a bound Project"
 	case strings.HasPrefix(scope, "tag:"):
 		return "Every Project tagged " + strings.TrimPrefix(scope, "tag:")
 	}
