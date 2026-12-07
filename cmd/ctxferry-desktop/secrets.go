@@ -322,7 +322,7 @@ func statusLabel(c *ui.Context, label string) {
 	switch label {
 	case "Authenticated", "Readable", "Shared", "Parent", "This device", "Parent · this device":
 		t = toneOk
-	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "Missing":
+	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "Missing", "Invalid here":
 		t = toneAttention
 	}
 	pill(c, t, label)

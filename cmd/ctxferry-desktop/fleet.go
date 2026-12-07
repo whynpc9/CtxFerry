@@ -186,6 +186,9 @@ func (d *desktop) fleetTable(c *ui.Context) {
 			{k: "Source", v: endpointSource(s.Endpoint)},
 			{k: "Storage", v: s.Resource.Policy.Storage},
 		}
+		if s.Endpoint.Problem != "" {
+			rows = append(rows, kvRow{k: "Problem", v: s.Endpoint.Problem})
+		}
 		if s.Parent != nil {
 			rows = append(rows, kvRow{k: "Parent", v: s.Parent.Identity})
 		}
@@ -254,6 +257,8 @@ func (d *desktop) saveOverride(endpoint string, clear bool) {
 
 func endpointSource(e app.ResourceEndpoint) string {
 	switch {
+	case e.Status == "invalid":
+		return "Invalid here"
 	case e.Status != "resolved":
 		return "Missing"
 	case e.Source == "override":

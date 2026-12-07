@@ -184,6 +184,9 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 		}
 		// A trust review (no program) covers the definition, not this
 		// device's overrides, so only an execution needs an endpoint.
+		if v.endpoint.Status == "invalid" && req.Program != "" {
+			return v, v.invalidEndpoint()
+		}
 		if v.endpoint.Status != "resolved" && req.Program != "" {
 			return v, endpointMissing(r.Identity)
 		}

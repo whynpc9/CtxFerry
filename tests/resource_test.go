@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/whynpc9/CtxFerry/internal/cli"
+	"github.com/whynpc9/CtxFerry/internal/store"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
@@ -231,4 +233,34 @@ func TestParentEndpointKeepsPathOnlyChildrenResolvable(t *testing.T) {
 	failure(t, h.Run(t, "resource", "override", "dm", "tcp://localhost:13306", "--json"), "invalid-endpoint")
 	h.Run(t, "resource", "override", "dm", "dm://SYSDBA@127.0.0.1:15236", "--json").Success(t)
 	h.Run(t, "resource", "list", "--json").Success(t)
+}
+
+// A new path-only child joins the parent's endpoint on this device, which an
+// override replaces; a child another device's override cannot take is
+// reported on that Resource instead of failing every Resource read.
+func TestPathOnlyChildRespectsTheParentOverride(t *testing.T) {
+	h := contextHarness(t)
+	addResource(t, h, "dm", "Dameng", "shared", "--endpoint", "dm://SYSDBA@10.0.0.5:5236").Success(t)
+	h.Run(t, "resource", "override", "dm", "tcp://localhost:13306", "--json").Success(t)
+	failure(t, addResource(t, h, "biz", "Business schema", "shared", "--parent", "dm", "--endpoint", "/DMR_BIZ"), "invalid-endpoint")
+	h.Run(t, "resource", "override", "dm", "--clear", "--json").Success(t)
+	addResource(t, h, "biz", "Business schema", "shared", "--parent", "dm", "--endpoint", "/DMR_BIZ").Success(t)
+
+	// As if another device's override reached this one first.
+	parent := obj(t, h.Run(t, "resource", "inspect", "dm", "--json").Success(t), "resource")["id"].(string)
+	db, err := sql.Open("sqlite", store.Path(h.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO resource_overrides(resource_id,device_id,endpoint) SELECT ?,id,'tcp://localhost:13306' FROM device`, parent)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Run(t, "resource", "list", "--json").Success(t)
+	h.Run(t, "context", "show", "--json").Success(t)
+	endpoint := obj(t, h.Run(t, "resource", "inspect", "biz", "--json").Success(t), "endpoint")
+	if endpoint["status"] != "invalid" || endpoint["problem"] == "" {
+		t.Fatalf("endpoint of a child the parent override cannot take: %v", endpoint)
+	}
 }

@@ -387,6 +387,7 @@ func renderResourceDetail(w io.Writer, r app.ResourceDetail) error {
 		line += " (" + r.Endpoint.Source + ")"
 	}
 	p.line("%s", line)
+	p.field("Problem", oneLine(r.Endpoint.Problem))
 	p.field("Override on this device", oneLine(r.Override))
 	return p.flush(w)
 }
