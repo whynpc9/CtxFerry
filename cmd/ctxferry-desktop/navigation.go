@@ -140,7 +140,7 @@ func originRouteLabel(route desktopRoute) string {
 		}
 		return "Projects"
 	case pageFleet:
-		return "Resources & routes"
+		return "Resources & endpoints"
 	case pageSecrets:
 		return "Credential bindings"
 	case pageSkills:
@@ -198,7 +198,7 @@ func (d *desktop) breadcrumbs() []string {
 	case pageCatalog:
 		return []string{"Catalog"}
 	case pageFleet:
-		return []string{"Catalog", "Resources & routes"}
+		return []string{"Catalog", "Resources & endpoints"}
 	case pageSecrets:
 		return []string{"Catalog", "Credential bindings"}
 	case pageSkills:

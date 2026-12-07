@@ -124,3 +124,27 @@ func TestDesktopQueueAndPartialSnapshot(t *testing.T) {
 		t.Fatalf("partial snapshot: %+v, %v", s, err)
 	}
 }
+
+func TestDesktopProjectsAndEnv(t *testing.T) {
+	ctx := t.Context()
+	a := App{DataDir: t.TempDir()}
+	if _, err := a.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkout := t.TempDir()
+	bound, err := a.BindProject(ctx, checkout, "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ChangeEnv(ctx, bound.Project.ID, checkout, EnvChange{Variant: "dev", Set: map[string]string{"LOG": "debug"}}); err != nil {
+		t.Fatal(err)
+	}
+	projects, err := a.ReadDesktopProjects(ctx)
+	if err != nil || len(projects) != 1 || len(projects[0].Checkouts) != 1 || projects[0].Variants["dev"].Env["LOG"] != "debug" {
+		t.Fatalf("projects: %+v %v", projects, err)
+	}
+	env, err := a.ReadDesktopProjectEnv(ctx, bound.Project.ID, filepath.Join(checkout, "missing"))
+	if err != nil || env.CheckoutProblem != "checkout-unavailable" || env.Project.Variants["dev"].Env["LOG"] != "debug" || env.Active != nil {
+		t.Fatalf("env: %+v %v", env, err)
+	}
+}

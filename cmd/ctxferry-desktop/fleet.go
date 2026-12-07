@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -12,16 +12,20 @@ import (
 
 func init() { desktopPages[pageFleet] = (*desktop).fleetPage }
 
+// fleetView is the Resources page: each Resource's shared service URI and
+// the endpoint this device uses. CtxFerry never probes a service; whether it
+// is reachable is the network's concern (ADR 0003).
 type fleetView struct {
 	project, resource string
 	data              app.DesktopFleet
 	ready, wait       bool
-	issue, probeIssue string
+	issue, saveIssue  string
 	selected          int
-	devices           ui.ListState
+	rows              ui.ListState
+	override          string
+	editing           string // resource the override input belongs to
+	saved             string
 	scroll            ui.ScrollState
-	confirm           bool
-	receipt           *app.Observation
 }
 
 func (d *desktop) fleetTarget() (string, string) {
@@ -41,14 +45,11 @@ func (d *desktop) loadFleet(project, resource string) {
 	if project != f.project {
 		*f = fleetView{project: project}
 	}
-	if f.resource != resource {
-		f.receipt, f.probeIssue = nil, ""
-	}
 	f.wait, f.ready, f.issue = true, true, ""
 	desktopWork(d, func(ctx context.Context) (app.DesktopFleet, error) {
 		return d.core.DesktopFleetView(ctx, project, resource)
 	}, func(data app.DesktopFleet, err error) {
-		if err == nil && data.Selected.ID == "" && resource != "" {
+		if err == nil && data.Selected == nil && resource != "" {
 			if d.route.Page == pageFleet && d.route.RecordID == resource && d.validProject(valueOr(d.route.ProjectID, f.project)) == project {
 				d.route.RecordID = ""
 			}
@@ -58,12 +59,27 @@ func (d *desktop) loadFleet(project, resource string) {
 				return
 			}
 		}
-		f.data, f.resource, f.wait, f.issue = data, data.Selected.ID, false, failureCode(err)
+		f.data, f.wait, f.issue = data, false, failureCode(err)
+		f.resource = ""
+		if data.Selected != nil {
+			f.resource = data.Selected.Resource.ID
+			for i, r := range data.Resources {
+				if r.ID == f.resource {
+					f.selected = i
+				}
+			}
+		}
+		if f.editing != f.resource {
+			f.editing, f.override, f.saveIssue = f.resource, "", ""
+			if data.Selected != nil {
+				f.override = data.Selected.Override
+			}
+		}
 	})
 }
 
 func (d *desktop) fleetPage(c *ui.Context) {
-	pageHeader(c, "Resources & routes", "Inspect routes and observations without confusing unknown evidence with a successful check.", nil)
+	pageHeader(c, "Resources", "The services a Project uses: one credential-free URI each, and the endpoint this device uses.", nil)
 	if !d.managementReady(c) {
 		return
 	}
@@ -83,221 +99,163 @@ func (d *desktop) fleetPage(c *ui.Context) {
 				d.loadFleet(id, "")
 			})
 			optionPicker(c, "Resource", f.resource, resources, f.wait, func(id string) {
-				d.navigate(desktopRoute{Page: pageFleet, ProjectID: f.project, RecordID: id})
-				d.loadFleet(f.project, id)
+				d.selectResource(id)
 			})
 			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "Tags").TextColor(tk.Muted)
-				ui.Text(c, valueOr(strings.Join(f.data.Selected.Tags, ", "), "—")).Bold()
-			})
-			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "Devices").TextColor(tk.Muted)
-				if f.issue == "" && len(f.data.Devices) > 0 {
-					ui.Text(c, fmt.Sprintf("%d", len(f.data.Devices))).Bold()
-				} else {
-					ui.Text(c, "—")
+				ui.Text(c, "This device").TextColor(tk.Muted)
+				label := f.data.Device.Name
+				if f.data.Kind != "" {
+					label += " · " + f.data.Kind
 				}
+				ui.Text(c, valueOr(label, "—")).Bold()
 			})
 		})
 	})
-	if f.data.Selected.ID != "" {
-		scopeBar(c, []scopeItem{{label: "Resource", value: f.data.Selected.Identity, id: f.data.Selected.ID, icon: icServer}}, nil)
+	if s := f.data.Selected; s != nil {
+		scopeBar(c, []scopeItem{{label: "Resource", value: s.Resource.Identity, id: s.Resource.ID, icon: icServer}}, nil)
 	}
 	showManagementError(c, f.issue)
 	if f.wait {
-		muted(c, "Reading the selected Resource…")
+		muted(c, "Reading the Project's Resources…")
 	}
-	if f.receipt != nil {
-		o := f.receipt
-		banner(c, toneOk, "Local observation recorded", observationLabel(o)+" · "+o.Scope.Target+" · "+timeLabel(o.ObservedAt), nil)
+	if f.saved != "" {
+		banner(c, toneOk, "Endpoint override saved", f.saved, nil)
 	}
-	if f.issue != "" || len(f.data.Devices) == 0 {
+	if f.issue != "" || f.wait {
 		return
 	}
 	if len(f.data.Resources) == 0 {
-		muted(c, "This Project has no Resource configuration.")
+		cliHandoff(c, handoff{
+			title:    "No Resources yet",
+			why:      "Register a service with one credential-free URI; secrets stay in SecretBindings.",
+			commands: []string{desktopCommand(d.core.DataDir, "resource", "add", "<name>", "--endpoint", "mysql://root@127.0.0.1:3306/app", "--purpose", "<what it is for>")},
+		})
+		return
 	}
 	managementColumns(c, func() { d.fleetTable(c) }, func() { d.fleetInspector(c) })
+}
+
+func (d *desktop) selectResource(id string) {
+	f := &d.fleet
+	f.saved = ""
+	d.navigate(desktopRoute{Page: pageFleet, ProjectID: f.project, RecordID: id})
+	d.loadFleet(f.project, id)
 }
 
 func (d *desktop) fleetTable(c *ui.Context) {
 	f := &d.fleet
 	card(c).Padding(0).Clip().Children(func() {
 		ui.Row(c).Padding(sp4, sp4, 0, sp4).Children(func() {
-			cardHeader(c, icLaptop, "Observations by device", "Observations belong to the device that produced them.", nil)
+			cardHeader(c, icServer, "Resources", "The endpoint column is what exec uses on this device.", nil)
 		})
 		const rowHeight = 36
-		f.devices.RowHeight = rowHeight
-		f.devices.Selected = &f.selected
-		f.devices.Key = func(i int) any { return f.data.Devices[i].Device.ID }
-		f.devices.Label = func(i int) string { return environmentLabel(f.data.Devices[i]) }
-		ui.Table(c, &f.devices, []ui.TableColumn{
-			{Title: "Environment"}, {Title: "System", Width: 130}, {Title: "Observation", Width: 130}, {Title: "Observed", Width: 160},
-		}, len(f.data.Devices), func(i, col int) {
-			env := f.data.Devices[i]
+		f.rows.RowHeight = rowHeight
+		f.rows.Selected = &f.selected
+		f.rows.Key = func(i int) any { return f.data.Resources[i].ID }
+		f.rows.Label = func(i int) string { return f.data.Resources[i].Identity }
+		ui.Table(c, &f.rows, []ui.TableColumn{
+			{Title: "Name", Width: 170}, {Title: "Endpoint here"}, {Title: "Source", Width: 130},
+		}, len(f.data.Resources), func(i, col int) {
+			r := f.data.Resources[i]
 			switch col {
 			case 0:
-				ui.Text(c, environmentLabel(env)).NoWrap().Ellipsis("…")
-			case 1:
-				ui.Text(c, environmentSystem(env.Device.OS, env.Device.Arch)).NoWrap().Ellipsis("…")
-			case 2:
-				statusLabel(c, f.latestLabel(env))
-			case 3:
-				stamp := ""
-				if observation := latestObservation(env); observation != nil {
-					stamp = observation.ObservedAt
+				name := r.Identity
+				if r.Parent != "" {
+					name = r.Parent + " / " + name
 				}
-				ui.Text(c, timeLabel(stamp)).NoWrap().Ellipsis("…")
+				ui.Text(c, name).NoWrap().Ellipsis("…")
+			case 1:
+				mono(c, valueOr(r.Endpoint.URI, "No endpoint")).NoWrap().Ellipsis("…")
+			case 2:
+				statusLabel(c, endpointSource(r.Endpoint))
 			}
-		}).FillWidth().Height(float32(min(len(f.data.Devices), 6))*rowHeight + 40)
+		}).FillWidth().Height(float32(min(len(f.data.Resources), 10))*rowHeight + 40)
 	})
-	if f.selected < 0 || f.selected >= len(f.data.Devices) {
-		f.selected = 0
+	if i := f.selected; i >= 0 && i < len(f.data.Resources) && f.data.Resources[i].ID != f.resource && !f.wait {
+		d.selectResource(f.data.Resources[i].ID)
 	}
-	env := f.data.Devices[f.selected]
-	resource := f.data.Selected
-	if resource.ID == "" {
+	s := f.data.Selected
+	if s == nil {
 		return
 	}
 	card(c).Children(func() {
-		cardHeader(c, icServer, "Route and observations", resource.Identity+" · "+resource.Purpose, nil)
-		kvGrid(c, []kvRow{
-			{k: "Configured endpoint", v: valueOr(strings.Join(resource.Endpoints, " · "), "No shared endpoint"), mono: true},
-			{k: "Requires device tags", v: valueOr(strings.Join(resource.RequiresTags, " · "), "Any device")},
-		})
-		if env.Local {
-			detail(c, "Local route", routeLabel(f.data.Route))
-		} else {
-			detail(c, "Route on this device", "Unknown · inspect it on that device")
+		cardHeader(c, icServer, s.Resource.Identity, valueOr(s.Resource.Purpose, "No purpose recorded"), nil)
+		rows := []kvRow{
+			{k: "Shared endpoint", v: valueOr(s.Resource.Endpoint, "None · inherits or set per device"), mono: true},
+			{k: "Endpoint here", v: valueOr(s.Endpoint.URI, "Missing"), mono: true},
+			{k: "Source", v: endpointSource(s.Endpoint)},
+			{k: "Storage", v: s.Resource.Policy.Storage},
+		}
+		if s.Parent != nil {
+			rows = append(rows, kvRow{k: "Parent", v: s.Parent.Identity})
+		}
+		kvGrid(c, rows)
+		if len(s.Attributes) > 0 {
+			ui.Divider(c)
+			section(c, "Attributes")
+			for _, k := range slices.Sorted(maps.Keys(s.Attributes)) {
+				labelValue(c, k, s.Attributes[k])
+			}
 		}
 		ui.Divider(c)
-		section(c, "Recent observations")
-		if len(env.Observations) == 0 {
-			muted(c, "No observations for this Resource in the selected environment.")
-		}
-		for _, o := range env.Observations {
-			qualifier := ""
-			if o.Scope.ResourceRevision != resource.Revision {
-				qualifier = " · previous Resource revision"
-			} else if env.Local && f.data.Probe != nil && o.Scope != f.data.Probe.Scope {
-				qualifier = " · previous route"
-			}
-			labelValue(c, timeLabel(o.ObservedAt)+" · "+o.Tool+qualifier, observationLabel(&o)+" · "+o.Scope.Target)
+		section(c, "Templates")
+		muted(c, "Use these in env templates (ctxferry env set) or export them with exec --use.")
+		for _, field := range []string{"url", "scheme", "user", "host", "port", "path"} {
+			mono(c, "{{res."+s.Resource.Identity+"."+field+"}}")
 		}
 	})
 }
 
 func (d *desktop) fleetInspector(c *ui.Context) {
 	f := &d.fleet
-	env := f.data.Devices[f.selected]
+	s := f.data.Selected
+	if s == nil {
+		return
+	}
 	card(c).Children(func() {
-		cardHeader(c, icLaptop, environmentLabel(env), "Selected device", nil)
-		statusLabel(c, f.latestLabel(env))
-		labelValue(c, "Device ID", env.Device.ID)
-		inspectorField(c, "System", environmentSystem(env.Device.OS, env.Device.Arch))
-		if !env.Local {
-			labelValue(c, "Provider authentication", "Session state is unknown on this device")
-			muted(c, "Sign in or probe on that device; no local result is substituted.")
-			return
-		}
-		labelValue(c, "Provider authentication", "Checked separately through Credential bindings")
-		if f.data.Selected.ID == "" {
-			return
-		}
+		cardHeader(c, icLaptop, "Endpoint on this device", "Overrides never leave this device.", nil)
+		muted(c, "Set a full service URI when this device reaches the service elsewhere, such as a forwarded port or an absolute SQLite path. Children that inherit the endpoint follow it.")
+		ui.TextInput(c.Key("override-"+s.Resource.ID), &f.override).FillWidth().Label("Override URI").
+			Placeholder(valueOr(s.Resource.Endpoint, "scheme://user@host:port/path")).Disabled(f.wait).OnChange(func() { f.saveIssue, f.saved = "", "" })
+		showManagementError(c, f.saveIssue)
+		ui.Row(c).Gap(sp2).Children(func() {
+			ui.PrimaryButton(c, "Save override").Disabled(f.wait || strings.TrimSpace(f.override) == "" || f.override == s.Override).OnClick(func() {
+				d.saveOverride(strings.TrimSpace(f.override), false)
+			})
+			ui.Button(c, "Clear").Disabled(f.wait || s.Override == "").OnClick(func() { d.saveOverride("", true) })
+		})
 		ui.Divider(c)
-		if f.data.Probe == nil {
-			labelValue(c, "Probe unavailable", routeLabel(f.data.Route))
-			showManagementError(c, f.probeIssue)
-			return
-		}
-		probe := *f.data.Probe
-		labelValue(c, probeTargetLabel(probe.Scope), probe.Scope.Target)
-		showManagementError(c, f.probeIssue)
-		ui.PrimaryButton(c, "Probe TCP on this device…").Disabled(f.wait).FillWidth().OnClick(func() { f.confirm = true })
-		if f.confirm {
-			target := fmt.Sprintf("%s will open one TCP connection to %s. The result is recorded for this Resource and environment. No credentials are sent.", env.Device.Name, probe.Scope.Target)
-			if probe.Scope.Kind == "proxy-endpoint" {
-				target += "\n\nThis checks only the proxy TCP port, not the service behind it."
-			}
-			if ui.AlertDialog(c, &f.confirm, "Confirm local TCP probe", target, "Cancel", "Start probe") == 1 {
-				d.probeResource(probe)
-			}
-		}
+		d.commandBlock(c, desktopCommand(d.core.DataDir, "resource", "override", s.Resource.Identity, "<uri>"), false)
 	})
 }
 
-func (d *desktop) probeResource(probe app.DesktopResourceProbe) {
+func (d *desktop) saveOverride(endpoint string, clear bool) {
 	f := &d.fleet
-	f.wait, f.probeIssue = true, ""
-	desktopWork(d, func(ctx context.Context) (app.Observation, error) {
-		return d.core.ProbeDesktopResource(ctx, probe)
-	}, func(observation app.Observation, err error) {
-		f.wait, f.probeIssue = false, failureCode(err)
+	project, resource := f.project, f.resource
+	f.wait, f.saveIssue, f.saved = true, "", ""
+	desktopWork(d, func(ctx context.Context) (app.ResourceDetail, error) {
+		return d.core.SetDesktopResourceOverride(ctx, project, resource, endpoint, clear)
+	}, func(detail app.ResourceDetail, err error) {
+		f.wait, f.saveIssue = false, failureCode(err)
 		if err == nil {
-			f.receipt = &observation
-			f.scroll.Y = 0
+			f.saved = detail.Resource.Identity + " · " + valueOr(detail.Endpoint.URI, "no endpoint") + " · " + endpointSource(detail.Endpoint)
+			f.editing = ""
 		}
-		d.loadFleet(f.project, f.resource)
+		d.loadFleet(project, resource)
 	})
 }
 
-func latestObservation(env app.DesktopEnvironment) *app.Observation {
-	if len(env.Observations) == 0 {
-		return nil
-	}
-	return &env.Observations[0]
-}
-
-func (f *fleetView) latestLabel(env app.DesktopEnvironment) string {
-	o := latestObservation(env)
-	if o != nil && (o.Scope.ResourceRevision != f.data.Selected.Revision || env.Local && (f.data.Probe == nil || f.data.Probe.Scope != o.Scope)) {
-		return "Previous observation"
-	}
-	return observationLabel(o)
-}
-
-func observationLabel(o *app.Observation) string {
-	if o == nil || !slices.Contains([]string{"reachable", "unreachable"}, o.Status) || o.Tool != "tcp-connect" {
-		return "Unknown"
-	}
-	label := "TCP reachable"
-	if o.Status == "unreachable" {
-		label = "TCP unreachable"
-	}
-	if o.Scope.Kind == "proxy-endpoint" {
-		label = "Proxy " + label
-	}
-	return label
-}
-
-func probeTargetLabel(scope app.ObservationScope) string {
-	if scope.Kind == "proxy-endpoint" {
-		return "Probe target · proxy port"
-	}
-	return "Probe target · service port"
-}
-
-func routeLabel(r app.ResourceRoute) string {
-	switch r.Status {
-	case "resolved":
-		source := "Shared Resource"
-		if r.Source == "device-local" {
-			source = "Device-local override"
-		}
-		path := r.Endpoint
-		if r.Proxy != "" {
-			path = r.Proxy + " → " + path
-		}
-		return path + " · " + source
-	case "platform-unsupported":
-		return "Resource does not apply to this platform"
-	case "network-mismatch":
-		return "The current environment does not match the required network"
-	case "route-ambiguous":
-		return "Multiple candidate endpoints; configure a local route first"
-	case "route-missing":
-		return "No locally usable endpoint"
+func endpointSource(e app.ResourceEndpoint) string {
+	switch {
+	case e.Status != "resolved":
+		return "Missing"
+	case e.Source == "override":
+		return "This device"
+	case e.Source == "parent-override":
+		return "Parent · this device"
+	case e.Source == "parent":
+		return "Parent"
 	default:
-		return "Unknown"
+		return "Shared"
 	}
 }

@@ -35,7 +35,7 @@ func (d *desktop) catalogPage(c *ui.Context) {
 		}
 	})
 	ui.Grid(c).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapX(sp4).GapY(sp4).AlignItems(ui.Stretch).Children(func() {
-		d.catalogToolCard(c, pageFleet, icServer, "Resources & routes", "Inspect configured endpoints, local routes, per-device observations and exact TCP probe targets.", true)
+		d.catalogToolCard(c, pageFleet, icServer, "Resources & endpoints", "Each Resource's service URI and the endpoint this device uses, with local overrides.", true)
 		d.catalogToolCard(c, pageSecrets, icKey, "Credential bindings", "Map provider references without exposing values, then check authentication and entry readability separately.", true)
 		d.catalogToolCard(c, pageSkills, icSkill, "Skills", "Compare approved pins with installed files, inspect candidate and drift diffs, and confirm local changes.", true)
 		d.catalogToolCard(c, pageArtifacts, icPackage, "Run artifacts", "Filter runs, inspect provenance and digests, and verify or export available bytes to a new file.", true)

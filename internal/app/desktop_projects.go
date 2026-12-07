@@ -38,14 +38,16 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 	for rows.Next() {
 		var p DesktopProject
 		var b Binding
-		var remotes, tags, links string
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &p.CreatedAt, &p.Subscribed,
+		var remotes, tags, links, env, variants string
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &p.CreatedAt, &p.Subscribed,
 			&b.ID, &b.Path, &b.CreatedAt, &b.DeviceID, &b.CommonDir); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(remotes), &p.Remotes)
 		_ = json.Unmarshal([]byte(tags), &p.Tags)
 		_ = json.Unmarshal([]byte(links), &p.Links)
+		_ = json.Unmarshal([]byte(env), &p.Env)
+		_ = json.Unmarshal([]byte(variants), &p.Variants)
 		p.normalize()
 		if len(projects) == 0 || projects[len(projects)-1].ID != p.ID {
 			projects = append(projects, p)

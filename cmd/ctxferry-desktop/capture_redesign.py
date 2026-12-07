@@ -158,19 +158,19 @@ def cli_fixture(root, server_port, binary, home):
     web.mkdir()
     call("a", "project", "bind", str(web), "--slug", "atlas-web", "--summary", "Atlas web frontend")
     call("a", "project", "link", "add", "atlas-web", "--purpose", "Frontend used for end-to-end checks")
-    call("a", "profile", "create", "staging")
-    call("a", "config", "set", "workflow.test", "go test ./...")
-    call("a", "config", "set", "workflow.test", "go test -short ./...", "--scope", "profile:staging")
     resource = call("a", "resource", "add", "postgres-primary", "--purpose", "Preview database",
-                    "--endpoint", "tcp://db.example.com:5432", "--tag", "dev", "--attr", "database=atlas")["resource"]
+                    "--endpoint", "postgres://atlas@db.example.com:5432/atlas", "--attr", "engine=postgres16")["resource"]
     call("a", "provider", "add", "synthetic", "--provider", "infisical", "--method", "universal-auth",
          "--backend-project", "synthetic-backend", "--environment", "dev")
     call("a", "secret", "bind", "password", "--from", "infisical://synthetic/db#DATABASE_PASSWORD",
          "--resource", "postgres-primary", "--purpose", "Preview database login")
-    call("a", "profile", "env", "set", "DATABASE_URL",
-         "postgres://atlas:{{secret.postgres-primary:password}}@{{res.postgres-primary.endpoint}}/{{res.postgres-primary.attr.database}}",
-         "--profile", "staging")
-    call("a", "profile", "select", "staging")
+    call("a", "env", "set", "LOG_LEVEL", "info")
+    call("a", "env", "set", "DATABASE_URL", "{{res.postgres-primary.url}}")
+    call("a", "env", "set", "--variant", "staging", "--branch", "staging/*", "LOG_LEVEL", "debug")
+    call("a", "env", "set", "--variant", "staging", "PGPASSWORD", "{{secret.postgres-primary:password}}")
+    rules = root / "house-rules.md"
+    rules.write_text("# House rules\n\n- Run `go test ./...` before proposing a change.\n- Never print the database password.\n")
+    call("a", "context", "put", "house-rules", "--overlay", "--title", "House rules", "--file", str(rules))
     base = document("a", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy the preview.\n")
 
     skill = root / "skill"
@@ -185,32 +185,11 @@ def cli_fixture(root, server_port, binary, home):
 
     call("b", "join", REMOTE, "--all-projects")
     call("b", "project", "bind", ".", "--project", "atlas-api")
-    call("b", "config", "set", "workflow.test", "make test", "--scope", "local")
-    call("b", "profile", "select", "staging")
+    run("git", "-C", checkout["b"], "checkout", "-q", "-b", "staging/preview")
+    call("b", "resource", "override", "postgres-primary", "postgres://atlas@127.0.0.1:15432/atlas")
     call("b", "skill", "apply", "release-notes", "--target", "codex")
     installed = home / ".agents" / "skills" / "release-notes" / "SKILL.md"
     installed.write_text(installed.read_text() + "\nLocal drift for review.\n")
-
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-    target = "%s:%d" % listener.getsockname()
-    call("b", "resource", "route", "postgres-primary", "tcp://" + target)
-    accepted = []
-    def accept():
-        listener.settimeout(10)
-        try:
-            conn, _ = listener.accept()
-            accepted.append(True)
-            conn.close()
-        except socket.timeout:
-            pass
-    thread = threading.Thread(target=accept)
-    thread.start()
-    call("b", "resource", "check", "postgres-primary")
-    thread.join()
-    listener.close()
-    assert accepted
 
     for name, summary in (("latency-report.json", "Latency report complete"), ("deployment.log", "Deployment log complete")):
         payload = checkout["b"] / name
@@ -229,8 +208,9 @@ def cli_fixture(root, server_port, binary, home):
     status = call("b", "sync", "status")
     assert len(status["conflicts"]) == 1 and status["head"]
     return data["b"], {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
-                       "resource": resource, "probeTarget": target, "skill": "release-notes",
-                       "projects": ["atlas-api"], "profile": "staging", "artifactCount": 2}
+                       "resource": resource, "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
+                       "skill": "release-notes", "projects": ["atlas-api"], "branch": "staging/preview", "variant": "staging",
+                       "overlay": "project/house-rules", "artifactCount": 2}
 
 
 def native_env(data_dir, home, endpoint, compact):
@@ -265,25 +245,25 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.capture(root, "02-projects", "Real subscribed Project list")
         window.click("Open Project atlas-api")
         window.label("Checkouts on this device")
-        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout, staging Profile and topology (tags, remote, link to atlas-web not checked out on this device)")
-        window.click("Configuration")
-        window.label("Effective Configuration")
-        window.capture(root, "04-configuration", "Real effective workflow.test: the local scope overriding profile:staging and project")
-        window.click("Remove from Local…")
-        window.label("Review: remove from Local")
-        window.capture(root, "05-configuration-preview", "Unconfirmed removal of the local override with its effect on this device")
+        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout on branch staging/preview, the staging variant and topology (tags, remote, link to atlas-web not checked out on this device)")
+        window.click("Environment")
+        window.label("Execution environment")
+        window.capture(root, "04-environment", "Real base env and staging variant (branch staging/* matches staging/preview), with the private AGENTS.md overlay preview")
+        window.click("Remove LOG_LEVEL from Variant staging")
+        window.label("Review: remove from variant staging")
+        window.capture(root, "05-environment-preview", "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply")
         window.click("Cancel")
         window.click("Context")
         window.label("Context documents")
         window.capture(root, "06-context", "Context documents listed by name and scope for the selected Checkout")
         window.click("Resources")
         window.click("Open Resource postgres-primary")
-        window.label("Route and observations")
-        window.capture(root, "07-resource", "Resource route, required device tags and the exact local TCP observation")
+        window.label("Endpoint on this device")
+        window.capture(root, "07-resource", "Resource with its shared service URI, this device's override and the template fields; no probing")
         window.click("Catalog")
         window.click("Open Credential bindings")
         window.label("postgres-primary:password")
-        window.capture(root, "08-credentials", "Real SecretBinding, the Profile using it, and independently unknown provider authentication")
+        window.capture(root, "08-credentials", "Real SecretBinding, the staging variant using it, and independently unknown provider authentication")
         window.click("Catalog")
         window.label("Tools and records shared across Projects.")
         window.capture(root, "09-catalog", "Catalog directory with atlas-api scope")
@@ -335,9 +315,9 @@ def capture_compact(binary, data_dir, home, root, images, states):
         window.capture(root, "18-compact-home", "1024x680 native compact Home with icon rail")
         window.click("Projects")
         window.click("Open Project atlas-api")
-        window.click("Configuration")
-        window.click("Remove from Local…")
-        window.capture(root, "19-compact-configuration", "1024x680 Configuration review with pinned confirmation")
+        window.click("Environment")
+        window.click("Remove LOG_LEVEL from Variant staging")
+        window.capture(root, "19-compact-environment", "1024x680 env change review with pinned confirmation")
         window.click("Cancel")
         window.click("Home")
         window.click("Queue · Conflicts")

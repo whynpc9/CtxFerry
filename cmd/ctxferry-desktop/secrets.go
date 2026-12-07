@@ -127,17 +127,6 @@ func (d *desktop) providerHandoff(c *ui.Context) {
 	})
 }
 
-// usedBy lists the Profiles whose env templates reference the binding.
-func usedBy(b app.SecretBinding, profiles []app.Profile) []string {
-	var out []string
-	for _, p := range profiles {
-		if slices.Contains(p.Secrets, b.Ref()) {
-			out = append(out, p.Name)
-		}
-	}
-	return out
-}
-
 func (d *desktop) bindingList(c *ui.Context) {
 	s := &d.secrets
 	card(c).Padding(0).Clip().Children(func() {
@@ -153,8 +142,8 @@ func (d *desktop) bindingList(c *ui.Context) {
 							}
 						})
 						muted(c, sourceURI(b, s.catalog.Providers))
-						if profiles := usedBy(b, s.catalog.Profiles); len(profiles) > 0 {
-							muted(c, "Used by Profile "+strings.Join(profiles, ", "))
+						if users := app.BindingUsers(s.catalog.Project, b); len(users) > 0 {
+							muted(c, "Used by "+strings.Join(users, ", "))
 						}
 					})
 				}).Label("Select binding " + b.Ref()).OnClick(func() { d.chooseBinding(b.ID) })
@@ -185,8 +174,10 @@ func (d *desktop) secretInspector(c *ui.Context) {
 			trust = "Confirm each run"
 		}
 		inspectorField(c, "Trust mode", trust)
-		if profiles := usedBy(*b, s.catalog.Profiles); len(profiles) > 0 {
-			inspectorField(c, "Used by Profiles", strings.Join(profiles, ", "))
+		if users := app.BindingUsers(s.catalog.Project, *b); len(users) > 0 {
+			inspectorField(c, "Used by", strings.Join(users, ", "))
+		} else {
+			inspectorField(c, "Used by", "No env template yet · reference it as {{secret."+b.Ref()+"}}")
 		}
 	})
 	rows := []conditionRow{
@@ -194,14 +185,11 @@ func (d *desktop) secretInspector(c *ui.Context) {
 		{"Entry readable", entryLabel(s.status), timeLabel(s.entrySeen)},
 	}
 	if b.Resource != "" {
-		route, detail := "Unknown", "Not resolved on this device"
-		if r, ok := s.catalog.Routes[b.Resource]; ok {
-			route, detail = routeStatusLabel(r.Status), valueOr(r.Endpoint, "No endpoint")
-			if r.Source == "device-local" || r.Source == "parent-device-local" {
-				detail += " · local route"
-			}
+		endpoint, detail := "Unknown", "Not resolved on this device"
+		if r, ok := s.catalog.Endpoints[b.Resource]; ok {
+			endpoint, detail = endpointSource(r), valueOr(r.URI, "No endpoint")
 		}
-		rows = append(rows, conditionRow{"Resource route", route, detail})
+		rows = append(rows, conditionRow{"Resource endpoint", endpoint, detail})
 	}
 	card(c).Children(func() {
 		device := d.data.Device.Name + " · local"
@@ -310,20 +298,6 @@ func entryLabel(s *app.SecretStatus) string {
 	return boolLabel(s.EntryRetrievable, "Readable", "Not readable")
 }
 
-func routeStatusLabel(status string) string {
-	switch status {
-	case "resolved":
-		return "Route resolved"
-	case "route-missing":
-		return "No route"
-	case "route-ambiguous":
-		return "Route ambiguous"
-	case "device-tag-missing":
-		return "Device tag missing"
-	}
-	return status
-}
-
 func authenticationLabel(s *app.SecretStatus) string {
 	if s == nil {
 		return "Unknown"
@@ -346,10 +320,9 @@ func authenticationLabel(s *app.SecretStatus) string {
 func statusLabel(c *ui.Context, label string) {
 	t := toneUnknown
 	switch label {
-	case "Authenticated", "Readable", "Route resolved", "TCP reachable", "Proxy TCP reachable":
+	case "Authenticated", "Readable", "Shared", "Parent", "This device", "Parent · this device":
 		t = toneOk
-	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "No route", "Route ambiguous", "Device tag missing",
-		"TCP unreachable", "Proxy TCP unreachable", "Previous observation":
+	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "Missing":
 		t = toneAttention
 	}
 	pill(c, t, label)
