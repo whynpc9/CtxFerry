@@ -9,7 +9,9 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-const standaloneBinding = "standalone"
+// standaloneBinding is the picker value for no Resource. Parentheses are
+// outside the Resource-name grammar, so no Resource can share it.
+const standaloneBinding = "(standalone)"
 
 // bindingDraft is a secret bind: an alias on a Resource (or standalone) and
 // the --from reference of its provider entry. It never holds a value.
