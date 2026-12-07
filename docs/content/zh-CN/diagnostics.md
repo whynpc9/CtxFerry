@@ -89,6 +89,7 @@ ctxferry sync status --json
 | 同步的 `auth-required` 或 `unlock-required` | Git/助手访问需要身份验证或解锁 | 恢复此设备的 Git、SSH agent、凭据助手或 GitHub 元数据身份验证，再运行 `sync check` |
 | 凭据的 `authentication-required` | 此精确设备/Provider 没有可用会话 | 按照[凭据](credentials.md)中 Provider 特定流程登录，再重新运行 `secret status` |
 | `secret-unavailable` | 精确后端条目缺失、访问被拒绝或没有可用值 | 验证定位器和 Provider 权限；不要替换为相似条目 |
+| `provider-deleted` | `provider add` 指定的 Provider 已从 Workspace 中删除，例如被 Workspace 恢复删除 | 以其他名称添加，然后在 `secret bind` 的 `--from` 中使用该名称重新绑定其 Secret |
 | `binding-missing` 或 `binding-conflict` | 模板引用的 SecretBinding 不存在，或其记录处于冲突中 | 用 `secret bind` 绑定别名，或在 Sync 中解决冲突；参见[凭据](credentials.md) |
 | `invalid-template` | env 占位符未知，或指向 Resource 端点缺少的字段 | 用 `env set` 修正模板，或给 Resource 一个包含该字段的 URI |
 | `endpoint-missing` | 被渲染的 Resource 在此设备上没有端点 | 用 `resource add <name> --endpoint <uri>` 设置，或用 `resource override <name> <uri>` 设置此设备的端点 |

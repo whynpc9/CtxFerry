@@ -293,6 +293,15 @@ func (a App) AddProvider(ctx context.Context, name string, p NamedProvider) (Pro
 		if err := requireNoConflict(ctx, c, record.ID); err != nil {
 			return false, err
 		}
+		// The ID derives from the name, so a provider deleted by a workspace
+		// restore keeps its tombstone; a new row would stay hidden behind it.
+		var deleted bool
+		if err := c.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sync_tombstones WHERE id=?)", record.ID).Scan(&deleted); err != nil {
+			return false, err
+		}
+		if deleted {
+			return false, Fail("provider-deleted", "provider "+name+" was deleted from this Workspace, for example by a workspace restore, and its name cannot be reused; add it under another name")
+		}
 		var current string
 		err := c.QueryRowContext(ctx, "SELECT payload FROM providers WHERE id=?", record.ID).Scan(&current)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

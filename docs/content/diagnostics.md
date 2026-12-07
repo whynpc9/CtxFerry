@@ -118,6 +118,7 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `auth-required` or `unlock-required` for sync | Git/helper access needs authentication or unlock | Restore this device's Git, SSH agent, credential helper, or GitHub metadata authentication, then run `sync check` |
 | `authentication-required` for a credential | This device has no usable session for the named provider | Follow the provider-specific login in [Credentials](credentials.md), then rerun `secret status` |
 | `secret-unavailable` | The exact backend item is missing, denied, or has no usable value | Verify the locator and provider permissions; do not substitute a similar item |
+| `provider-deleted` | `provider add` names a provider deleted from the Workspace, for example by a workspace restore | Add it under another name, then rebind its secrets with `secret bind` using that name in `--from` |
 | `binding-missing` or `binding-conflict` | A template references a SecretBinding that is absent, or its record is in conflict | Bind the alias with `secret bind`, or resolve the conflict in Sync; see [Credentials](credentials.md) |
 | `invalid-template` | An env placeholder is unknown, or names a field the Resource's endpoint lacks | Fix the template with `env set`, or give the Resource a URI with that field |
 | `endpoint-missing` | A rendered Resource has no endpoint on this device | Give it one with `resource add <name> --endpoint <uri>`, or set this device's with `resource override <name> <uri>` |
