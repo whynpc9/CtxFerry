@@ -135,6 +135,12 @@ environments, `join` fails with `migration-required`. Upgrade a device that
 already has the Workspace and run `ctxferry sync` there once. That sync
 publishes the converted catalog, and then `join` succeeds.
 
+An upgraded device converts only the catalog it already had. If a device on
+the older version published Project topology or credential mappings after
+that, `sync` on the upgraded device also fails with `migration-required`, so
+the change is not lost. Upgrade the device that published it and run
+`ctxferry sync` there first.
+
 Subscriptions control local indexing, display, Skill projection, and artifact
 access, not repository access. The full validated baseline remains available
 for synchronization. Discover and change local subscriptions with:

@@ -79,6 +79,8 @@ ctxferry project list --all --json
 
 如果 Workspace 最后由引入 Profile 环境之前的 CtxFerry 版本发布，`join` 会以 `migration-required` 失败。请升级一台已拥有该 Workspace 的设备，并在其上运行一次 `ctxferry sync`。这次同步会发布转换后的 catalog，之后 `join` 即可成功。
 
+升级后的设备只会转换它已有的 catalog。如果仍使用旧版本的设备在此之后发布了 Project 拓扑或凭据映射，升级后设备上的 `sync` 也会以 `migration-required` 失败，以免丢失这些更改。请先升级发布这些更改的设备，并在其上运行 `ctxferry sync`。
+
 订阅控制本地索引、显示、Skill 投影和 Artifact 访问，不控制仓库访问。完整且经过验证的基线仍可用于同步。发现和更改本地订阅：
 
 ```sh

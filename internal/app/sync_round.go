@@ -248,6 +248,44 @@ func retiredRecords(files map[string][]byte) bool {
 	return false
 }
 
+// legacyChangesCovered reports whether every legacy fact that only a local
+// migration can convert is the same in head as in base: retired records
+// (repository remotes, membership subdirectories, Task credential
+// requirements) and the legacy mapping fields of configurations. Snapshot
+// decoding drops those, so a change to them since base would be lost.
+func legacyChangesCovered(base, head map[string][]byte) bool {
+	for _, files := range []map[string][]byte{base, head} {
+		for path, b := range files {
+			if retiredRecord(path, b) && !bytes.Equal(base[path], head[path]) {
+				return false
+			}
+		}
+	}
+	for path, b := range head {
+		if strings.HasPrefix(path, "records/") && !bytes.Equal(base[path], b) && !slices.Equal(legacyMappings(base[path]), legacyMappings(b)) {
+			return false
+		}
+	}
+	return true
+}
+
+// legacyMappings returns a configuration record's legacy mapping fields as
+// raw JSON, in legacyConfigFields order; nil for any other record.
+func legacyMappings(b []byte) []string {
+	var r struct {
+		Kind    string                     `json:"kind"`
+		Payload map[string]json.RawMessage `json:"payload"`
+	}
+	if json.Unmarshal(b, &r) != nil || r.Kind != "configuration" {
+		return nil
+	}
+	out := make([]string, len(legacyConfigFields))
+	for i, field := range legacyConfigFields {
+		out[i] = string(r.Payload[field])
+	}
+	return out
+}
+
 func retiredRecord(path string, b []byte) bool {
 	if !strings.HasPrefix(path, "records/") {
 		return false
@@ -728,6 +766,17 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	}
 	if !extends {
 		return result, Fail("history-rewritten", "remote head no longer extends confirmed history")
+	}
+	if retired && head != confirmed {
+		// This device's upgrade folded only the legacy records it had at
+		// its confirmed head; a client before ADR 0002 published after it.
+		base, err := backend.Snapshot(ctx, confirmed)
+		if err != nil {
+			return result, err
+		}
+		if !legacyChangesCovered(base, remote) {
+			return result, Fail("migration-required", "a device running a CtxFerry version before Profile environments published Project topology or credential mappings after this device last synced; upgrade that device and sync it first")
+		}
 	}
 	epochChanged := workspace.Epoch != epoch
 	if epochChanged {
