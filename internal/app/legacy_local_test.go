@@ -133,3 +133,14 @@ func TestLegacyTitleAndSummaryFitCurrentRules(t *testing.T) {
 		t.Error("legacySummary changed a valid summary")
 	}
 }
+
+func TestLegacySlugStaysWithin63Bytes(t *testing.T) {
+	for _, in := range []string{strings.Repeat("a", 62) + " b", strings.Repeat("a", 63) + "b", strings.Repeat("ab ", 40), strings.Repeat("a", 61) + " bc"} {
+		if got := legacySlug(in); len(got) > 63 || !resourceName.MatchString(got) {
+			t.Errorf("legacySlug(%q) = %q (%d bytes)", in, got, len(got))
+		}
+	}
+	if got := legacySlug(strings.Repeat("a", 61) + " b"); got != strings.Repeat("a", 61)+"-b" {
+		t.Errorf("a separator that fits was dropped: %q", got)
+	}
+}

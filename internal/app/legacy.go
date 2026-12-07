@@ -39,14 +39,16 @@ func legacySlug(s string) string {
 	dash := false
 	for _, r := range strings.ToLower(s) {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-			if dash && b.Len() > 0 {
+			sep := dash && b.Len() > 0
+			// Stop before a separator and character would pass 63 bytes.
+			if sep && b.Len()+2 > 63 || b.Len()+1 > 63 {
+				break
+			}
+			if sep {
 				b.WriteByte('-')
 			}
 			dash = false
 			b.WriteRune(r)
-			if b.Len() >= 63 {
-				break
-			}
 			continue
 		}
 		dash = true
