@@ -339,6 +339,16 @@ func TestV15RefusesMembershipsWithDifferentSubdirectories(t *testing.T) {
 	}
 }
 
+func TestV15RefusesAnUnportableSubdirectory(t *testing.T) {
+	db, err := store.Open(t.Context(), v14Memberships(t, "services/api:v2"), false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("membership at services/api:v2: %v", err)
+	}
+}
+
 func TestV15RefusesMoreRemotesThanAProjectHolds(t *testing.T) {
 	subdirs := make([]string, 33)
 	for i := range subdirs {

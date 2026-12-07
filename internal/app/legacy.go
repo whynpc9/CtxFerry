@@ -361,8 +361,9 @@ func migrateV15(ctx context.Context, c *sql.Conn) error {
 
 // migrateProjects folds each Project's repository remotes and its
 // memberships' subdirectory into the Project. A Project now has one
-// subdirectory, so memberships that disagree on it stop the upgrade with
-// migration-required instead of losing their topology.
+// subdirectory, so memberships that disagree on it, or share one that is not
+// portable, stop the upgrade with migration-required instead of losing their
+// topology.
 func migrateProjects(ctx context.Context, c *sql.Conn) error {
 	rows, err := c.QueryContext(ctx, `SELECT p.id, coalesce((SELECT json_group_array(DISTINCT a.remote) FROM memberships m
 		JOIN repository_aliases a ON a.repository_id=m.repository_id WHERE m.project_id=p.id),'[]'),
@@ -405,7 +406,12 @@ func migrateProjects(ctx context.Context, c *sql.Conn) error {
 		}
 		raw, _ := json.Marshal(valid)
 		u.remotes, u.subdir = string(raw), "."
-		if subdir.Valid && portableSubdir(subdir.String) {
+		if subdir.Valid && subdir.String != "." {
+			if !portableSubdir(subdir.String) {
+				// The root instead would silently move every checkout.
+				rows.Close()
+				return store.ErrMigrationRequired
+			}
 			u.subdir = subdir.String
 		}
 		updates = append(updates, u)
