@@ -109,7 +109,10 @@ Templates are validated when you set them: an unknown placeholder fails with
 shell and never read your environment.
 
 Plain `env.<NAME>` [configuration](context.md#configuration) values reach
-`exec` too; a Profile env entry with the same name wins.
+`exec` too; a Profile env entry with the same name wins. On Windows, names that
+differ only in case are the same variable: the higher scope wins, and two such
+names in one scope fail with `ambiguous-config`. Profile env names must differ
+by more than case on every platform.
 
 ## Choose the Profile
 

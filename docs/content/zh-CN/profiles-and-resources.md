@@ -82,7 +82,7 @@ ctxferry profile list
 
 设置模板时会进行校验：未知占位符以 `invalid-template` 失败，看起来像凭据的字面文本以 `secret-detected` 失败。解析后的值不会被再次解析，不经过 shell，也不读取你的环境变量。
 
-普通的 `env.<NAME>` [配置](context.md#配置)值也会到达 `exec`；同名的 Profile 环境变量条目优先。
+普通的 `env.<NAME>` [配置](context.md#配置)值也会到达 `exec`；同名的 Profile 环境变量条目优先。在 Windows 上，仅大小写不同的名称是同一个变量：较高作用域优先，同一作用域中的两个此类名称会以 `ambiguous-config` 失败。在所有平台上，Profile 环境变量名都必须不止大小写不同。
 
 ## 选择 Profile
 

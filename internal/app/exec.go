@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -156,28 +157,26 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	if err != nil {
 		return plan, err
 	}
-	templates := map[string]string{}
-	for key, v := range values {
-		if name, ok := strings.CutPrefix(key, "env."); ok {
-			var s string
-			if json.Unmarshal(v.Value, &s) == nil {
-				// Configuration env values are literal text, never templates.
-				templates[name] = s
-				plan.env[name] = []templatePart{{literal: s}}
-			}
-		}
-	}
+	var profileEnv map[string]string
 	if plan.Profile != nil {
 		for _, l := range layers {
 			if l.origin.ID == plan.Profile.ID {
-				for name, template := range l.value.Env {
-					parts, err := parseTemplate(template)
-					if err != nil {
-						return plan, err
-					}
-					templates[name], plan.env[name] = template, parts
-				}
+				profileEnv = l.value.Env
 			}
+		}
+	}
+	templates, literal, err := mergeEnv(values, profileEnv)
+	if err != nil {
+		return plan, err
+	}
+	for name, template := range templates {
+		if literal[name] {
+			// Configuration env values are literal text, never templates.
+			plan.env[name] = []templatePart{{literal: template}}
+			continue
+		}
+		if plan.env[name], err = parseTemplate(template); err != nil {
+			return plan, err
 		}
 	}
 	resources, err := projectResources(ctx, q, project.ID)
@@ -348,7 +347,7 @@ func execLayers(layers []configLayer, profile *SelectedProfile) []configLayer {
 		for _, l := range layers {
 			if l.origin.ID == profile.ID {
 				for name := range l.value.Env {
-					overridden["env."+name] = true
+					overridden[envFold(name)] = true
 				}
 			}
 		}
@@ -358,13 +357,78 @@ func execLayers(layers []configLayer, profile *SelectedProfile) []configLayer {
 		v := l.value
 		v.Values = map[string]json.RawMessage{}
 		for key, raw := range l.value.Values {
-			if strings.HasPrefix(key, "env.") && !overridden[key] {
+			if name, ok := strings.CutPrefix(key, "env."); ok && !overridden[envFold(name)] {
 				v.Values[key] = raw
 			}
 		}
 		out = append(out, configLayer{l.origin, v})
 	}
 	return out
+}
+
+// mergeEnv combines configuration env values with the selected Profile's env
+// templates into what exec delivers, by name under envFold. A higher scope's
+// entry replaces a lower one, and the Profile replaces configuration. Two
+// entries of one scope that fold together are ambiguous. literal marks the
+// configuration values, which are text rather than templates.
+func mergeEnv(values map[string]EffectiveValue, profileEnv map[string]string) (map[string]string, map[string]bool, error) {
+	rank := func(o ConfigOrigin) int {
+		kind, _, _ := strings.Cut(o.Scope, ":")
+		return slices.Index([]string{scopeGlobal, scopeTag, scopeProject, scopeProfile, scopeLocal}, kind)
+	}
+	chosen := map[string]EffectiveValue{}
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		v := values[key]
+		name, ok := strings.CutPrefix(key, "env.")
+		if !ok {
+			continue
+		}
+		prior, seen := chosen[envFold(name)]
+		switch {
+		case !seen || rank(v.Origin) > rank(prior.Origin):
+			chosen[envFold(name)] = v
+		case rank(v.Origin) == rank(prior.Origin):
+			return nil, nil, &Error{Code: "ambiguous-config", Message: prior.Key + " and " + key + " name one environment variable on this platform",
+				Details: map[string]any{"keys": []string{prior.Key, key}}}
+		}
+	}
+	templates, literal := map[string]string{}, map[string]bool{}
+	for _, v := range chosen {
+		var s string
+		if json.Unmarshal(v.Value, &s) == nil {
+			name := strings.TrimPrefix(v.Key, "env.")
+			templates[name], literal[name] = s, true
+		}
+	}
+	profileNames := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(profileEnv)) {
+		if other, ok := profileNames[envFold(name)]; ok {
+			return nil, nil, &Error{Code: "invalid-config", Message: "Profile env names " + other + " and " + name + " name one environment variable on this platform",
+				Details: map[string]any{"names": []string{other, name}}}
+		}
+		profileNames[envFold(name)] = name
+		for existing := range templates {
+			if envFold(existing) == envFold(name) {
+				delete(templates, existing)
+				delete(literal, existing)
+			}
+		}
+		templates[name] = profileEnv[name]
+	}
+	return templates, literal, nil
+}
+
+// foldEnvCase reports whether variable names match without case, as on
+// Windows.
+var foldEnvCase = runtime.GOOS == "windows"
+
+// envFold is the key under which this platform's process environment
+// stores a variable name: Windows matches names without case.
+func envFold(name string) string {
+	if foldEnvCase {
+		return strings.ToUpper(name)
+	}
+	return name
 }
 
 func (p ExecPlan) leaseRequest() LeaseRequest {

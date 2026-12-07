@@ -592,3 +592,10 @@ func TestResourceWithBindingsStaysShared(t *testing.T) {
 	w.run(t, "resource", "add", "solo", "--endpoint", "tcp://solo.internal:1", "--purpose", "Unbound", "--json").Success(t)
 	w.run(t, "resource", "add", "solo", "--endpoint", "tcp://solo.internal:1", "--purpose", "Unbound", "--local", "--json").Success(t)
 }
+
+// Profiles reach Windows devices, where names match without case.
+func TestProfileEnvNamesDifferByMoreThanCase(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "profile", "env", "set", "DB_PASSWORD", "x", "--profile", "dev", "--json").Success(t)
+	failure(t, w.run(t, "profile", "env", "set", "db_password", "y", "--profile", "dev", "--json"), "invalid-config")
+}

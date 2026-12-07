@@ -294,6 +294,16 @@ func (a App) ChangeProfile(ctx context.Context, selector, cwd, name string, chan
 		if err := validateProfileShape(v); err != nil {
 			return false, err
 		}
+		// Windows matches variable names without case, and Profiles reach
+		// every device, so names must differ by more than case.
+		folded := map[string]string{}
+		for name := range v.Env {
+			if other, ok := folded[strings.ToUpper(name)]; ok {
+				return false, &Error{Code: "invalid-config", Message: "Profile env names " + other + " and " + name + " differ only in case",
+					Details: map[string]any{"names": []string{other, name}}}
+			}
+			folded[strings.ToUpper(name)] = name
+		}
 		if err := checkTemplateReferences(ctx, c, loc.project.ID, change.SetEnv); err != nil {
 			return false, err
 		}
