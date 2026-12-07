@@ -648,3 +648,21 @@ func TestTrustIsPerVariant(t *testing.T) {
 		t.Fatalf("variant review: %s", review.Data["definition"])
 	}
 }
+
+// The env lives on the Project, so a disputed Project runs nothing until the
+// conflict is resolved, including commands that need no secret.
+func TestExecRefusesAProjectWithAnUnresolvedConflict(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "env", "set", "REGION", "eu", "--json").Success(t)
+	execReport(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"))
+	project := obj(t, w.run(t, "project", "inspect", "--json").Success(t), "project")["id"].(string)
+	db, err := sql.Open("sqlite", store.Path(w.h.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sync_conflicts(token,id,base,local,remote,head,active) VALUES('token',?,x'',x'7b7d',x'7b7d','head',1)`, project); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	execFailure(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"), "conflict-unresolved")
+}

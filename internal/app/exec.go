@@ -135,6 +135,11 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	if err != nil {
 		return plan, err
 	}
+	// The env lives on the Project; a disputed Project could deliver either
+	// side's values, so nothing runs until the conflict is resolved.
+	if err := requireNoConflict(ctx, q, project.ID); err != nil {
+		return plan, Fail("conflict-unresolved", "Project "+project.Slug+" has an unresolved sync conflict; resolve it with ctxferry sync resolve before running")
+	}
 	device, err := readDevice(ctx, q)
 	if err != nil {
 		return plan, err

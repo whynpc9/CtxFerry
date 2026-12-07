@@ -493,7 +493,7 @@ func projectError(c *ui.Context, err error) {
 	switch problem.Code {
 	case "store-error":
 		message = "The local Workspace could not be read or written. Refresh and retry."
-	case "conflict":
+	case "conflict", "conflict-unresolved":
 		message = "The Project has an unresolved sync conflict. Resolve it before changing its env."
 	case "document-exists":
 		message = "A document with this name already exists in this scope, possibly a reference document. Choose another name, or open that document to edit it."
