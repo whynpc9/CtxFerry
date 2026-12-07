@@ -73,7 +73,7 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	require(err)
 	_, err = local.BindProjectWith(ctx, localCheckout, "", "fixture", "")
 	require(err)
-	put(local, localCheckout, base.ID, base.Revision, "本机正文")
+	localVersion := put(local, localCheckout, base.ID, base.Revision, "本机正文")
 	peer := put(remote, remoteCheckout, base.ID, base.Revision, "远端正文")
 	_, err = remote.Sync(ctx)
 	require(err)
@@ -110,6 +110,12 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 
 	click("Queue · Conflicts")
 	visible("测试环境说明")
+	revision, hasRevision := window.Access(localVersion.Revision)
+	comparison, hasComparison := window.Access("Open comparison")
+	if !hasRevision || !hasComparison || revision.Bounds.X+revision.Bounds.W > comparison.Bounds.X+comparison.Bounds.W+1 {
+		t.Fatalf("local revision must fit inside the queue inspector: revision=%+v, comparison=%+v",
+			revision.Bounds, comparison.Bounds)
+	}
 	click("Open comparison")
 	applyUpdate()
 	click("Back to Queue · Conflicts")

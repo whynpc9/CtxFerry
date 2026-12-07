@@ -44,7 +44,7 @@ Home separates **Waiting**, **Conflicts**, and **Blocked** counts. A conflict is
 
 The Bound Projects card shows real local directories and flags unavailable paths. This device shows catalog compatibility, local read time, sync service state and the last confirmed commit separately from provider or publication claims. An empty Workspace includes a real `ctxferry project bind` handoff.
 
-![Native Home with one conflict and the bound atlas-api Project](assets/desktop-home.png)
+![Native Home with one conflict, the bound atlas-api Project and schema 15](assets/desktop-workspace-overview.png)
 
 *Home in the example workspace. The Conflicts tile opens the queue filtered to the one record that needs a decision.*
 
@@ -53,6 +53,8 @@ The Bound Projects card shows real local directories and flags unavailable paths
 Projects are grouped by subscription and then name. An unsubscribed Project retains its identity and offers `ctxferry project subscribe`; the app never substitutes another writable target.
 
 A subscribed Project overview lists its local Checkouts. Select the exact Checkout before changing its saved Profile. A Profile change shows the affected Checkout before saving, then reloads Configuration and Context.
+
+![Project Overview showing atlas-api’s Checkout, staging Profile, tags, remote and linked atlas-web Project](assets/desktop-project-topology.png)
 
 Configuration provides:
 
@@ -64,11 +66,13 @@ Configuration provides:
 
 Only the Local scope stays on this device, so another device can override a shared value locally in ways this device cannot see. A shared write is queued locally until a confirmed sync includes it.
 
-Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & routes.
-
 ![Configuration review for removing the local override on atlas-api](assets/desktop-configuration-preview.png)
 
-*Removing the local override is still a review here. It names the scope that supplies the value afterwards.*
+*Removing the Local override for `workflow.test` exposes the value from the staging Profile. The review shows both values before you confirm.*
+
+Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & routes.
+
+![Context tab listing deployment-runbook as a project-scoped document](assets/desktop-context.png)
 
 ## Catalog
 
@@ -81,9 +85,13 @@ Catalog links four tools with an explicit subscribed-Project scope:
 
 The device-wide Skill catalog remains available without a Project. Related links from a Project supply its ID automatically, and Back restores the originating Project section and selection.
 
-![Catalog showing Resources and environments, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
+![Catalog showing Resources & routes, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
 
 *With atlas-api selected, Catalog opens each tool in that Project’s scope.*
+
+![Resources & routes showing a reachable local route and an unknown observation for another device](assets/desktop-resource-routes.png)
+
+![Credential bindings showing the provider reference, Resource, trust mode and staging Profile for postgres-primary:password](assets/desktop-credential-bindings.png)
 
 ## Sync and publication recovery
 
@@ -103,7 +111,7 @@ From Home, choose **Queue · Conflicts** to open the filtered list. Select the r
 
 Conflict resolution compares base, local and remote evidence. Keep a whole side, apply a deletion, or replace eligible Context content. Confirmation names the consequence and checks the current conflict token. A stale comparison must be reloaded and chosen again. The receipt identifies the new local revision, not a published result.
 
-![Native Sync queue showing waiting and conflicting records in the isolated workspace](assets/desktop-queue.png)
+![Native Sync queue with the conflicting Deployment runbook selected](assets/desktop-publication-queue.png)
 
 *In Queue, select a conflicted record to inspect its revisions before choosing a resolution.*
 
@@ -126,10 +134,10 @@ go test ./...
 go test -tags ctxferry_test ./...
 ```
 
-The native capture scenario creates isolated data through real CLI/core operations and drives running MyGo windows at both supported sizes:
+The native capture scenario creates isolated data through real CLI/core operations and drives running MyGo windows at both supported sizes. Use a new output directory under `/tmp`.
 
 ```sh
-python3 capture_redesign.py /tmp/ctxferry-redesign-<revision> --revision <full-sha>
+python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-The final implementation review, data state, 22 production frames and independent K3.1 Pro findings are recorded in [Native desktop redesign implementation review](https://github.com/whynpc9/CtxFerry/blob/2b43bdd/docs/development/desktop/review-native-redesign.md).
+The screenshots on this page were captured from the macOS build used to verify ADR 0002 and the follow-up Queue layout fix. See the fixture and independent visual findings in the [ADR 0002 desktop implementation review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification).

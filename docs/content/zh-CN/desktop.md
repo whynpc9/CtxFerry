@@ -44,7 +44,7 @@ Home 分别显示 **Waiting**、**Conflicts** 和 **Blocked** 数量。冲突不
 
 Bound Projects 卡片显示真实本地目录，并标记不可用路径。此设备分别显示 catalog 兼容性、本地读取时间、同步服务状态和最后确认的提交，不会与 Provider 或发布声明混为一谈。空 Workspace 会提供真实 `ctxferry project bind` 交接命令。
 
-![带有一个冲突和已绑定 atlas-api Project 的原生 Home](../assets/desktop-home.png)
+![原生 Home 显示一个冲突、已绑定的 atlas-api Project 和 schema 15](../assets/desktop-workspace-overview.png)
 
 *示例 Workspace 中的 Home。Conflicts 磁贴打开队列，并筛选出需要决定的那一条记录。*
 
@@ -53,6 +53,8 @@ Bound Projects 卡片显示真实本地目录，并标记不可用路径。此�
 Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保留其身份，并提供 `ctxferry project subscribe`；应用绝不会改用另一个可写目标。
 
 已订阅 Project 的概览列出其本地 Checkout。更改已保存 Profile 前，先选择精确的 Checkout。Profile 变更在保存前显示受影响的 Checkout，保存后重新加载 Configuration 和 Context。
+
+![Project 概览显示 atlas-api 的 Checkout、staging Profile、标签、远程仓库和关联的 atlas-web Project](../assets/desktop-project-topology.png)
 
 Configuration 提供：
 
@@ -64,11 +66,13 @@ Configuration 提供：
 
 只有 Local 作用域保留在此设备上，因此另一台设备可以在本地覆盖共享值，而此设备无法看到这些覆盖。共享写入先进入本地队列，直到某次已确认的同步包含它。
 
-Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & routes 中打开。
-
 ![移除 atlas-api 的本地覆盖时的 Configuration 审查](../assets/desktop-configuration-preview.png)
 
-*此处移除本地覆盖仍处于审查阶段。它会指出之后提供该值的作用域。*
+*移除 `workflow.test` 的 Local 覆盖后，staging Profile 中的值会生效。审查界面在确认前显示这两个值。*
+
+Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & routes 中打开。
+
+![Context 标签页显示项目作用域内的 deployment-runbook 文档](../assets/desktop-context.png)
 
 ## Catalog
 
@@ -81,9 +85,13 @@ Catalog 将四种工具连接到显式的已订阅 Project 范围：
 
 设备级 Skill catalog 在没有 Project 时仍可使用。从 Project 进入的相关链接会自动提供其 ID，Back 恢复来源 Project 区域和选择。
 
-![Catalog 显示 atlas-api 的 Resources and environments、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
+![Catalog 显示 atlas-api 的 Resources & routes、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
 
 *选择 atlas-api 后，Catalog 在该 Project 范围内打开每个工具。*
+
+![Resources & routes 显示本机路由可达，另一台设备的观测结果未知](../assets/desktop-resource-routes.png)
+
+![Credential bindings 显示 postgres-primary:password 的 Provider 引用、Resource、信任模式和 staging Profile](../assets/desktop-credential-bindings.png)
 
 ## Sync 和发布恢复
 
@@ -103,7 +111,7 @@ Sync 有三个区域：
 
 冲突解决会比较 base、local 和 remote 证据。可以保留完整一方、应用删除，或替换符合条件的 Context 内容。确认会说明后果并检查当前冲突令牌。过期比较必须重新加载并重新选择。回执标识新的本地修订，而不是已发布结果。
 
-![原生 Sync 队列显示隔离 Workspace 中等待和冲突的记录](../assets/desktop-queue.png)
+![原生 Sync 队列选中了发生冲突的 Deployment runbook](../assets/desktop-publication-queue.png)
 
 *在 Queue 中选择冲突记录，先检查其修订，再选择解决方案。*
 
@@ -126,10 +134,10 @@ go test ./...
 go test -tags ctxferry_test ./...
 ```
 
-原生截图场景通过真实 CLI/核心操作创建隔离数据，并在两种支持的尺寸下驱动运行中的 MyGo 窗口：
+原生截图场景通过真实 CLI/核心操作创建隔离数据，并在两种支持的尺寸下驱动运行中的 MyGo 窗口。请使用 `/tmp` 下尚未创建的输出目录。
 
 ```sh
-python3 capture_redesign.py /tmp/ctxferry-redesign-<revision> --revision <full-sha>
+python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-最终实现评审、数据状态、22 张生产界面截图和独立 K3.1 Pro 评审发现记录在[原生桌面重设计实现评审](https://github.com/whynpc9/CtxFerry/blob/2b43bdd/docs/development/desktop/review-native-redesign.md)中。
+本页截图采集自验证 ADR 0002 和后续 Queue 布局修正时运行的 macOS 应用。场景数据和独立界面审阅结果见 [ADR 0002 桌面实现评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification)。
