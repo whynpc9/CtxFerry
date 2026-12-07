@@ -90,6 +90,8 @@ choice; clocks and Git text merges do not choose a winner.
 Unrelated records continue to sync. Pending records connected by Project,
 Resource, credential, configuration, or Skill dependencies
 form publication units, so a conflicted member can hold its dependent records.
+A pending Profile is in the same unit as the pending Resources and
+SecretBindings its env templates name.
 `data.blocked` in sync status names the record and reason. A Project slug or
 Project-summary uniqueness collision, a Context document name already
 published in the same scope, a Resource name already published in the same

@@ -148,3 +148,33 @@ func TestPublishedDuplicateBindingsStayEditable(t *testing.T) {
 		t.Fatalf("editing a published duplicate must publish: %+v %v", r, err)
 	}
 }
+
+// A Profile template names a Resource. When this device's definition of
+// that Resource is held, the Profile that names it is held with it rather
+// than published against another device's Resource.
+func TestHeldResourceHoldsTheProfileNamingIt(t *testing.T) {
+	ctx := t.Context()
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	second := joinWorkspace(t, remote)
+	for i, a := range []App{first, second} {
+		in := ResourceInput{Name: "db", Purpose: "Database", Endpoints: []string{"tcp://db" + string(rune('a'+i)) + ".internal:5432"}}
+		if _, err := a.AddResource(ctx, "shared", "", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := second.ChangeProfile(ctx, "shared", "", "dev", ProfileChange{Create: true, SetEnv: map[string]string{"DATABASE_URL": "{{res.db.url}}"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := first.Sync(ctx); err != nil || r.State != "synced" {
+		t.Fatalf("first sync: %+v %v", r, err)
+	}
+	if r, err := second.Sync(ctx); err != nil || r.State != "pending" {
+		t.Fatalf("second sync must hold its Resource: %+v %v", r, err)
+	}
+	for path, b := range remote.commits[remote.heads["main"]].files {
+		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "configuration" && len(rec.Config.Env) > 0 {
+			t.Fatalf("the Profile naming the held Resource was published: %s", b)
+		}
+	}
+}

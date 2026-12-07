@@ -149,6 +149,9 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 			}
 		}
 	}
+	if err := templateEdges(remote, ops, pending, edges); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	propagate := func() {
 		for changed := true; changed; {
 			changed = false
@@ -872,4 +875,106 @@ func publishedDuplicate(remote map[string][]byte, id, key string) bool {
 	}
 	k, ok := lookupKind(r.Kind)
 	return ok && k.heldDuplicates && uniquenessKey(r) == key
+}
+
+// templateEdges couples a pending Profile with the pending Resources and
+// SecretBindings its env templates name. Templates name them rather than
+// reference their IDs, so they are not record dependencies; without this a
+// held Resource or binding edit could leave its Profile to publish and
+// resolve against another device's definition. Coupling more than needed
+// only keeps more edits together.
+func templateEdges(remote map[string][]byte, ops []operation, pending map[string]bool, edges map[string][]string) error {
+	type version struct{ id, name, parent string }
+	var resources, bindings []version
+	resNames, aliases := map[string]bool{}, map[string]bool{}
+	var profiles []string
+	add := func(b []byte) error {
+		if len(b) == 0 {
+			return nil
+		}
+		r, err := decodeRecord(b)
+		if err != nil {
+			return err
+		}
+		id := r.ID
+		switch r.Kind {
+		case "resource":
+			resources = append(resources, version{id, r.Resource.Identity, r.Resource.ParentID})
+		case secretBindingKind:
+			bindings = append(bindings, version{id, r.SecretBinding.Alias, r.SecretBinding.ResourceID})
+		case "configuration":
+			if !pending[id] || len(r.Config.Env) == 0 {
+				return nil
+			}
+			profiles = append(profiles, id)
+			for _, template := range r.Config.Env {
+				parts, err := parseTemplate(template)
+				if err != nil {
+					continue
+				}
+				for _, part := range parts {
+					switch {
+					case part.ph == nil:
+					case part.ph.kind == "res":
+						resNames[part.ph.resource] = true
+					case part.ph.kind == "secret":
+						aliases[part.ph.alias] = true
+						if part.ph.resource != "" {
+							resNames[part.ph.resource] = true
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}
+	for path, b := range remote {
+		if strings.HasPrefix(path, "records/") {
+			if err := add(b); err != nil {
+				return err
+			}
+		}
+	}
+	for _, o := range ops {
+		for _, b := range [][]byte{o.base, o.proposed} {
+			if err := add(b); err != nil {
+				return err
+			}
+		}
+	}
+	if len(profiles) == 0 {
+		return nil
+	}
+	// A named Resource inherits from its ancestors, so they count as named.
+	named := map[string]bool{}
+	for _, r := range resources {
+		if resNames[r.name] {
+			named[r.id] = true
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, r := range resources {
+			if named[r.id] && r.parent != "" && !named[r.parent] {
+				named[r.parent], grew = true, true
+			}
+		}
+	}
+	for _, b := range bindings {
+		if aliases[b.name] {
+			named[b.id] = true
+		}
+	}
+	for id := range named {
+		if !pending[id] {
+			continue
+		}
+		for _, profile := range profiles {
+			if profile != id {
+				edges[profile] = append(edges[profile], id)
+				edges[id] = append(edges[id], profile)
+			}
+		}
+	}
+	return nil
 }
