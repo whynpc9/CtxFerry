@@ -574,8 +574,11 @@ func migrateConfigurations(ctx context.Context, c *sql.Conn, tasks map[string]le
 		if v.Profile != "" && len(env) > 0 {
 			v.Env = env
 		}
+		// A Profile the current limits cannot hold (more than 128 env
+		// entries, for example) is not cut down silently: the upgrade stops
+		// before the Tasks that held these mappings are removed.
 		if validateProfileShape(v) != nil {
-			v.Env = nil
+			return store.ErrMigrationRequired
 		}
 		raw, _ := json.Marshal(v)
 		if string(raw) == r.raw {

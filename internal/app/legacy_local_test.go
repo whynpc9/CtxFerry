@@ -144,3 +144,64 @@ func TestLegacySlugStaysWithin63Bytes(t *testing.T) {
 		t.Errorf("a separator that fits was dropped: %q", got)
 	}
 }
+
+// v14Profile builds a v14 catalog whose Profile maps n Task credential
+// requirements to one SecretBinding.
+func v14Profile(t *testing.T, n int) string {
+	t.Helper()
+	const workspace, device, project = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
+	const binding, task = "8b2a1c3e-0000-4000-8000-0000000000b1", "8b2a1c3e-0000-4000-8000-0000000000c1"
+	env := publishedEnvelope{SchemaVersion: 1, ID: binding, Kind: secretBindingKind, WorkspaceID: workspace, Scope: Scope{"project", project},
+		Revision: "8b2a1c3e-0000-4000-8000-0000000000b2", OperationID: "8b2a1c3e-0000-4000-8000-0000000000b3", Policy: Policy{"shared", "reference"},
+		Payload: map[string]any{"alias": "api", "resourceId": "", "purpose": "API", "providerProfile": map[string]string{"provider": "infisical", "name": "team", "method": "personal"},
+			"locator": map[string]string{"projectId": "backend", "environment": "dev", "path": "/", "key": "API_KEY"}}}
+	env.Provenance.DeviceID, env.Provenance.UpdatedAt = device, "2026-01-01T00:00:00Z"
+	bindingRaw, _ := json.Marshal(env)
+	var reqs, mappings []map[string]string
+	for i := range n {
+		name := fmt.Sprintf("req%d", i)
+		reqs = append(reqs, map[string]string{"name": name, "env": fmt.Sprintf("KEY_%d", i)})
+		mappings = append(mappings, map[string]string{"taskId": task, "requirement": name, "bindingId": binding})
+	}
+	taskRaw, _ := json.Marshal(map[string]any{"payload": map[string]any{"credentialRequirements": reqs}})
+	configRaw, _ := json.Marshal(map[string]any{"profile": "dev", "values": map[string]any{}, "updatedAt": "2026-01-01T00:00:00Z",
+		"revision": "8b2a1c3e-0000-4000-8000-0000000000e1", "secretMappings": mappings})
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%s','api','2026-01-01T00:00:00Z');
+INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','%s','%s');
+INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','task','%s');
+INSERT INTO configurations VALUES('8b2a1c3e-0000-4000-8000-0000000000e2','%s','%s');`,
+		workspace, device, project, binding, project, secretBindingKind, bindingRaw, task, project, taskRaw, project, configRaw)
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestV15ConvertsTaskMappingsWithinProfileLimits(t *testing.T) {
+	db, err := store.Open(t.Context(), v14Profile(t, 3), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var raw string
+	if err := db.QueryRow("SELECT payload FROM configurations WHERE id='8b2a1c3e-0000-4000-8000-0000000000e2'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var v configuration
+	if err := json.Unmarshal([]byte(raw), &v); err != nil || len(v.Env) != 3 || v.Env["KEY_0"] != "{{secret.api}}" {
+		t.Fatalf("converted Profile env: %s %v", raw, err)
+	}
+}
+
+func TestV15RefusesProfilesBeyondTheEnvLimit(t *testing.T) {
+	db, err := store.Open(t.Context(), v14Profile(t, 129), false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("129 mapped variables: %v", err)
+	}
+}
