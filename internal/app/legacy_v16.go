@@ -469,7 +469,7 @@ func migratePreferences(ctx context.Context, c *sql.Conn, workspace, device stri
 		name := d.name
 		if _, _, err := findContext(ctx, c, d.scope, name); err == nil {
 			// The name is taken; the record ID keeps the new one unique.
-			name = shortName(name + "-" + strings.ReplaceAll(d.id, "-", "")[:8])
+			name = disambiguatedName(name, d.id)
 		} else if Classify(err).Code != "document-not-found" {
 			return err
 		}
@@ -496,6 +496,13 @@ func migratePreferences(ctx context.Context, c *sql.Conn, workspace, device stri
 }
 
 // shortName fits a name to the 63-character document name limit.
+// disambiguatedName appends part of the record ID to a taken name,
+// shortening the name first so the suffix always survives.
+func disambiguatedName(name, id string) string {
+	suffix := "-" + strings.ReplaceAll(id, "-", "")[:8]
+	return strings.TrimRight(name[:min(len(name), 63-len(suffix))], "-") + suffix
+}
+
 func shortName(name string) string {
 	if len(name) > 63 {
 		name = strings.TrimRight(name[:63], "-")

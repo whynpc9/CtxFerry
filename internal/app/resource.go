@@ -228,7 +228,13 @@ func parseEndpoint(raw string, shared bool) (Endpoint, error) {
 			return Endpoint{}, endpointFail("service URI user is invalid")
 		}
 	}
-	for key, values := range u.Query() {
+	// url.Query drops malformed pairs, such as a value with a bare ';', which
+	// would hide a credential that u.String() keeps.
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return Endpoint{}, endpointFail("service URI query is malformed; percent-encode each parameter")
+	}
+	for key, values := range query {
 		if secretQueryKey(key) || slices.ContainsFunc(values, secretLike) {
 			return Endpoint{}, endpointFail("service URIs must not carry credentials in query parameter " + key + "; bind them with ctxferry secret bind")
 		}

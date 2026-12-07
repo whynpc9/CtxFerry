@@ -234,3 +234,16 @@ func countRows(t *testing.T, db *sql.DB, query string, args ...any) int {
 	}
 	return n
 }
+
+// Two long names that shorten to the same document name stay distinct.
+func TestV16DisambiguatedNameKeepsItsSuffix(t *testing.T) {
+	long := shortName("preferences-" + strings.Repeat("a", 60))
+	a := disambiguatedName(long, "11111111-2222-4333-8444-555555555555")
+	b := disambiguatedName(long, "99999999-2222-4333-8444-555555555555")
+	if a == b || a == long || len(a) > 63 || !strings.HasSuffix(a, "-11111111") {
+		t.Fatalf("disambiguated names: %q %q", a, b)
+	}
+	if got := disambiguatedName("preferences", "abcdef01-0000-4000-8000-000000000000"); got != "preferences-abcdef01" {
+		t.Fatalf("short name: %q", got)
+	}
+}

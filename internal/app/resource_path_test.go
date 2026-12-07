@@ -36,6 +36,8 @@ func TestServiceURIs(t *testing.T) {
 		{raw: "mysql://root@127.0.0.1:3306/sakila", shared: true, want: Endpoint{Scheme: "mysql", User: "root", Host: "127.0.0.1", Port: "3306", Path: "sakila", URL: "mysql://root@127.0.0.1:3306/sakila"}},
 		{raw: "postgres://app@DB.Example.com/app?sslmode=require", shared: true, want: Endpoint{Scheme: "postgres", User: "app", Host: "db.example.com", Port: "5432", Path: "app", URL: "postgres://app@db.example.com/app?sslmode=require"}},
 		{raw: "dm://SYSDBA@10.0.0.5:5236", shared: true, want: Endpoint{Scheme: "dm", User: "SYSDBA", Host: "10.0.0.5", Port: "5236", URL: "dm://SYSDBA@10.0.0.5:5236"}},
+		{raw: "mysql://db.example.com/app?password=correct;horse", shared: true, code: "invalid-endpoint"},
+		{raw: "mysql://db.example.com/app?a=1;b=2", shared: true, code: "invalid-endpoint"},
 		{raw: "db.internal:5432", shared: true, want: Endpoint{Scheme: "tcp", Host: "db.internal", Port: "5432", URL: "tcp://db.internal:5432"}},
 		{raw: "localhost:5432", shared: true, want: Endpoint{Scheme: "tcp", Host: "localhost", Port: "5432", URL: "tcp://localhost:5432"}},
 		{raw: "sqlite://fixtures/app.db", shared: true, want: Endpoint{Scheme: "sqlite", Path: "fixtures/app.db", URL: "sqlite://fixtures/app.db"}},
