@@ -4,7 +4,7 @@ title: 凭据引用与执行信任
 
 [English](../credentials.md) · 简体中文
 
-CtxFerry 存储和同步凭据**引用**，而不是凭据值。命名 Provider 描述一个保管库连接；SecretBinding 把一个别名指向一个确切条目。每台设备各自向其 Provider 进行身份验证，并且每台设备都要在 `exec` 交付值之前批准某个仓库中的 Profile。
+CtxFerry 存储和同步凭据**引用**，而不是凭据值。命名 Provider 描述一个保管库连接；SecretBinding 把一个别名指向一个确切条目。每台设备各自向其 Provider 进行身份验证，并且每台设备都要在 `exec` 交付值之前批准某个仓库中 Project 的 env。
 
 ## 添加 Provider
 
@@ -37,12 +37,12 @@ ctxferry secret list
 | `infisical://<provider>/<project>/<env>/<path>#<key>` | 同上，用于没有默认值的 Provider。 |
 | `bitwarden://<provider>/<item-uuid>` | 该确切登录项的密码。 |
 
-不带 `--resource` 的绑定是**独立**凭据（例如 API 密钥），以 `{{secret.<alias>}}` 引用。带 `--resource <name>` 时，它属于该 [Resource](profiles-and-resources.md)，以 `{{secret.<resource>:<alias>}}` 引用；一个 Resource 可以带多个别名，例如 `app` 和 `admin`。子 Resource 若没有某个别名的绑定，则使用父 Resource 的。绑定会同步到 Project 的其他设备；值从不离开 Provider。
+不带 `--resource` 的绑定是**独立**凭据（例如 API 密钥），以 `{{secret.<alias>}}` 引用。带 `--resource <name>` 时，它属于该 [Resource](env-and-resources.md)，以 `{{secret.<resource>:<alias>}}` 引用；一个 Resource 可以带多个别名，例如 `app` 和 `admin`。子 Resource 若没有某个别名的绑定，则使用父 Resource 的。绑定会同步到 Project 的其他设备；值从不离开 Provider。
 
-在 Profile 环境模板中引用绑定即可交付它：
+在 [env 模板](env-and-resources.md#设置-env)中引用绑定即可交付它：
 
 ```sh
-ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}' --profile dev
+ctxferry env set OPENAI_API_KEY '{{secret.openai}}'
 ```
 
 `--confirm-each-run` 标记每次运行都必须批准的绑定，例如管理员登录；参见[执行信任](#执行信任)。
@@ -55,7 +55,7 @@ ctxferry secret import-env .env --from infisical://team/api --field DATABASE_URL
   --field OPENAI_API_KEY --set-env
 ```
 
-`--scan-only` 列出字段名。导入会为每个选定字段（默认为所有字段）在 `--from` 位置下以字段名为键创建一个 Provider 条目，并以小写字段名为别名绑定它（`DATABASE_URL` 变为 `database_url`）。别名会冲突的字段会在创建任何内容之前被拒绝。`--resource` 把绑定附加到某个 Resource，`--set-env` 还会在生效 Profile 的环境中映射每个字段。仅在条目不存在时创建。如果一批导入中途失败，错误会在 `error.details.created` 中列出已创建的字段；使用 `--recover <field>` 再次导入，以根据文件校验已有条目并绑定它。
+`--scan-only` 列出字段名。导入会为每个选定字段（默认为所有字段）在 `--from` 位置下以字段名为键创建一个 Provider 条目，并以小写字段名为别名绑定它（`DATABASE_URL` 变为 `database_url`）。别名会冲突的字段会在创建任何内容之前被拒绝。`--resource` 把绑定附加到某个 Resource，`--set-env` 还会在 Project 的 env 中映射每个字段，或用 `--variant <name>` 映射到某个变体的 env 中。仅在条目不存在时创建。如果一批导入中途失败，错误会在 `error.details.created` 中列出已创建的字段；使用 `--recover <field>` 再次导入，以根据文件校验已有条目并绑定它。
 
 解析器接受 UTF-8 单行 `NAME=value` 赋值、可选的 `export`、注释和成对引号，拒绝重复名称、多行值和 shell 展开。导入需要能创建条目的 Provider，例如使用 Universal Auth 的 Infisical。
 
@@ -100,15 +100,15 @@ Bitwarden 分别报告登录、解锁和会话有效性。有效的密钥可以�
 
 ```sh
 ctxferry secret status --json
-ctxferry secret status app-db:password --profile staging --json
+ctxferry secret status app-db:password --variant staging --json
 ```
 
-不带别名时，`secret status` 检查生效 Profile 环境引用的每个绑定；带别名时只检查该绑定。`secret list` 读取 catalog 元数据，不联系任何 Provider。请分别看待返回的事实：
+不带别名时，`secret status` 检查 env 引用的每个绑定，使用此处生效的变体（或 `--variant <name>`）；带别名时只检查该绑定。`secret list` 读取 catalog 元数据，不联系任何 Provider。请分别看待返回的事实：
 
 | 字段 | 它确立的事实 |
 | --- | --- |
 | `binding` | 引用解析到了此 SecretBinding |
-| `routeStatus` | 绑定所属 Resource 在此设备上的路由 |
+| `endpointStatus` | 绑定所属 Resource 在此设备上是否有端点 |
 | `authenticated` | Provider 身份验证检查成功；`null` 表示未知 |
 | `entryRetrievable` | 可以读取确切条目；不返回值 |
 | `authentication`、`capabilities` | 与方法相关的登录详情，以及离线或执行能力 |
@@ -117,16 +117,17 @@ ctxferry secret status app-db:password --profile staging --json
 
 ## 执行信任
 
-只有当此设备信任此仓库中的生效 Profile 时，`exec` 才会交付 Secret。先预览定义并检查，然后启用该确切预览：
+只有当此设备信任此仓库中 Project 的 env（连同生效的变体）时，`exec` 才会交付 Secret。先预览定义并检查，然后启用该确切预览：
 
 ```sh
-ctxferry trust preview --profile dev --json
-ctxferry trust enable --profile dev --preview <preview>
+ctxferry trust preview --json
+ctxferry trust enable --preview <preview>
+ctxferry trust enable --variant dameng --preview <preview>
 ```
 
-信任按设备、Profile 和仓库区分：同一个 Git 克隆的所有 worktree 共享信任，而同一仓库的另一个克隆需要单独批准。被审查的定义包括 Profile 的环境模板、生效的 `env.*` 值及其中哪些是字面文本（列在 `literal` 中）、Project 子目录，以及该 Profile 可以交付的每个 SecretBinding 及其 Resource、信任模式、Provider 和定位符。状态为 `not-enabled`、`enabled`、`execution-definition-changed`，或在 Profile 不交付 Secret 时为 `not-required`。对于已变更的定义，比较 `definition`、`enabled` 和列出的 `changes`。
+信任按设备、Project、变体（基础 env 为空）和仓库区分：同一个 Git 克隆的所有 worktree 共享信任，而同一仓库的另一个克隆需要单独批准。被审查的定义包括生效的 env 模板、Project 子目录，以及该 env 可以交付的每个 SecretBinding 及其 Resource、信任模式、Provider 和定位符。状态为 `not-enabled`、`enabled`、`execution-definition-changed`，或在 env 不交付 Secret 时为 `not-required`。对于已变更的定义，比较 `definition`、`enabled` 和列出的 `changes`。
 
-如果定义在预览后发生变化，`enable` 返回 `preview-stale`。在被审查字段发生同步或本地变更后，`exec` 会以 `execution-definition-changed` 停止，直到此设备重新预览并启用。信任记录从不同步，也不包含在备份中。
+如果定义在预览后发生变化，`enable` 返回 `preview-stale`。在被审查字段发生同步或本地变更后，`exec` 会以 `execution-definition-changed` 停止，直到此设备重新预览并启用。升级到 schema v16 会改变信任格式，因此每台设备在升级后需要再启用一次信任。信任记录从不同步，也不包含在备份中。
 
 ### 每次运行确认
 
@@ -141,6 +142,6 @@ ctxferry trust grant <token> --ttl 30m   # 30 分钟内相同的运行（最多 
 
 ## 子进程收到什么
 
-`exec` 只解析 Profile 环境和 `--use` 引用的绑定。子进程收到中性的基础环境加上渲染后的变量，而不是 Provider 令牌、Git 身份验证或调用者的整个环境。值在本次调用期间保存在内存中，不会缓存。每个值以及包含它的每个渲染变量，在 CtxFerry 转发的输出中都会替换为 `[REDACTED]`。
+`exec` 只解析 env 和 `--use` 引用的绑定。子进程收到中性的基础环境加上渲染后的变量，而不是 Provider 令牌、Git 身份验证或调用者的整个环境。值在本次调用期间保存在内存中，不会缓存。每个值以及包含它的每个渲染变量，在 CtxFerry 转发的输出中都会替换为 `[REDACTED]`。
 
-程序仍然可以读取、编码、打印或外泄它收到的每个值。输出替换不是保证，`exec` 也不是操作系统级隔离。参见 [Profile、Resource 与 exec](profiles-and-resources.md)。
+程序仍然可以读取、编码、打印或外泄它收到的每个值。输出替换不是保证，`exec` 也不是操作系统级隔离。参见 [env、Resource 与 exec](env-and-resources.md)。

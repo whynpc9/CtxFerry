@@ -94,7 +94,7 @@ ctxferry project remote add git@gitlab.internal:platform/atlas-api.git
 ```
 
 The summary leads `context show` for agents. Tags select `tag:<name>`
-[documents and configuration](context.md). Links name related Projects; each
+[documents and overlays](context.md). Links name related Projects; each
 link reports its local checkout path, `not-checked-out` or `not-subscribed` on
 every device. Remotes accept any credential-free Git URL, including self-hosted
 servers.
@@ -137,16 +137,16 @@ human-readable `message`; optional `details` add structured evidence.
 The message also goes to standard error. Exit code 0 means success, 2 means a
 usage error, and 1 means an application or storage error. `exec --json` writes
 a JSONL stream instead; see
-[Profiles, Resources and exec](profiles-and-resources.md#run-a-command).
+[Env, Resources and exec](env-and-resources.md#run-a-command).
 
 ## Next steps
 
 - [Follow the coding-agent tutorial](tutorial.md) to connect an agent, private
-  Context and a Profile environment on two devices.
+  Context and an env on two devices.
 - [Write a Context document](context.md) and choose its scope.
 - [Check this device with doctor](diagnostics.md) when a binding or path does
   not resolve as expected.
 - [Connect private sync](sync.md) only when you are ready to review and publish
   shared plaintext records.
 - [Open the native desktop](desktop.md) to inspect this checkout, change its
-  configuration or review records waiting to sync.
+  env or review records waiting to sync.

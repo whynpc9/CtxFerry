@@ -113,12 +113,12 @@ ctxferry skill bootstrap install --json
 ```sh
 ctxferry artifact add report.json --project my-project \
   --type application/json --sensitivity internal \
-  --source-revision <source-revision> --dirty=false --profile development \
+  --source-revision <source-revision> --dirty=false --variant none \
   --tool go@1.27.4 --command go --command test --command=./... \
   --exit-code 0 --summary 'Unit tests passed' --completed unit --json
 ```
 
-新运行要求显式 `--dirty` 和 `--exit-code` 值，以及源修订、Profile、命令和摘要。未使用 Profile 时指定 `--profile none`。根据需要重复 `--tool`、`--input`、`--command`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用现有 diff。
+新运行要求显式 `--dirty` 和 `--exit-code` 值，以及源修订、`--variant`（运行时使用的 env 变体，基础 env 用 `none`）、命令和摘要。根据需要重复 `--tool`、`--input`、`--command`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用现有 diff。
 
 `data` 下的 manifest 包含新 Artifact 的 `id`、不可变的 `run.id`、Payload 大小和 SHA-256、源环境以及来源信息。保存两个 ID：
 

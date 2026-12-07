@@ -66,7 +66,7 @@ ctxferry project link add atlas-web --purpose "Frontend used for end-to-end chec
 ctxferry project remote add git@gitlab.internal:platform/atlas-api.git
 ```
 
-摘要位于 Agent 看到的 `context show` 开头。标签选择 `tag:<name>` [文档和配置](context.md)。关联指向相关 Project；在每台设备上，每个关联都会报告其本地检出路径、`not-checked-out` 或 `not-subscribed`。远程地址接受任何不含凭据的 Git URL，包括自托管服务器。
+摘要位于 Agent 看到的 `context show` 开头。标签选择 `tag:<name>` [文档和叠加层](context.md)。关联指向相关 Project；在每台设备上，每个关联都会报告其本地检出路径、`not-checked-out` 或 `not-subscribed`。远程地址接受任何不含凭据的 Git URL，包括自托管服务器。
 
 ## 选择并保护数据目录
 
@@ -93,12 +93,12 @@ CTXFERRY_DATA_DIR=/path/to/isolated-ctxferry ctxferry project list --json
 {"schemaVersion":1,"ok":true,"data":{"projects":[]},"error":null}
 ```
 
-失败时包含 `ok: false`、`data: null`，以及具有稳定 `code` 和人类可读 `message` 的 `error`；可选的 `details` 提供结构化证据。消息也会写入标准错误。退出码 0 表示成功，2 表示用法错误，1 表示应用或存储错误。`exec --json` 改为写入 JSONL 流；请参阅 [Profile、Resource 与 exec](profiles-and-resources.md#运行命令)。
+失败时包含 `ok: false`、`data: null`，以及具有稳定 `code` 和人类可读 `message` 的 `error`；可选的 `details` 提供结构化证据。消息也会写入标准错误。退出码 0 表示成功，2 表示用法错误，1 表示应用或存储错误。`exec --json` 改为写入 JSONL 流；请参阅 [env、Resource 与 exec](env-and-resources.md#运行命令)。
 
 ## 后续步骤
 
-- [跟随编码代理教程](tutorial.md)，在两台设备上连接 Agent、私有 Context 和 Profile 环境。
+- [跟随编码代理教程](tutorial.md)，在两台设备上连接 Agent、私有 Context 和 env。
 - [编写 Context 文档](context.md)并选择其作用域。
 - 绑定或路径未按预期解析时，[使用 doctor 检查此设备](diagnostics.md)。
 - 只有准备好检查并发布共享明文记录时，才[连接私有同步](sync.md)。
-- [打开原生桌面应用](desktop.md)，检查此检出目录、修改其配置或查看等待同步的记录。
+- [打开原生桌面应用](desktop.md)，检查此检出目录、修改其 env 或查看等待同步的记录。

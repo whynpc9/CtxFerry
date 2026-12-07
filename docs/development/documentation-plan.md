@@ -1,8 +1,8 @@
 # User documentation plan
 
 The product landing page links to the guide at `/CtxFerry/docs/`. The guide
-serves a developer connecting coding agents to private project context and
-Profile environments on one or more devices. Human-facing examples use readable
+serves a developer connecting coding agents to a private AGENTS.md overlay,
+project context and Project env on one or more devices. Human-facing examples use readable
 output; the installed Skill uses JSON for agent tool calls.
 
 | Navigation group | Page under `docs/content/` | What the reader should be able to do |
@@ -10,9 +10,9 @@ output; the installed Skill uses JSON for agent tool calls.
 | Start here | [index.md](../content/index.md) | Choose the next guide from a goal. |
 | Start here | [getting-started.md](../content/getting-started.md) | Install the CLI from source, bind a checkout and inspect the result offline. |
 | Start here | [tutorial.md](../content/tutorial.md) | Connect coding agents on two devices to private Context and run a command with a vault secret. |
-| Start here | [desktop.md](../content/desktop.md) | Open Home, review Configuration, find Catalog tools and trace the sync queue. |
-| Work in a project | [context.md](../content/context.md) | Write and retrieve named documents and scoped configuration, and explain overrides. |
-| Work in a project | [profiles-and-resources.md](../content/profiles-and-resources.md) | Describe and route Resources, define Profiles and run commands with `exec`. |
+| Start here | [desktop.md](../content/desktop.md) | Open Home, review an env change, find Catalog tools and trace the sync queue. |
+| Work in a project | [context.md](../content/context.md) | Write and retrieve named documents, and deliver the private AGENTS.md overlay to agents. |
+| Work in a project | [env-and-resources.md](../content/env-and-resources.md) | Describe Resources as service URIs, set the env and its variants, and run commands with `exec`. |
 | Work in a project | [credentials.md](../content/credentials.md) | Add a provider, bind a vault entry, inspect provider state and review execution trust. |
 | Work in a project | [skills-and-artifacts.md](../content/skills-and-artifacts.md) | Preview a Skill installation and register or retrieve an artifact. |
 | Work across devices | [sync.md](../content/sync.md) | Review plaintext scope, publish to a private repository and join from a second device. |
@@ -40,14 +40,16 @@ describes the intended audience. The [context read workflow](https://github.com/
 why the guides call out plaintext publication, local trust and explicit
 publication. [ADR 0002](../adr/0002-profile-environments-and-topology.md)
 replaced Tasks, disclosure modes and layered configuration with Profiles,
-named documents and scopes.
+named documents and scopes. [ADR 0003](../adr/0003-private-agents-overlay-and-minimal-execution.md)
+replaced configuration and Profiles with overlay documents and Project env,
+and Resource routing with service URIs and endpoint overrides.
 
 The illustrated desktop guide follows the redesign merged in `2b43bdd`. Its
-Home, Configuration preview, Catalog and Queue images are exact copies of
-frames 01, 05, 09 and 14 from the
-[isolated native capture](desktop/screenshots/native-redesign-93bc2d0/manifest.json).
-See the [implementation review](desktop/review-native-redesign.md) for the
-workspace state and revision that produced them.
+Home and Queue images are exact copies of frames 01 and 14 from the
+[isolated native capture](desktop/screenshots/native-redesign-93bc2d0/manifest.json);
+see the [implementation review](desktop/review-native-redesign.md). The
+environment preview and Catalog images are frames 05 and 09 of the
+[ADR 0003 capture](desktop/review-adr-0003.md).
 
 ## Mounting the guide in Nimbus
 

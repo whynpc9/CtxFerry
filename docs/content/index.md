@@ -4,8 +4,8 @@ title: CtxFerry user guide
 
 English · [简体中文](zh-CN/index.md)
 
-CtxFerry gives coding agents on each machine project context and a Profile
-environment for every command they run, without putting private notes or
+CtxFerry gives coding agents on each machine your private `AGENTS.md`
+overlay, project context and an environment for every command they run, without putting private notes or
 secret values in source Git or agent command lines. A private Git repository
 synchronizes shared context and credential references between machines; each
 device keeps its own provider login and execution-trust decisions.
@@ -19,14 +19,15 @@ device keeps its own provider login and execution-trust decisions.
 - [Follow the coding-agent tutorial](tutorial.md): connect an agent on two
   machines, discover private Context and run a command with a vault secret.
 - [Open the native desktop](desktop.md) to follow a conflict from Home to the
-  queue, inspect a Checkout’s effective configuration or find tools in Catalog.
+  queue, edit a Project’s env and variants or find tools in Catalog.
 
 ### Work in a project
 
-- [Write and retrieve Context](context.md): write named documents and
-  configuration at a scope, search them, and explain overrides.
-- [Run commands with Profiles and Resources](profiles-and-resources.md): register
-  services and routes, define Profile environments, and run commands with `exec`.
+- [Write and retrieve Context](context.md): write named documents at a scope,
+  search them, and deliver your private AGENTS.md overlay to agents.
+- [Run commands with env and Resources](env-and-resources.md): register
+  services as URIs, set the env and its branch variants, and run commands with
+  `exec`.
 - [Use credential references](credentials.md): add providers, bind vault
   entries, inspect provider state, and approve execution on this device.
 - [Install Skills and file Artifacts](skills-and-artifacts.md): preview a Skill
@@ -49,7 +50,7 @@ device keeps its own provider login and execution-trust decisions.
 ### Troubleshooting
 
 - [Diagnose local and sync state](diagnostics.md): interpret `doctor`, sync
-  status, authentication evidence, and Resource observations without treating
+  status, authentication evidence, and Resource endpoints without treating
   unknown state as success.
 
 ## Know the storage boundary
@@ -64,7 +65,7 @@ CtxFerry has three separate sources of truth:
 - The **external credential provider** remains the source of credential values.
   CtxFerry synchronizes references, not provider sessions or secret values.
 
-Everything in a shared document, Resource or configuration value is published
-in full. Review shared source material before publication, and keep anything
-that must not enter private Git history local with `--local` or the `local`
-configuration scope.
+Everything in a shared document, Resource or env template is published in
+full. Review shared source material before publication, and keep anything
+that must not enter private Git history on this device with `--local` or a
+`resource override`.

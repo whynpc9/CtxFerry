@@ -1,15 +1,15 @@
 ---
-title: Profiles, Resources and exec
+title: Env, Resources and exec
 ---
 
-English · [简体中文](zh-CN/profiles-and-resources.md)
+English · [简体中文](zh-CN/env-and-resources.md)
 
-A Resource describes a service the Project uses: its endpoints, tags and
-non-secret attributes. A Profile is a named execution environment: the
-branches it applies to and env templates that combine Resource routes,
-attributes and [credential references](credentials.md). `ctxferry exec` runs
-any command with the effective Profile's environment. Reading a Resource or a
-Profile never fetches a credential or opens a connection.
+A Resource describes a service the Project uses: one credential-free service
+URI, a purpose and, rarely, non-secret attributes. The Project's env is a set
+of templates that combine Resource fields and
+[credential references](credentials.md). `ctxferry exec` runs any command
+with that env rendered. Reading a Resource or the env never fetches a
+credential or opens a connection.
 
 Run the commands from a [bound checkout](getting-started.md), or pass
 `--project <slug-or-uuid>`.
@@ -17,142 +17,144 @@ Run the commands from a [bound checkout](getting-started.md), or pass
 ## Register Resources
 
 ```sh
-ctxferry resource add pg --purpose "Development PostgreSQL server" \
-  --endpoint tcp://db.internal:5432 --requires-tag corp-vpn --tag dev
-ctxferry resource add app-db --parent pg --attr database=app \
-  --purpose "Application database"
+ctxferry resource add mysql --endpoint mysql://root@127.0.0.1:3306 \
+  --purpose "Local MySQL 8"
+ctxferry resource add sakila --parent mysql --endpoint /sakila \
+  --purpose "Sakila migration source"
 ctxferry resource list
-ctxferry resource inspect app-db --json
+ctxferry resource inspect sakila --json
 ```
 
 Resources are addressed by name. `resource add` creates the Resource or
-updates the one with that name. Endpoints are typed URIs:
+updates the one with that name. The endpoint is one service URI:
 
 | Endpoint | Use |
 | --- | --- |
-| `tcp://host:port` | A service reachable from other devices. A bare `host:port` means the same. |
-| `local-tcp://127.0.0.1:port` | A per-device loopback default, such as a local container. |
-| `https://host/path`, `http://…` | A credential-free URL, such as a package feed. |
-| `unix:///path` | A local socket. |
-| `file://relative/path` | A file inside the checkout, such as a SQLite fixture. |
-| `file:///absolute/path` | A file on this device, in a device-local Resource or route. On Windows write `file:///C:/data/db.sqlite`. |
+| `mysql://root@127.0.0.1:3306/sakila`, `postgres://app@db.internal:5432/app`, `dm://SYSDBA@10.0.0.5:5236` | A database or other service, with its user, host, port and database in one URI. |
+| `https://api.example.com/v1`, `http://…` | A credential-free URL, such as a package feed. |
+| `tcp://host:port`, or a bare `host:port` | A service where only the address matters. `local-tcp://` means the same. |
+| `unix:///path/to.sock` | A local socket. |
+| `sqlite://fixtures/sample.db`, `file://relative/path` | A file inside the checkout. |
+| `sqlite:///abs/path.db`, `file:///absolute/path` | A file on this device. On Windows write `file:///C:/data/db.sqlite`. |
 
-Endpoints and attributes must not contain usernames, passwords or tokens; bind
-those as [SecretBindings](credentials.md). Resources sync to the Project's
-other devices unless you add them with `--local`. A Resource with synced
-children or SecretBindings stays synced.
+Loopback hosts such as `127.0.0.1` and `localhost` are allowed. A URI must not
+carry a password (`user:pass@`), a password or token query parameter, or a
+fragment: bind the credential as a [SecretBinding](credentials.md) instead.
+Resources sync to the Project's other devices unless you add them with
+`--local`. A Resource with synced children or SecretBindings stays synced.
 
-A child Resource (`--parent`, one level deep) without its own endpoints or
-required tags inherits its parent's, together with this device's route for the
-parent. Attributes merge, the child's winning. One route on a database server
-therefore serves every database on it.
+A child Resource (`--parent`, one level deep) without an endpoint uses its
+parent's. A child endpoint that is only a path, such as `/sakila`, keeps the
+parent's scheme, user, host and port. Attributes merge, the child's winning.
+One Resource per database server therefore serves every database on it.
 
-## Route a Resource on this device
+## Override the endpoint on this device
 
-Shared endpoints must make sense on every device. When this device reaches a
-service differently, for example through an SSH tunnel, give it a local route:
-
-```sh
-ctxferry resource route pg tcp://127.0.0.1:15432
-ctxferry resource route pg --proxy 127.0.0.1:1080
-ctxferry resource route pg --clear
-```
-
-Routes stay on this device and never overwrite the shared endpoint. `inspect`
-reports the effective route with its `status` and `source`.
-
-`--requires-tag` limits a Resource to devices that have every listed tag.
-Devices carry implicit OS and architecture tags (`linux`, `darwin`,
-`windows/amd64`, …); add others with `ctxferry device tag add corp-vpn`. On a
-device without the tags, the route reports `device-tag-missing`. Other route
-states are `route-missing` (no endpoint) and `route-ambiguous` (several
-endpoints and no route).
-
-## Check reachability
-
-Only `resource check` opens a connection:
+Shared endpoints should work on every device. When this device reaches the
+service at another address, for example a forwarded port or a fixture at an
+absolute path, override it here:
 
 ```sh
-ctxferry resource check app-db --json
+ctxferry resource override mysql mysql://root@127.0.0.1:13306
+ctxferry resource override mysql --clear
 ```
 
-It opens one TCP connection to the resolved endpoint (or to the proxy), records
-an Observation on this device, and reports `reachable` or `unreachable`. It
-does not speak the service protocol or use credentials, and `exec` never waits
-for it: a stale or failed check does not block a command.
+Overrides stay on this device and never change the shared endpoint. Children
+that inherit the parent's endpoint follow its override. `inspect` reports the
+effective endpoint with its `source`: `override`, `resource` (the shared
+URI), `parent` or `parent-override`. A Resource with no endpoint on this
+device has `status: "missing"`, and `exec` stops with `endpoint-missing` when
+a template needs it.
 
-## Define a Profile
+CtxFerry does not manage networks. VPNs, tunnels, proxies and DNS are the
+operating system's concern, and CtxFerry never probes whether a service is
+reachable.
+
+## Set the env
 
 ```sh
-ctxferry profile create dev
-ctxferry profile branch set main "feature/*" --profile dev
-ctxferry profile env set DATABASE_URL \
-  'postgres://app:{{secret.app-db:password}}@{{res.app-db.endpoint}}/{{res.app-db.attr.database}}' \
-  --profile dev
-ctxferry profile env set ASPNETCORE_ENVIRONMENT Development --profile dev
-ctxferry profile list
+ctxferry env set DATABASE_URL '{{res.sakila.url}}'
+ctxferry env set DB_PASSWORD '{{secret.sakila:app}}'
+ctxferry env set ASPNETCORE_ENVIRONMENT Development
+ctxferry env list
+ctxferry env unset ASPNETCORE_ENVIRONMENT
 ```
 
-Placeholders resolve exactly once:
+The env belongs to the Project and syncs with it. Each value is a template;
+placeholders resolve exactly once:
 
 | Placeholder | Value |
 | --- | --- |
-| `{{res.<name>.endpoint}}` | The routed address (`host:port`, or the socket or file path). |
-| `{{res.<name>.host}}`, `.port`, `.url` | One part of the routed endpoint. |
+| `{{res.<name>.url}}` | The effective endpoint URI, without credentials. |
+| `{{res.<name>.scheme}}`, `.user`, `.host`, `.port`, `.path` | One part of it. `.path` has no leading `/`, so it is the database name for a database URI. |
+| `{{res.<name>.endpoint}}` | `host:port`, or the socket or file path. |
 | `{{res.<name>.attr.<key>}}` | A merged attribute. |
 | `{{secret.<alias>}}` | A standalone SecretBinding. |
 | `{{secret.<resource>:<alias>}}` | A SecretBinding on a Resource, inherited from its parent if absent. |
 | `{{use.<k>.…}}` | A Resource attached at run time with `--use`. |
 
-Templates are validated when you set them: an unknown placeholder fails with
-`invalid-template`, and literal text that looks like a credential fails with
-`secret-detected`. Resolved values are never parsed again, never pass through a
-shell and never read your environment.
+Templates are validated when you set them. An unknown placeholder fails with
+`invalid-template`, a Resource or SecretBinding that does not exist fails with
+`binding-missing`, and literal text that looks like a credential fails with
+`secret-detected`. Resolved values are never parsed again, never pass through
+a shell and never read your environment.
 
-Plain `env.<NAME>` [configuration](context.md#configuration) values reach
-`exec` too; a Profile env entry with the same name wins. On Windows, names that
-differ only in case are the same variable: the higher scope wins, and two such
-names in one scope fail with `ambiguous-config`. Profile env names must differ
-by more than case on every platform.
+Windows treats names that differ only in case as one variable, so `env set`
+replaces an entry whose name differs only in case.
 
-## Choose the Profile
+## Variants for some branches
 
-The effective Profile is the first of:
+Most Projects need only the base env. When some branches need other values
+for the same names, add a variant:
 
-1. `--profile <name>` on the command;
-2. this checkout's selection, set with `ctxferry profile select <name>` and
-   removed with `ctxferry profile clear`;
-3. the one Profile whose branch pattern matches the current Git branch
-   (several matches fail with `ambiguous-profile`);
-4. the Profile named `default`.
+```sh
+ctxferry env set --variant dameng --branch dameng --branch 'dameng/*' \
+  ConnectionStrings__Biz 'Server={{res.dameng-biz.host}};Port={{res.dameng-biz.port}};Database={{res.dameng-biz.path}};User Id={{res.dameng-biz.user}};Password={{secret.dameng-biz:app}}'
+ctxferry env list --variant dameng
+ctxferry env unset --variant dameng ConnectionStrings__Biz
+ctxferry env unset --variant dameng
+```
 
-`context show` reports the active Profile and where it came from.
+A variant's entries replace the base entries with the same name; the other
+base entries still apply. `--branch` replaces the variant's branch patterns;
+pass `--branch` without a name and template to change only the patterns.
+`env unset --variant <name>` with no names removes the variant.
+
+`exec`, `secret status` and `trust` choose the variant in this order:
+
+1. `--variant <name>` on the command;
+2. the one variant whose branch pattern matches the current Git branch. Several
+   matches fail with `ambiguous-variant`, and a detached HEAD matches none;
+3. otherwise the base env alone.
+
+`context show` and `env list` report the variant that applies and why.
 
 ## Run a command
 
 ```sh
 ctxferry exec -- dotnet test
-ctxferry exec --profile staging -- ./scripts/smoke.sh --fast
+ctxferry exec --variant dameng -- ./scripts/smoke.sh --fast
 ctxferry exec --json -- go test ./...
 ```
 
-`exec` resolves the checkout from the working directory, renders the Profile,
-and runs the program with a neutral base environment (`PATH`, `HOME`,
-temporary directories, locale and terminal variables) plus the effective
-`env.*` values and the rendered Profile env. The program is an absolute path, a
-path relative to the working directory or a name on `PATH`; arguments are an
-array, never a shell string. The working directory is the current directory
-when it is inside the checkout, otherwise the Project root.
+`exec` resolves the checkout from the working directory, renders the env, and
+runs the program with a neutral base environment (`PATH`, `HOME`, temporary
+directories, locale and terminal variables) plus the rendered env. The program
+is an absolute path, a path relative to the working directory or a name on
+`PATH`; arguments are an array, never a shell string. The working directory is
+the current directory when it is inside the checkout, otherwise the Project
+root.
 
 Attach another Resource for one run with `--use`:
 
 ```sh
-ctxferry exec --use src=mysql-fixture:app --use dst=app-db:password -- ./migrate
+ctxferry exec --use src=mysql-fixture:app --use dst=sakila:app -- ./migrate
 ```
 
-Each `--use k=<resource>[:<binding>]` exports `CTXFERRY_USE_<K>_ENDPOINT`,
-`_HOST`, `_PORT`, `_URL`, `_ATTR_<KEY>` and, with a binding, `_SECRET`, and
-fills `{{use.<k>.…}}` placeholders. `<KEY>` is the attribute name in upper
+Each `--use k=<resource>[:<binding>]` exports `CTXFERRY_USE_<K>_URL`,
+`_SCHEME`, `_USER`, `_HOST`, `_PORT`, `_PATH`, `_ENDPOINT`, `_ATTR_<KEY>`
+and, with a binding, `_SECRET`, and fills `{{use.<k>.…}}` placeholders. Fields
+the endpoint lacks are not exported. `<KEY>` is the attribute name in upper
 case with `-` as `_`. If two exports would share a name, for example the
 attributes `max-conns` and `max_conns`, `exec` fails with `usage` before it
 starts the program.
@@ -166,4 +168,5 @@ marked `truncated`. A failure before the program starts is a `result` with
 Every secret value, and every rendered variable that contains one, is replaced
 with `[REDACTED]` in the output CtxFerry forwards. The program itself can
 still read, print or send what it receives; redaction is not isolation.
-Delivering secrets also needs [execution trust](credentials.md#execution-trust).
+Delivering secrets also needs [execution trust](credentials.md#execution-trust),
+which is enabled per device, Project and variant.

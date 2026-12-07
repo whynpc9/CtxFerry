@@ -1,10 +1,10 @@
 ---
-title: Context 文档与配置
+title: Context 文档与私有 AGENTS.md 叠加层
 ---
 
 [English](../context.md) · 简体中文
 
-Context 文档保存不属于代码仓库的笔记、约定和运行手册。配置保存偏好设置和普通环境变量。两者都按作用域（scope）解析，读取本地 catalog，可以离线工作，也不需要凭据 Provider。
+Context 文档保存不属于代码仓库的笔记、约定和运行手册。叠加层（overlay）文档是你的私有 `AGENTS.md`：Agent 在每次会话开始时都会收到的个人工作约定，而无需提交到仓库。文档按作用域（scope）解析，读取本地 catalog，可以离线工作，也不需要凭据 Provider。
 
 ## 编写文档
 
@@ -45,11 +45,11 @@ ctxferry context search "build test" --json
 `show` 是 Agent 的入口页。第 1 页报告：
 
 - `project`：ID、slug、摘要和标签；
-- `environment`：此设备及其标签、操作系统和架构、工作目录、Git 分支，以及当前生效的 Profile 及其来源；
+- `environment`：此设备及其标签、操作系统和架构、工作目录、Git 分支，以及生效的 env 变体及其原因；
 - `topology`：此 Project 在本机的检出目录，以及每个关联 Project 的本地路径、`not-checked-out` 或 `not-subscribed`；
-- `preferences`：生效的 `workflow.*` 和 `agent.*` 值及其作用域；
-- `profiles`：每个 Profile 的分支模式及其引用的 Resource 和 Secret；
-- `resources`（名称、标签、路由状态、用途）和 `documents`（名称、作用域、标题、摘要）索引。
+- `execution`：基础 env 条目的名称，以及每个变体的分支模式及其引用的 Resource 和 Secret；
+- `devices`：Workspace 中的其他设备及其标签、操作系统和架构，用于此设备无法完成的工作；
+- `resources`（名称、父 Resource、此设备上的端点、用途）和 `documents`（名称、作用域、标题、摘要，以及是否为叠加层）索引。
 
 它从不包含文档正文。每页最多 8192 字节（包括信封）。当它报告 `truncated: true` 时，用游标继续读取索引：
 
@@ -57,9 +57,9 @@ ctxferry context search "build test" --json
 ctxferry context show --cursor <nextCursor> --json
 ```
 
-页面内容过多时，长文本会被缩短，Profile 只保留名称。如果仍然放不下，`profilesOmitted` 会统计未列出的 Profile 数量；`ctxferry profile list` 会显示全部 Profile。
+页面内容过多时，长文本会被缩短，变体只保留名称。如果仍然放不下，`variantsOmitted` 会统计未列出的变体数量；`ctxferry env list` 会显示全部变体。
 
-`--explain` 列出设置每个偏好的所有作用域，`--profile <name>` 在单次调用中把另一个 Profile 显示为生效 Profile。配置同步后，可以给 `show`、`get` 或 `search` 添加 `--sync`，在读取前等待一次成功的同步。
+`--variant <name>` 在单次调用中把另一个变体显示为生效变体。配置同步后，可以给 `show`、`get` 或 `search` 添加 `--sync`，在读取前等待一次成功的同步。
 
 ## 安全地替换或删除
 
@@ -79,31 +79,38 @@ ctxferry context import ./private-notes.md --name team-notes --title "Team notes
 
 `--scan` 按字段名和类型报告疑似凭据的内容，不执行导入。导入会重新扫描要保存的字节，若存在发现项则拒绝导入，除非用 `--accept-field <name>` 逐个接受字段。名称默认取自文件名。
 
-## 配置
+## 私有 AGENTS.md 叠加层
 
-配置键通过五个作用域解析，后面的作用域覆盖前面的：
-
-**`global` → `tag:<name>` → `project` → `profile:<name>` → `local`**
+用 `--overlay` 标记文档后，Agent 会在每次会话开始时收到它的完整正文，就像它是仓库 `AGENTS.md` 的一部分：
 
 ```sh
-ctxferry config set workflow.test "go test ./..."
-ctxferry config set agent.review "two reviewers" --scope global
-ctxferry config set env.LOG_LEVEL debug --scope profile:dev
-ctxferry config set agent.model fast --scope local
-ctxferry config set workflow.limits '{"parallel":4}' --json
-ctxferry config show --explain
-ctxferry config unset agent.model --scope local
+ctxferry context put t3-workflow --overlay --scope global --file ~/notes/t3-workflow.md
+ctxferry context put gitlab-review --overlay --scope tag:gitlab-internal \
+  --body "No review bot here: run an independent local review before pushing."
+ctxferry context put visual-verify --overlay \
+  --body "Verify rendering changes on macOS with computer use."
+ctxferry context put subscriptions --overlay --scope global --local \
+  --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ```
 
-| 键 | 用途 |
-| --- | --- |
-| `workflow.*`、`agent.*` | 面向人和 Agent 的偏好；`context show` 会列出它们。 |
-| `env.<NAME>` | 由 `exec` 交付的普通环境变量。 |
+叠加层适合个人习惯、模型与审查偏好，以及你不会提交的 Project 事实。较长的资料保留为不带 `--overlay` 的参考文档；Agent 通过 `context get` 按名称找到它们。替换时保留叠加层设置，除非再次传入；`--overlay=false` 把文档改回参考文档。
 
-`--scope` 默认为 `project`。值是字符串；使用 `--json` 时，有效的 JSON 值按 JSON 存储。单个值最多 16 KiB，单个作用域的记录最多 64 KiB。看起来像凭据的值会以 `secret-detected` 失败。当 Project 的两个标签对同一个键设置了不同的值，且没有更高的作用域决定它时，`config show` 报告 `ambiguous-config`。
+`ctxferry context inject` 打印当前目录的叠加层：
 
-`config show` 报告每个生效值及其作用域；`--explain` 还会列出它覆盖的较低作用域。global、标签、Project 和 Profile 配置会同步；`local` 作用域只保留在此设备上。Profile 本身、其分支模式和环境模板见 [Profile、Resource 与 exec](profiles-and-resources.md)。
+1. 先是 global 作用域的叠加层文档，然后依次是 Project 的各个标签，最后是 Project。同一作用域内，同步文档在 `--local` 文档之前，按名称排序；
+2. 一个简短的 `## CtxFerry` 实时信息块：检出目录和分支、此设备和其他设备、`exec` 交付的 env 和变体、关联 Project、Resource，以及参考文档的名称。
+
+在已绑定的 Project 之外，它只打印 global 叠加层；没有可打印的内容时输出为空。它只读取本地 catalog：不发起网络调用，不写入任何内容，遇到需要升级的 catalog 时以 `migration-required` 失败而不是执行升级。
+
+## 把叠加层交付给 Agent
+
+CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种：
+
+- **说明（默认）。** `ctxferry skill bootstrap install` 安装 `ctxferry` Skill，并打印一段简短的托管说明，告诉 Agent 在任何仓库中开始工作时运行 `ctxferry context inject`。添加 `--instructions` 会把这段说明写入 `~/.codex/AGENTS.md`（或 `$CODEX_HOME/AGENTS.md`）和 `~/.claude/CLAUDE.md`（或 `$CLAUDE_CONFIG_DIR/CLAUDE.md`），位于 `<!-- ctxferry:begin -->` 与 `<!-- ctxferry:end -->` 标记之间。文件中的其他内容保持不变。
+- **会话 hook。** `ctxferry hook install claude-code` 把 `ctxferry context inject` 添加为 Claude Code `settings.json` 中的 `SessionStart` hook，保留其他所有设置及其顺序。`--dry-run` 先展示变更，`ctxferry hook uninstall claude-code` 将其移除。`skill bootstrap install --hook` 的效果相同。
+
+两种模式运行同一个命令，因此已绑定克隆的新 worktree 同样会收到叠加层，且不会向仓库写入任何文件。`ctxferry skill bootstrap uninstall` 会移除 Skill、托管说明和 hook。
 
 ## 后续步骤
 
-继续阅读 [Profile、Resource 与 exec](profiles-and-resources.md)，使用已路由的服务和 Secret 运行命令。当共享 Context 需要到达另一台设备时，使用[私有同步](sync.md)。
+继续阅读 [env、Resource 与 exec](env-and-resources.md)，使用服务和 Secret 运行命令。当共享 Context 需要到达另一台设备时，使用[私有同步](sync.md)。

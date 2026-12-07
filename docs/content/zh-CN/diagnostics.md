@@ -14,7 +14,7 @@ title: 诊断与同步状态
 ctxferry doctor --json
 ```
 
-`doctor` 可离线工作，不会初始化缺失的 catalog、迁移 catalog、探测 Resource，或执行实时 Git/Provider 身份验证。即使个别能力缺失或未知，它也会成功返回报告。因此请检查每一项，不要把退出码 0 当作整体健康结论。诊断绝不会输出完整环境。
+`doctor` 可离线工作，不会初始化缺失的 catalog、迁移 catalog、连接 Resource，或执行实时 Git/Provider 身份验证。即使个别能力缺失或未知，它也会成功返回报告。因此请检查每一项，不要把退出码 0 当作整体健康结论。诊断绝不会输出完整环境。
 
 报告中的 `data.observedAt`、`os` 和 `arch` 标识此次观察。使用以下字段选择后续步骤：
 
@@ -30,7 +30,7 @@ ctxferry doctor --json
 | `credentialStorage` | 安全操作系统凭据存储或其安全元数据检查是否可用 | 读取特定业务凭据的权限 |
 | `backgroundSync` | 此存储的状态为 `running`、`installed`、`foreground-only` 或 `unavailable` | 刚刚完成了一次成功同步 |
 | `dependencies` | `git`、`gh`、`infisical` 和 `bw` 是否能在 `PATH` 中解析 | 可选工具已完成身份验证 |
-| `resources` | 本地路由状态和最近记录的 TCP 可达性 | 服务协议或身份；`serviceIdentity` 可以保持 `unknown` |
+| `resources` | 每个 Resource 在此设备上的生效端点及其来源（`override`、`resource`、`parent`、`parent-override`），或 `missing` | 服务是否可达；CtxFerry 从不探测 |
 
 一次成功同步在 24 小时后会在 `lastSync` 中变为 `stale`，与排队变更和已记录同步状态无关。未来时间戳会报告为未知，不会被接受为新鲜。Git 机制线索只报告 SSH agent socket 或元数据令牌环境已配置等事实，不会输出其值。
 
@@ -66,9 +66,8 @@ ctxferry sync status --json
 | --- | --- | --- |
 | 重新检查配置的 Git 可达性和经过身份验证的 GitHub 隐私 | `ctxferry sync check --json` | 只进行网络读取；返回 `check.gitReachable`、`check.privacy`、可用时的稳定身份和 `failure` |
 | 获取并发布共享变更 | `ctxferry sync --json` | 一个有界同步周期；失败时保留本地工作 |
-| 检查生效 Profile 的 Secret，或其中一个 | `ctxferry secret status [alias] --profile <name> --json` | 解析每个绑定，并检查此设备的 Provider 会话和精确条目；不返回值 |
-| 测量一个 Resource 路由 | `ctxferry resource check <name> --json` | 打开一个 TCP 连接，并追加设备本地 Observation |
-| 在不建立连接的情况下检查路由 | `ctxferry resource inspect <name> --json` | 只读取配置意图、本地路由和先前 Observation |
+| 检查 env 在此处交付的 Secret，或其中一个 | `ctxferry secret status [alias] [--variant <name>] --json` | 解析每个绑定，并检查此设备的 Provider 会话和精确条目；不返回值 |
+| 查看 Resource 在此设备上的端点 | `ctxferry resource inspect <name> --json` | 读取共享 URI 和此设备的覆盖；不建立连接 |
 
 对于 `sync check`，`gitReachable: true` 和 `privacy: "private"` 是独立要求。仅 SSH 或 HTTPS 检查成功不能证明隐私。`privacy: "unknown"` 或 `failure: "auth-required"` 表示需要经过身份验证的 GitHub 元数据访问；不要在未经验证的目标上初始化。
 
@@ -80,8 +79,9 @@ ctxferry sync status --json
 | Catalog 需要迁移或具有较新 schema | 此查看器或 CLI 无法安全使用当前 catalog 版本 | 使用匹配的当前 CLI；不要删除或替换 catalog |
 | `project-unbound` 或 `directoryBinding` 不可用 | 没有唯一的本地绑定匹配 | 运行 `project inspect --json` 查看候选项，再有意运行 `project bind --project <slug>` |
 | `ambiguous-checkout` | 显式 `--project` 在此设备上有多个检出目录 | 在目标检出目录或 worktree 内运行命令 |
-| `ambiguous-profile` | 多个 Profile 的分支模式匹配当前分支 | 传入 `--profile`，用 `profile select` 选择一个，或收窄模式 |
-| `ambiguous-config` | 两个 Project 标签对同一个键设置了不同的值 | 在 project、profile 或 local 作用域设置该键 |
+| `ambiguous-variant` | 多个变体的分支模式匹配当前分支 | 传入 `--variant <name>`，或用 `env set --variant <name> --branch …` 收窄模式 |
+| `variant-not-found` | `--variant` 指定的变体在 Project 中不存在 | 选择 `env list` 列出的变体 |
+| `migration-required` | catalog 或某条同步记录需要此 CLI 无法完成的升级，例如包含 `{{` 的字面 `env.*` 值，或两个标签对同一变量设置了不同的值 | 阅读消息，按其说明修正该值后重新运行；或者升级发布该记录的设备 |
 | `sync-disabled` | 未配置同步目标 | 继续本地使用，或按照[私有同步](sync.md)配置 |
 | `enabled` 但没有已确认 head | 首次发布尚未完成 | 检查 `sync preview`，再显式运行 `sync init --preview <id>` |
 | `pending` | 本地工作或不确定的发布等待协调 | 运行 `ctxferry sync`；重试会检查已接受候选是否已存在 |
@@ -90,11 +90,9 @@ ctxferry sync status --json
 | 凭据的 `authentication-required` | 此精确设备/Provider 没有可用会话 | 按照[凭据](credentials.md)中 Provider 特定流程登录，再重新运行 `secret status` |
 | `secret-unavailable` | 精确后端条目缺失、访问被拒绝或没有可用值 | 验证定位器和 Provider 权限；不要替换为相似条目 |
 | `binding-missing` 或 `binding-conflict` | 模板引用的 SecretBinding 不存在，或其记录处于冲突中 | 用 `secret bind` 绑定别名，或在 Sync 中解决冲突；参见[凭据](credentials.md) |
-| `invalid-template` | Profile 环境占位符未知，或指向缺失的 Resource 字段 | 用 `profile env set` 修正模板 |
-| `route-missing` 或 `route-ambiguous` | 被渲染的 Resource 没有端点，或有多个端点但没有本地路由 | 用 `resource route <name> <endpoint>` 设置此设备的路由 |
-| `device-tag-missing` | Resource 需要此设备缺少的设备标签 | 检查 `resource inspect`；仅当设备确实满足条件时才用 `device tag add` 添加标签。Windows 和 WSL 是不同的设备 |
-| 不可达的 Observation | 路由最近一次 TCP 检查失败 | 修复此设备的端点、代理或网络后重新运行 `resource check`；检查从不阻止 `exec` |
-| `execution-definition-changed` | Profile 的某个被审查字段发生变化 | 运行 `trust preview`，比较列出的变化，并在此设备上启用确切的新预览 |
+| `invalid-template` | env 占位符未知，或指向 Resource 端点缺少的字段 | 用 `env set` 修正模板，或给 Resource 一个包含该字段的 URI |
+| `endpoint-missing` | 被渲染的 Resource 在此设备上没有端点 | 用 `resource add <name> --endpoint <uri>` 设置，或用 `resource override <name> <uri>` 设置此设备的端点 |
+| `execution-definition-changed` | env 的某个被审查字段发生变化，或升级改变了信任格式 | 运行 `trust preview`，比较列出的变化，并在此设备上启用确切的新预览 |
 | `approval-required` | 命令使用了每次运行确认的 Secret，且没有终端可以询问 | 由人运行 `trust grant <token>`，然后重复相同命令 |
 | `conflict` | 一条或多条记录具有保留的 base/local/remote 版本 | 按照[解决记录冲突](recovery.md#解决记录冲突)处理 |
 | `branch-exists` | 首次初始化发现同步分支已存在 | 检查并验证该 Workspace；要加入它，使用全新数据根目录，不要覆盖分支 |

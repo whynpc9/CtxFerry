@@ -15,7 +15,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-The window starts at 1280×800 and supports a compact 1024×680 layout. The compact layout uses an icon rail and keeps Configuration, Conflict and Backup confirmations in a pinned action bar outside the scrolling page.
+The window starts at 1280×800 and supports a compact 1024×680 layout. The compact layout uses an icon rail and keeps env, Conflict and Backup confirmations in a pinned action bar outside the scrolling page.
 
 To inspect an isolated Workspace, set the same data root for the CLI and desktop:
 
@@ -48,40 +48,39 @@ The Bound Projects card shows real local directories and flags unavailable paths
 
 *Home in the example workspace. The Conflicts tile opens the queue filtered to the one record that needs a decision.*
 
-## Projects and Configuration
+## Projects and Environment
 
 Projects are grouped by subscription and then name. An unsubscribed Project retains its identity and offers `ctxferry project subscribe`; the app never substitutes another writable target.
 
-A subscribed Project overview lists its local Checkouts. Select the exact Checkout before changing its saved Profile. A Profile change shows the affected Checkout before saving, then reloads Configuration and Context.
+A subscribed Project overview lists its local Checkouts and its topology. The selected Checkout's Git branch decides which env variant applies there.
 
-Configuration provides:
+Environment provides:
 
-- effective values with the scope that supplies each one;
-- the scopes each value overrides, in global → tag → project → profile → local order;
-- an explicit writing scope (Global, Project, the Checkout's Profile, or Local);
-- a review of the change and its publication effect before saving, and new keys or Profiles;
-- a Written / Read back / Published receipt.
+- the branch read from the selected Checkout and the variant `exec` applies there, with a warning when several variants match;
+- the base env and each variant with its branch patterns, one template per row;
+- add, edit and remove for entries, branch patterns and whole variants, each with a review of the change before saving, and a Written / Read back / Published receipt;
+- a read-only preview of the private AGENTS.md overlay: the overlay documents that apply and the exact Markdown `ctxferry context inject` prints for this Checkout.
 
-Only the Local scope stays on this device, so another device can override a shared value locally in ways this device cannot see. A shared write is queued locally until a confirmed sync includes it.
+The env is shared with every device of the Project. A write is queued locally until a confirmed sync includes it, and it changes the reviewed execution definition, so devices with secret delivery enabled review trust again.
 
-Context lists documents by name and scope for the selected Checkout and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose, endpoint and tags, and each opens in Resources & routes.
+Context lists documents by name and scope for the selected Checkout, marks overlay documents, and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose and endpoint, and each opens in Resources & endpoints.
 
-![Configuration review for removing the local override on atlas-api](assets/desktop-configuration-preview.png)
+![Review of removing a variant entry on atlas-api, naming the base value that applies afterwards](assets/desktop-environment-preview.png)
 
-*Removing the local override is still a review here. It names the scope that supplies the value afterwards.*
+*Removing a variant's entry is a review first. It names the base env value that applies afterwards.*
 
 ## Catalog
 
 Catalog links four tools with an explicit subscribed-Project scope:
 
-- **Resources & routes:** configured endpoints, tags and required device tags, local overrides, per-device routes and observations, and confirmed TCP probes. Unknown evidence remains unknown, especially for another device.
-- **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the Profiles that use them; new bindings; and separate authentication, entry-readability and route checks on this device. Secret values never enter drafts, results or copied commands.
+- **Resources & endpoints:** each Resource's shared service URI, the endpoint this device uses and where it comes from, attributes, the template fields to use in env, and an editor for this device's endpoint override. The app never probes a service.
+- **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the env or variants that use them; new bindings; and separate authentication, entry-readability and endpoint checks on this device. Secret values never enter drafts, results or copied commands.
 - **Skills:** approved pins, installed receipts, candidate selection, install/update/rollback/recovery previews, and per-file diffs. A drifted file offers both installed-to-local drift and installed-to-candidate comparisons. Drift blocks confirmation until reconciled and rescanned.
 - **Run artifacts:** run/source/content filters, provenance, full digests, content availability and metadata-only explanations. Available bytes can be verified and exported to a new file.
 
 The device-wide Skill catalog remains available without a Project. Related links from a Project supply its ID automatically, and Back restores the originating Project section and selection.
 
-![Catalog showing Resources and environments, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
+![Catalog showing Resources and endpoints, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
 
 *With atlas-api selected, Catalog opens each tool in that Project’s scope.*
 
@@ -109,11 +108,11 @@ Conflict resolution compares base, local and remote evidence. Keep a whole side,
 
 ## Backup contents and recovery
 
-Every backup includes the Workspace and shared catalog records, shared Context and Configuration, Skill pins and sources, queue state, and confirmed Git history when present. Local-only bindings, overrides, routes, observations, subscriptions, run records and available artifact bytes are included only with the single local-only option.
+Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Local-only bindings, endpoint overrides, subscriptions, run records and available artifact bytes are included only with the single local-only option.
 
 Provider-held credential values, provider sessions, Git authentication and execution trust are never included. Skill installation receipts and installed Skill files are also excluded.
 
-Backups are plaintext. Context, Configuration, Skill sources and Git history can contain embedded secrets, so review the original content rather than relying on a manifest. The receipt identifies the destination, `manifest.json`, catalog SHA-256, included scope and source snapshot. [Recovery](recovery.md) provides the restore commands and required flags.
+Backups are plaintext. Context, env templates, Skill sources and Git history can contain embedded secrets, so review the original content rather than relying on a manifest. The receipt identifies the destination, `manifest.json`, catalog SHA-256, included scope and source snapshot. [Recovery](recovery.md) provides the restore commands and required flags.
 
 ## Validation and native capture
 

@@ -7,8 +7,8 @@ English · [简体中文](zh-CN/credentials.md)
 CtxFerry stores and synchronizes credential **references**, not credential
 values. A named provider describes one vault connection; a SecretBinding points
 an alias at one exact entry. Each device authenticates to its providers itself,
-and each device approves a Profile in a repository before `exec` delivers
-values.
+and each device approves a Project's env in a repository before `exec`
+delivers values.
 
 ## Add a provider
 
@@ -45,16 +45,17 @@ ctxferry secret list
 
 A binding without `--resource` is a **standalone** credential, such as an API
 key, referenced as `{{secret.<alias>}}`. With `--resource <name>` it belongs to
-that [Resource](profiles-and-resources.md) and is referenced as
+that [Resource](env-and-resources.md) and is referenced as
 `{{secret.<resource>:<alias>}}`; a Resource can carry several aliases, such as
 `app` and `admin`. A child Resource without a binding of an alias uses its
 parent's. Bindings sync to the Project's other devices; the value never
 leaves the provider.
 
-Reference a binding from a Profile env template to deliver it:
+Reference a binding from an [env template](env-and-resources.md#set-the-env)
+to deliver it:
 
 ```sh
-ctxferry profile env set OPENAI_API_KEY '{{secret.openai}}' --profile dev
+ctxferry env set OPENAI_API_KEY '{{secret.openai}}'
 ```
 
 `--confirm-each-run` marks a binding that every run must approve, such as an
@@ -73,7 +74,7 @@ selected field (all fields by default), keyed by the field name under the
 `--from` location, and binds it with the lowercased field name as alias
 (`DATABASE_URL` becomes `database_url`). Fields whose aliases would collide
 are refused before anything is created. `--resource` attaches the bindings to a Resource and `--set-env` also maps each field in the
-active Profile's env. Entries are created only when absent. If a batch fails
+Project's env, or in a variant's env with `--variant <name>`. Entries are created only when absent. If a batch fails
 part-way, the error lists the fields already created in `error.details.created`;
 run the import again with `--recover <field>` to verify an existing entry
 against the file and bind it.
@@ -150,17 +151,17 @@ child environment.
 
 ```sh
 ctxferry secret status --json
-ctxferry secret status app-db:password --profile staging --json
+ctxferry secret status app-db:password --variant staging --json
 ```
 
-Without an alias, `secret status` checks every binding the effective Profile's
-env references; with one, only that binding. `secret list` reads catalog
+Without an alias, `secret status` checks every binding the env references,
+with the variant that applies here (or `--variant <name>`); with one, only that binding. `secret list` reads catalog
 metadata and contacts no provider. Treat the returned facts independently:
 
 | Field | What it establishes |
 | --- | --- |
 | `binding` | The reference resolved to this SecretBinding |
-| `routeStatus` | The route of the binding's Resource on this device |
+| `endpointStatus` | Whether the binding's Resource has an endpoint on this device |
 | `authenticated` | The provider authentication check succeeded; `null` means unknown |
 | `entryRetrievable` | The exact entry could be read; no value is returned |
 | `authentication`, `capabilities` | Method-specific login details and offline or execution capabilities |
@@ -173,28 +174,30 @@ returns its error with the report in `error.details`. `binding-missing`,
 
 ## Execution trust
 
-`exec` delivers secrets only when this device trusts the effective Profile in
-this repository. Preview the definition, inspect it, then enable exactly that
-preview:
+`exec` delivers secrets only when this device trusts the Project's env, with
+the variant that applies, in this repository. Preview the definition, inspect
+it, then enable exactly that preview:
 
 ```sh
-ctxferry trust preview --profile dev --json
-ctxferry trust enable --profile dev --preview <preview>
+ctxferry trust preview --json
+ctxferry trust enable --preview <preview>
+ctxferry trust enable --variant dameng --preview <preview>
 ```
 
-Trust is keyed by device, Profile and repository: every worktree of one Git
-clone shares it, while another clone of the same repository needs its own
-approval. The reviewed definition covers the Profile's env templates, the
-effective `env.*` values and which of them are literal text (listed in
-`literal`), the Project subdirectory and every SecretBinding the
-Profile can deliver, with its Resource, trust mode, provider and locator. The
+Trust is keyed by device, Project, variant (empty for the base env) and
+repository: every worktree of one Git clone shares it, while another clone of
+the same repository needs its own approval. The reviewed definition covers the
+effective env templates, the Project subdirectory and every SecretBinding the
+env can deliver, with its Resource, trust mode, provider and locator. The
 state is `not-enabled`, `enabled`, `execution-definition-changed` or
-`not-required` when the Profile delivers no secrets. For a changed definition,
+`not-required` when the env delivers no secrets. For a changed definition,
 compare `definition`, `enabled` and the named `changes`.
 
 `enable` returns `preview-stale` if the definition changed after the preview.
 After a synchronized or local change to a reviewed field, `exec` stops with
 `execution-definition-changed` until this device previews and enables it again.
+Upgrading to schema v16 changes the trust format, so each device enables trust
+once more after the upgrade.
 Trust records never sync and are not included in backups.
 
 ### Confirm each run
@@ -215,7 +218,7 @@ sync. A declined prompt reports `approval-denied`.
 
 ## What the child receives
 
-`exec` resolves only the bindings the Profile env and `--use` reference. The
+`exec` resolves only the bindings the env and `--use` reference. The
 child receives a neutral base environment plus the rendered variables, not
 provider tokens, Git authentication or the caller's whole environment. Values
 stay in memory for the invocation and are not cached. Each value, and each
@@ -224,4 +227,4 @@ CtxFerry forwards.
 
 The program can still read, encode, print or exfiltrate every value it
 receives. Output replacement is not a guarantee and `exec` is not OS
-isolation. See [Profiles, Resources and exec](profiles-and-resources.md).
+isolation. See [Env, Resources and exec](env-and-resources.md).

@@ -1,13 +1,14 @@
 ---
-title: Context documents and configuration
+title: Context documents and the private AGENTS.md overlay
 ---
 
 English · [简体中文](zh-CN/context.md)
 
 Context documents hold notes, conventions and runbooks that do not belong in
-the repository. Configuration holds preferences and plain environment
-variables. Both resolve by scope, read the local catalog, and work offline
-without a credential provider.
+the repository. Overlay documents are your private `AGENTS.md`: personal
+working agreements that agents receive at the start of every session, without
+committing them to the repository. Documents resolve by scope, read the local
+catalog, and work offline without a credential provider.
 
 ## Write a document
 
@@ -60,14 +61,15 @@ results to 100 entries, with a cursor for more.
 
 - `project`: ID, slug, summary and tags;
 - `environment`: this device, its tags, OS and architecture, the working
-  directory, the Git branch, and the active Profile with where it came from;
+  directory, the Git branch, and the env variant that applies with why;
 - `topology`: this Project's local checkouts and each link with its local
   path, `not-checked-out` or `not-subscribed`;
-- `preferences`: effective `workflow.*` and `agent.*` values with their scope;
-- `profiles`: each Profile with its branch patterns and the Resources and
-  secrets it references;
-- indexes of `resources` (name, tags, route status, purpose) and `documents`
-  (name, scope, title, summary).
+- `execution`: the names of the base env entries, and each variant with its
+  branch patterns and the Resources and secrets it references;
+- `devices`: the Workspace's other devices with their tags, OS and
+  architecture, for work this device cannot do;
+- indexes of `resources` (name, parent, endpoint on this device, purpose) and
+  `documents` (name, scope, title, summary, and whether it is an overlay).
 
 It never includes document bodies. A page is limited to 8192 bytes, including
 its envelope. When it reports `truncated: true`, continue the indexes with the
@@ -77,14 +79,13 @@ cursor:
 ctxferry context show --cursor <nextCursor> --json
 ```
 
-On a crowded page, long text is shortened and Profiles keep only their names.
-If they still do not fit, `profilesOmitted` counts the Profiles left off;
-`ctxferry profile list` shows them all.
+On a crowded page, long text is shortened and variants keep only their
+names. If they still do not fit, `variantsOmitted` counts the variants left
+off; `ctxferry env list` shows them all.
 
-`--explain` lists every scope that sets each preference, and `--profile <name>`
-shows another Profile as active for one call. After configuring sync, add
-`--sync` to `show`, `get` or `search` to wait for a successful sync before
-reading.
+`--variant <name>` shows another variant as active for one call. After
+configuring sync, add `--sync` to `show`, `get` or `search` to wait for a
+successful sync before reading.
 
 ## Replace or delete safely
 
@@ -110,42 +111,65 @@ importing. An import rescans the bytes it saves and refuses a file with
 findings unless you accept each field with `--accept-field <name>`. The name
 defaults to the file name.
 
-## Configuration
+## The private AGENTS.md overlay
 
-Configuration keys resolve through five scopes, a later scope overriding an
-earlier one:
-
-**`global` → `tag:<name>` → `project` → `profile:<name>` → `local`**
+Mark a document `--overlay` to have agents receive its whole body at the start
+of every session, as if it were part of the repository's `AGENTS.md`:
 
 ```sh
-ctxferry config set workflow.test "go test ./..."
-ctxferry config set agent.review "two reviewers" --scope global
-ctxferry config set env.LOG_LEVEL debug --scope profile:dev
-ctxferry config set agent.model fast --scope local
-ctxferry config set workflow.limits '{"parallel":4}' --json
-ctxferry config show --explain
-ctxferry config unset agent.model --scope local
+ctxferry context put t3-workflow --overlay --scope global --file ~/notes/t3-workflow.md
+ctxferry context put gitlab-review --overlay --scope tag:gitlab-internal \
+  --body "No review bot here: run an independent local review before pushing."
+ctxferry context put visual-verify --overlay \
+  --body "Verify rendering changes on macOS with computer use."
+ctxferry context put subscriptions --overlay --scope global --local \
+  --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ```
 
-| Key | Use |
-| --- | --- |
-| `workflow.*`, `agent.*` | Preferences for people and agents; `context show` lists them. |
-| `env.<NAME>` | A plain environment variable that `exec` delivers. |
+Use overlays for personal habits, model and review preferences, and Project
+facts you would not commit. Keep longer material as reference documents
+without `--overlay`; agents find those by name with `context get`. A
+replacement keeps the overlay setting unless you pass it again;
+`--overlay=false` makes a document a reference document again.
 
-`--scope` defaults to `project`. Values are strings; with `--json`, a value
-that is valid JSON is stored as JSON. A value is at most 16 KiB and one scope's
-record at most 64 KiB. Values that look like credentials fail with
-`secret-detected`. When two of a Project's tags set a key differently and no
-higher scope decides it, `config show` reports `ambiguous-config`.
+`ctxferry context inject` prints the overlay for the current directory:
 
-`config show` reports each effective value with its scope; `--explain` adds the
-lower scopes it overrides. Global, tag, Project and Profile configuration sync;
-the `local` scope stays on this device. Profiles themselves, their branch
-patterns and env templates are described in
-[Profiles, Resources and exec](profiles-and-resources.md).
+1. overlay documents of the global scope, then each of the Project's tags in
+   order, then the Project. Within a scope, synced documents come before
+   `--local` ones, ordered by name;
+2. a short `## CtxFerry` block of live facts: the checkout and branch, this and
+   the other devices, the env and variants `exec` delivers, linked Projects,
+   Resources and the names of reference documents.
+
+Outside a bound Project it prints only global overlays, and with nothing to
+print its output is empty. It reads the local catalog only: it makes no
+network call, writes nothing, and fails with `migration-required` rather than
+upgrading a catalog.
+
+## Deliver the overlay to agents
+
+CtxFerry never installs a hook without being asked. Choose one of two modes:
+
+- **Instructions (default).** `ctxferry skill bootstrap install` installs the
+  `ctxferry` Skill and prints a short managed block that tells agents to run
+  `ctxferry context inject` at the start of work in any repository. Add
+  `--instructions` to write the block into `~/.codex/AGENTS.md` (or
+  `$CODEX_HOME/AGENTS.md`) and `~/.claude/CLAUDE.md` (or
+  `$CLAUDE_CONFIG_DIR/CLAUDE.md`), between `<!-- ctxferry:begin -->` and
+  `<!-- ctxferry:end -->` markers. Your other text is left as it is.
+- **Session hook.** `ctxferry hook install claude-code` adds
+  `ctxferry context inject` as a `SessionStart` hook in Claude Code's
+  `settings.json`, keeping every other setting and its order. `--dry-run`
+  shows the change first, and `ctxferry hook uninstall claude-code` removes
+  it. `skill bootstrap install --hook` does the same.
+
+Both modes run the same command, so a new worktree of a bound clone gets the
+overlay too, with no file written into the repository.
+`ctxferry skill bootstrap uninstall` removes the Skill, the managed blocks and
+the hook.
 
 ## Next steps
 
-Continue to [Profiles, Resources and exec](profiles-and-resources.md) to run
-commands with routed services and secrets. Use [Private sync](sync.md) when
+Continue to [Env, Resources and exec](env-and-resources.md) to run
+commands with services and secrets. Use [Private sync](sync.md) when
 shared Context should reach another device.

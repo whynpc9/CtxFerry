@@ -3,6 +3,10 @@
 [ADR 0002](../adr/0002-profile-environments-and-topology.md) replaced
 UUID-addressed Project notes and agent-disclosure modes with named documents in
 scopes. Disclosure policy and the Task index are gone.
+[ADR 0003](../adr/0003-private-agents-overlay-and-minimal-execution.md) added
+overlay documents (`overlay: true`), which `context inject` prints whole at
+agent session start, global scope first, then tags, then the Project; synced
+before local within a scope, then by name.
 
 ## Names and scopes
 
@@ -44,8 +48,9 @@ names, titles, summaries and bodies. Documents of unsubscribed Projects are not
 indexed.
 
 `show` is the agent landing page. It never returns bodies. Page 1 contains the
-Project, environment, topology, preferences and Profiles, followed by Resource
-and document indexes. The combined response is limited to 8192 emitted bytes,
+Project, environment (with the env variant that applies), topology, the
+execution index (env names and variants) and the other devices, followed by
+Resource and document indexes. The combined response is limited to 8192 emitted bytes,
 including the JSON envelope and newline or the text rendering. Index fields are
 shortened at UTF-8 boundaries. Complete index entries are then removed until
 the page fits. `truncated: true` and `nextCursor` indicate more entries, and

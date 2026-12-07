@@ -10,11 +10,11 @@ title: 跨设备私有同步
 
 使用专用的私有仓库，不要使用业务源码仓库。任何能够读取同步仓库的人或设备，都可以读取整个已发布 Workspace，与 Project 订阅无关。私有仓库访问权限不等于端到端内容加密。
 
-类型化导出包括 Project 及其远程地址、标签和关联，设备摘要（名称、操作系统、架构和标签），共享配置和 Profile，Context 文档，Resource，凭据引用，共享 Skill pin 和组，以及显式批准的 Artifact 记录和对象。尤其要注意：
+类型化导出包括 Project 及其远程地址、标签、关联、env 和变体，设备摘要（名称、操作系统、架构和标签），命名 Provider，Context 文档（包括叠加层），Resource，凭据引用，共享 Skill pin 和组，以及显式批准的 Artifact 记录和对象。尤其要注意：
 
 - Context 文档会发布其**完整正文**，除非它是用 `--local` 写入的。
 - SecretBinding 包含 Provider 和定位器元数据，绝不包含凭据值或 Provider 会话。
-- 本地文档和 Resource、`local` 配置作用域、Checkout 路径和绑定、设备路由、TCP Observation、Profile 选择、执行信任和授权、SQLite 文件、索引、凭据存储和身份验证材料都会被排除。
+- 本地文档和 Resource、Checkout 路径和绑定、端点覆盖、执行信任和授权、SQLite 文件、索引、凭据存储和身份验证材料都会被排除。
 - Git 历史保留已发布明文，包括后来从当前快照删除的内容。
 
 扫描和允许列表无法发现粘贴到散文或 Artifact 中的所有凭据。发布前请检查原始共享材料。不能托管在 GitHub 上的内容必须保持 local-only。
@@ -77,9 +77,9 @@ ctxferry project list --all --json
 
 `join` 验证仓库身份和隐私，要求同步分支已存在，暂存并验证共享 catalog，然后在一个事务中采用其 Workspace 身份并创建新的本地 Device ID。分支缺失、权限失败、404 或不完整响应都不会被视为空 Workspace。
 
-如果 Workspace 最后由引入 Profile 环境之前的 CtxFerry 版本发布，`join` 会以 `migration-required` 失败。请升级一台已拥有该 Workspace 的设备，并在其上运行一次 `ctxferry sync`。这次同步会发布转换后的 catalog，之后 `join` 即可成功。
+如果 Workspace 最后由较旧的 CtxFerry 版本（例如带有 Configuration 和 Profile 的版本）发布，`join` 会以 `migration-required` 失败。请升级一台已拥有该 Workspace 的设备，并在其上运行一次 `ctxferry sync`。这次同步会发布转换后的 catalog，之后 `join` 即可成功。
 
-升级后的设备只会转换它已有的 catalog。如果仍使用旧版本的设备在此之后发布了 Project 拓扑或凭据映射，升级后设备上的 `sync` 也会以 `migration-required` 失败，以免丢失这些更改。请先升级发布这些更改的设备，并在其上运行 `ctxferry sync`。
+升级后的设备只会转换它已有的 catalog。如果仍使用旧版本的设备在此之后发布了 Configuration 或 Profile，升级后设备上的 `sync` 也会以 `migration-required` 失败，以免丢失这些更改。请先升级发布这些更改的设备，并在其上运行 `ctxferry sync`。
 
 订阅控制本地索引、显示、Skill 投影和 Artifact 访问，不控制仓库访问。完整且经过验证的基线仍可用于同步。发现和更改本地订阅：
 

@@ -84,13 +84,13 @@ name, scope or revision; the document keeps those. For example:
 
 `"deleted": true` resolves to a deletion instead. The resolution stays shared.
 Security-relevant references, purposes,
-Profile env templates, sensitivity, and Skill pins always require an explicit
+env templates, sensitivity, and Skill pins always require an explicit
 choice; clocks and Git text merges do not choose a winner.
 
 Unrelated records continue to sync. Pending records connected by Project,
-Resource, credential, configuration, or Skill dependencies
+Resource, credential, provider, or Skill dependencies
 form publication units, so a conflicted member can hold its dependent records.
-A pending Profile is in the same unit as the pending Resources and
+A pending Project is in the same unit as the pending Resources and
 SecretBindings its env templates name.
 `data.blocked` in sync status names the record and reason. A Project slug or
 Project-summary uniqueness collision, a Context document name already
@@ -155,8 +155,8 @@ ctxferry workspace backup --to /protected/ctxferry-device-backup \
   --include-local-only --json
 ```
 
-This adds local-only records, checkout bindings, local configuration, Profile
-selections, subscriptions, Resource routes and Observations, and local artifact
+This adds local-only records, checkout bindings, subscriptions, Resource
+endpoint overrides, and local artifact
 manifests and verified payloads. Both modes exclude credential stores, provider
 sessions, Git authentication, and execution trust. Secret references and
 user-authored prose, provenance, or artifact payloads can still contain sensitive

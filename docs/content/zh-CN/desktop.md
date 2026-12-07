@@ -15,7 +15,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-窗口以 1280×800 启动，并支持 1024×680 的紧凑布局。紧凑布局使用图标栏，并将 Configuration、Conflict 和 Backup 确认保留在滚动页面之外的固定操作栏中。
+窗口以 1280×800 启动，并支持 1024×680 的紧凑布局。紧凑布局使用图标栏，并将 env、Conflict 和 Backup 确认保留在滚动页面之外的固定操作栏中。
 
 要检查隔离的 Workspace，请为 CLI 和桌面应用设置相同数据根目录：
 
@@ -48,40 +48,39 @@ Bound Projects 卡片显示真实本地目录，并标记不可用路径。此�
 
 *示例 Workspace 中的 Home。Conflicts 磁贴打开队列，并筛选出需要决定的那一条记录。*
 
-## Projects 和 Configuration
+## Projects 和 Environment
 
 Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保留其身份，并提供 `ctxferry project subscribe`；应用绝不会改用另一个可写目标。
 
-已订阅 Project 的概览列出其本地 Checkout。更改已保存 Profile 前，先选择精确的 Checkout。Profile 变更在保存前显示受影响的 Checkout，保存后重新加载 Configuration 和 Context。
+已订阅 Project 的概览列出其本地 Checkout 和拓扑。所选 Checkout 的 Git 分支决定在那里生效的 env 变体。
 
-Configuration 提供：
+Environment 提供：
 
-- 有效值及提供每个值的作用域；
-- 每个值覆盖的作用域，按 global → tag → project → profile → local 排序；
-- 显式的写入作用域（Global、Project、Checkout 的 Profile 或 Local）；
-- 保存前对变更及其发布影响的审查，以及新建键或 Profile；
-- Written / Read back / Published 回执。
+- 从所选 Checkout 读取的分支，以及 `exec` 在那里应用的变体；多个变体匹配时会给出警告；
+- 基础 env 和每个变体及其分支模式，每行一个模板；
+- 对条目、分支模式和整个变体的添加、编辑和删除，每次保存前都会审查变更，并给出 Written / Read back / Published 回执；
+- 私有 AGENTS.md 叠加层的只读预览：生效的叠加层文档，以及 `ctxferry context inject` 为此 Checkout 打印的确切 Markdown。
 
-只有 Local 作用域保留在此设备上，因此另一台设备可以在本地覆盖共享值，而此设备无法看到这些覆盖。共享写入先进入本地队列，直到某次已确认的同步包含它。
+env 与 Project 的每台设备共享。写入先进入本地队列，直到某次已确认的同步包含它；它还会改变被审查的执行定义，因此已启用 Secret 交付的设备需要重新审查信任。
 
-Context 按名称和作用域列出所选 Checkout 的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途、端点和标签，每一项都可以在 Resources & routes 中打开。
+Context 按名称和作用域列出所选 Checkout 的文档，标记叠加层文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途和端点，每一项都可以在 Resources & endpoints 中打开。
 
-![移除 atlas-api 的本地覆盖时的 Configuration 审查](../assets/desktop-configuration-preview.png)
+![在 atlas-api 上移除变体条目的审查，指出之后生效的基础值](../assets/desktop-environment-preview.png)
 
-*此处移除本地覆盖仍处于审查阶段。它会指出之后提供该值的作用域。*
+*移除变体的条目时先进入审查。它会指出之后生效的基础 env 值。*
 
 ## Catalog
 
 Catalog 将四种工具连接到显式的已订阅 Project 范围：
 
-- **Resources & routes：**配置的端点、标签和必需的设备标签、本地覆盖、按设备划分的路由和观察，以及已确认的 TCP 探测。未知证据保持未知，尤其是其他设备的证据。
-- **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 Profile；新建绑定；以及此设备上独立的身份验证、条目可读性和路由检查。Secret 值绝不会进入草稿、结果或复制的命令。
+- **Resources & endpoints：**每个 Resource 的共享服务 URI、此设备使用的端点及其来源、属性、可在 env 中使用的模板字段，以及此设备端点覆盖的编辑器。应用从不探测服务。
+- **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 env 或变体；新建绑定；以及此设备上独立的身份验证、条目可读性和端点检查。Secret 值绝不会进入草稿、结果或复制的命令。
 - **Skills：**已批准 pin、安装回执、候选项选择、安装/更新/回滚/恢复预览，以及逐文件 diff。发生漂移的文件同时提供 installed-to-local 漂移和 installed-to-candidate 比较。漂移在协调并重新扫描前会阻止确认。
 - **Run artifacts：**运行/来源/内容筛选、来源信息、完整摘要、内容可用性和仅元数据说明。可用字节可以验证并导出为新文件。
 
 设备级 Skill catalog 在没有 Project 时仍可使用。从 Project 进入的相关链接会自动提供其 ID，Back 恢复来源 Project 区域和选择。
 
-![Catalog 显示 atlas-api 的 Resources and environments、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
+![Catalog 显示 atlas-api 的 Resources and endpoints、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
 
 *选择 atlas-api 后，Catalog 在该 Project 范围内打开每个工具。*
 
@@ -109,11 +108,11 @@ Sync 有三个区域：
 
 ## Backup 内容和恢复
 
-每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Configuration、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。只有选择单一的 local-only 选项时，才会包含仅限本地的绑定、覆盖、路由、观察、订阅、运行记录和可用 Artifact 字节。
+每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。只有选择单一的 local-only 选项时，才会包含仅限本地的绑定、端点覆盖、订阅、运行记录和可用 Artifact 字节。
 
 Provider 持有的凭据值、Provider 会话、Git 身份验证和执行信任绝不包含在内。Skill 安装回执和已安装 Skill 文件也被排除。
 
-备份是明文。Context、Configuration、Skill 来源和 Git 历史可能包含嵌入的 Secret，因此请检查原始内容，而不是只依赖 manifest。回执标识目标、`manifest.json`、catalog SHA-256、包含范围和源快照。[恢复](recovery.md)提供恢复命令和必需参数。
+备份是明文。Context、env 模板、Skill 来源和 Git 历史可能包含嵌入的 Secret，因此请检查原始内容，而不是只依赖 manifest。回执标识目标、`manifest.json`、catalog SHA-256、包含范围和源快照。[恢复](recovery.md)提供恢复命令和必需参数。
 
 ## 验证和原生截图
 

@@ -8,13 +8,13 @@ You use Claude Code, Codex, Cursor or Pi on two machines against the same
 source project. Some private environment notes and agent instructions do not
 belong in source Git, and an API credential should not be pasted into agent
 chat. CtxFerry lets each agent discover the context you write and run commands
-with a Profile environment whose secrets come from your vault, while you keep
+with an env whose secrets come from your vault, while you keep
 control of publication, provider login and execution trust.
 
 In this walkthrough, a human creates one shared note and one standalone API
 credential reference on device A. A coding agent then finds that note and runs
 a command that uses the token without handling it. Private sync carries the
-note, the Profile and the credential reference to device B, where the human
+note, the env and the credential reference to device B, where the human
 establishes local login and trust before the agent repeats the workflow.
 
 ![Two device-local CtxFerry workspaces synchronize approved plaintext records through a private Git repository. Checkout paths, provider sessions, and execution trust stay local; credential values come directly from the external provider on each device.](assets/tutorial-flow.png)
@@ -79,13 +79,16 @@ This puts the Skill in `~/.agents/skills/ctxferry`, which Codex, Cursor and Pi
 read, and links `~/.claude/skills/ctxferry` to it for Claude Code
 (`CLAUDE_CONFIG_DIR` selects a custom Claude Code directory). It is the same
 layout `npx skills add -g` produces, and it leaves your instruction files
-untouched. Start a new agent session after installation so it can discover the
-Skill.
+untouched: it only prints a short block you can add to them. Rerun it with
+`--instructions` to write that block, or with `--hook` to load your
+[private AGENTS.md overlay](context.md#the-private-agentsmd-overlay) through a
+Claude Code session hook. Start a new agent session after installation so it
+can discover the Skill.
 
 **Agent:** from the `atlas-api` checkout, ask:
 
 ```text
-Use CtxFerry to inspect this checkout. Tell me which context documents and Profiles are available.
+Use CtxFerry to inspect this checkout. Tell me which context documents and env entries are available.
 ```
 
 The Skill directs the agent to begin with:
@@ -94,7 +97,7 @@ The Skill directs the agent to begin with:
 ctxferry context show --json
 ```
 
-At this point the Project exists but has no documents or Profiles. If the
+At this point the Project exists but has no documents or env. If the
 agent cannot find `ctxferry`, fix `PATH` in its environment rather than pasting
 context into chat.
 
@@ -190,7 +193,7 @@ cd /path/to/atlas-api
 python3 tools/demo_api.py serve
 ```
 
-### Bind the credential and deliver it through a Profile
+### Bind the credential and deliver it through the env
 
 **Human:** in the original terminal, describe the provider once, bind the
 token's entry, and map it into the Project's environment:
@@ -199,14 +202,13 @@ token's entry, and map it into the Project's environment:
 ctxferry provider add team --provider infisical --method universal-auth \
   --backend-project <infisical-project-id> --environment dev
 ctxferry secret bind demo-token --from 'infisical://team#DEMO_API_TOKEN'
-ctxferry profile env set DEMO_API_TOKEN '{{secret.demo-token}}'
+ctxferry env set DEMO_API_TOKEN '{{secret.demo-token}}'
 ```
 
 `infisical://team#DEMO_API_TOKEN` names the key `DEMO_API_TOKEN` at path `/` in
-the provider's default backend project and environment. Because the Project
-has no Profile yet, `profile env set` creates one named `default`, which every
-checkout uses until you define others. These commands record references and do
-not read the entry's value.
+the provider's default backend project and environment. The env belongs to the
+Project, so every checkout and device uses it. These commands record references
+and do not read the entry's value.
 
 **Human:** authenticate this device and inspect state without revealing the
 value. Supply `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` through your
@@ -222,7 +224,7 @@ The status should report successful authentication and a retrievable entry for
 credential store; it does not synchronize it.
 
 Before the first run that delivers the token, the human reviews and enables the
-Profile on this device:
+Project's env on this device:
 
 ```sh
 ctxferry trust preview
@@ -286,10 +288,9 @@ ctxferry sync status
 Confirm `state: "synced"` and a `head` in the result. The initial
 `lastSyncAt` can be `null`.
 
-The export includes the shared Context body, the `default` Profile, the
+The export includes the shared Context body, the Project with its env, the
 provider settings and the SecretBinding locator. It excludes the token value,
-provider session, checkout binding and path, Profile selection and execution
-trust. Published Context is plaintext and remains in repository history even
+provider session, checkout binding and path, and execution trust. Published Context is plaintext and remains in repository history even
 after later deletion.
 
 **Human on device B:** install the same CLI and make its own source checkout
@@ -326,7 +327,7 @@ ctxferry trust enable --preview <device-b-trust-preview-token>
 ```
 
 The trust preview begins as `not-enabled` even though device A enabled the
-same Profile. Login and trust do not synchronize; every device makes these
+same env. Login and trust do not synchronize; every device makes these
 decisions locally, once per repository clone.
 
 ## 5. Ask the agent on device B to repeat the workflow
@@ -354,7 +355,7 @@ ctxferry exec --json -- python3 tools/demo_api.py check
 ```
 
 You should see the same private note and another successful response with
-`Bearer [REDACTED]`. The Project, Profile and credential reference match device
+`Bearer [REDACTED]`. The Project, its env and the credential reference match device
 A; the Device ID, checkout path, provider session and execution trust are local
 to device B. If the agent receives `authentication-required`,
 `execution-definition-changed` or another handoff error, it must stop and ask
@@ -364,6 +365,6 @@ For later shared edits, run `ctxferry sync` on the editing device and then on
 the other device. Local reads still work when sync is offline.
 
 Continue with [Context](context.md), [Credentials and execution
-trust](credentials.md), [Profiles, Resources and exec](profiles-and-resources.md),
+trust](credentials.md), [Env, Resources and exec](env-and-resources.md),
 [Private sync](sync.md) and the [CLI reference](cli-reference.md) for scopes,
-routes, JSON automation and recovery procedures.
+variants, JSON automation and recovery procedures.

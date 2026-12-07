@@ -1,0 +1,178 @@
+{
+  "implementationRevision": "5b9dd28f78c501bcbd31f2c5f96fc074be0da0c3",
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "isolatedDataDir": "/tmp/ctxferry-capture-5b9dd28/data-b",
+  "fixture": {
+    "confirmedHead": "ddcf75dca9084764d0d288a226d48eac2f99d450",
+    "pending": 1,
+    "conflicts": 1,
+    "resource": {
+      "identity": "postgres-primary",
+      "purpose": "Preview database",
+      "endpoint": "postgres://atlas@db.example.com:5432/atlas",
+      "attributes": {
+        "engine": "postgres16"
+      },
+      "id": "be8fa132-1032-479e-95ac-7e4fa06c1641",
+      "scope": {
+        "kind": "project",
+        "id": "43740c99-775a-43ba-b4ac-cc6592157e38"
+      },
+      "policy": {
+        "storage": "shared",
+        "agentDisclosure": "full"
+      },
+      "revision": "642a22ae-814f-4d99-a063-d5e2649f663a",
+      "updatedAt": "2026-12-07T09:28:01.208423218Z"
+    },
+    "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
+    "skill": "release-notes",
+    "projects": [
+      "atlas-api"
+    ],
+    "branch": "staging/preview",
+    "variant": "staging",
+    "overlay": "project/house-rules",
+    "artifactCount": 2
+  },
+  "images": {
+    "00-readiness": {
+      "sha256": "eec1ad517bb3a37100b606184d73f190f3d2ae289867e5f8e47b4d6369c1ab83",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh isolated data root with real create and join choices"
+    },
+    "01-home": {
+      "sha256": "2fac70e127c847e0a447c50555af3dd7d9d9a3dca739ec8f960ca534c5c1edca",
+      "width": 1280,
+      "height": 800,
+      "state": "Real Home: one active conflict, local queue evidence and one bound Project"
+    },
+    "02-projects": {
+      "sha256": "98ab29f5b80a1d6ffc5ab7b21cafb92a40abfa760e498bce9f338d309b259fa1",
+      "width": 1280,
+      "height": 800,
+      "state": "Real subscribed Project list"
+    },
+    "03-project-overview": {
+      "sha256": "14dcd61bc4dc45081b2633c6f4b2cc6d339c4237dadbfa2c5c4cc40e79d942e0",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api overview with its real Checkout on branch staging/preview, the staging variant and topology (tags, remote, link to atlas-web not checked out on this device)"
+    },
+    "04-environment": {
+      "sha256": "ba414f95742da3e572df6e7d904261267f13fa10006b45205c6cda459ef8d8ea",
+      "width": 1280,
+      "height": 800,
+      "state": "Real base env and staging variant (branch staging/* matches staging/preview), with the private AGENTS.md overlay preview"
+    },
+    "05-environment-preview": {
+      "sha256": "79181bae5310c8d1df7464a73ab6f7d5014e6ee21aa8cea67284b470496eb2b6",
+      "width": 1280,
+      "height": 800,
+      "state": "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply"
+    },
+    "05b-overlay-editor": {
+      "sha256": "adbabc9e3e34ec361732c539f32e07001fca1252b26dd280619e8a51d5bd5d28",
+      "width": 1280,
+      "height": 800,
+      "state": "The project/house-rules overlay document open in the native editor, before review"
+    },
+    "06-context": {
+      "sha256": "0a8ed21fdc645b6fd56309315bef1741d3ff4b4b70413a116f5297dfce264ae7",
+      "width": 1280,
+      "height": 800,
+      "state": "Context documents listed by name and scope for the selected Checkout"
+    },
+    "07-resource": {
+      "sha256": "c805978953b3f760aaf8d7194a800eef054f3cefaf4b3759189fe262d50260be",
+      "width": 1280,
+      "height": 800,
+      "state": "Resource with its shared service URI, this device's override and the template fields; no probing"
+    },
+    "08-credentials": {
+      "sha256": "fec45a3f53ba0ef15a3a59bb53413794f9c637466e570362500c339969ca8808",
+      "width": 1280,
+      "height": 800,
+      "state": "Real SecretBinding, the staging variant using it, and independently unknown provider authentication"
+    },
+    "09-catalog": {
+      "sha256": "f2ddb1dcd8def20f1898d1c8cd656caea64ef75cf72ea60fdfa326c747f4effc",
+      "width": 1280,
+      "height": 800,
+      "state": "Catalog directory with atlas-api scope"
+    },
+    "10-skill-drift": {
+      "sha256": "12dc32bc112e1ab24c685e7ddf5154d1bd47dd0f77dab57436fa0931433e2c21",
+      "width": 1280,
+      "height": 800,
+      "state": "Blocked Skill update showing installed-to-local drift"
+    },
+    "11-skill-candidate": {
+      "sha256": "0eb4db06ef84c49b3f63609bef580e286149e7ff1a9f411892df77de08865c3d",
+      "width": 1280,
+      "height": 800,
+      "state": "The same file showing installed-to-candidate changes"
+    },
+    "12-artifacts": {
+      "sha256": "8fd2163ce9e3c78da5f3a1717a6dfa98b14d87de946f1cdf75e67cfab829a7ec",
+      "width": 1280,
+      "height": 800,
+      "state": "Two real local run artifacts with provenance and full digests"
+    },
+    "13-repository": {
+      "sha256": "37e4558b50eba769b8958ce64ab17da83ce8c26ef7d834f653be3778e0cf7839",
+      "width": 1280,
+      "height": 800,
+      "state": "Confirmed repository history and a real reachability/privacy check"
+    },
+    "14-queue": {
+      "sha256": "0d9a0f45845311c9406e2dcb1792493d9ce56dae557a3fa730cdbee445615f8f",
+      "width": 1280,
+      "height": 800,
+      "state": "Real conflict and waiting records grouped by stable ID"
+    },
+    "15-conflict": {
+      "sha256": "f358f694106042f7db41491306cb26cf748db831dae354f3641c67762b316161",
+      "width": 1280,
+      "height": 800,
+      "state": "Unresolved real conflict with Keep local version preview and conflict token"
+    },
+    "16-backup-review": {
+      "sha256": "eb98504d958a68c2df2e65c8d3abcd91e4b06024b531f48354d4f39ead3f1a69",
+      "width": 1280,
+      "height": 800,
+      "state": "Real backup scope, exclusions and plaintext exposure before writing"
+    },
+    "17-backup-receipt": {
+      "sha256": "ea76778f30e6496c65c03bf2ef9395867060578812c0fd8d00be5ed43368ebe2",
+      "width": 1280,
+      "height": 800,
+      "state": "Verified new backup and manifest receipt"
+    },
+    "18-compact-home": {
+      "sha256": "4732f7a567586bd15131b90c4baf2c3dd2a7f94f8ef05bbca79a67397872735f",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 native compact Home with icon rail"
+    },
+    "19-compact-environment": {
+      "sha256": "ce2d2e5a41f8286397bdb0fb123e55f567c3bf0bc834289f11d918174826e5e2",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 env change review with pinned confirmation"
+    },
+    "20-compact-conflict": {
+      "sha256": "026ae36d0fde45d82dbaff8b191554dfd17434d1a1216aed14d8c779f799bdb1",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 conflict resolution with pinned conflict token and action"
+    },
+    "21-compact-backup": {
+      "sha256": "0a98c716dd273d1e25b243be4772d9eee2e2bbbfdd53de015cebc24609271488",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Backup review with pinned exposure acknowledgement and write"
+    }
+  }
+}
