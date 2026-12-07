@@ -570,14 +570,25 @@ func (a App) DeleteContext(ctx context.Context, selector, cwd, name, scope, ifRe
 	if err != nil {
 		return out, err
 	}
+	var s Scope
+	if scope == "" {
+		// Without --scope, delete the document context get shows: the most
+		// specific visible scope that has it.
+		visible, err := a.GetContext(ctx, selector, cwd, name, "")
+		if err != nil {
+			return out, err
+		}
+		s = visible.Document.Scope
+	}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err
 	}
 	defer db.Close()
-	s, _, _, err := contextScope(ctx, db, a, selector, cwd, parsed)
-	if err != nil {
-		return out, err
+	if scope != "" {
+		if s, _, _, err = contextScope(ctx, db, a, selector, cwd, parsed); err != nil {
+			return out, err
+		}
 	}
 	d, _, err := findContext(ctx, db, s, name)
 	if err != nil {

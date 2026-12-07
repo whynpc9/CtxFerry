@@ -423,3 +423,24 @@ func TestContextShowPagesEveryResource(t *testing.T) {
 		t.Fatalf("after %d pages, missing %v", pages+1, missing)
 	}
 }
+
+// Without --scope, delete removes the document context get shows.
+func TestContextDeleteResolvesScopeLikeGet(t *testing.T) {
+	h := contextHarness(t)
+	h.Run(t, "project", "tag", "add", "backend", "payments", "--json").Success(t)
+	for _, scope := range []string{"tag:backend", "tag:payments", "global"} {
+		h.Run(t, "context", "put", "conventions", "--scope", scope, "--body", scope, "--json").Success(t)
+	}
+	failure(t, h.Run(t, "context", "delete", "conventions", "--json"), "ambiguous-document")
+	h.Run(t, "context", "delete", "conventions", "--scope", "tag:payments", "--json").Success(t)
+	for _, next := range []string{"global", ""} {
+		h.Run(t, "context", "delete", "conventions", "--json").Success(t)
+		if next == "" {
+			failure(t, h.Run(t, "context", "get", "conventions", "--json"), "document-not-found")
+			continue
+		}
+		if d := obj(t, h.Run(t, "context", "get", "conventions", "--json").Success(t), "document"); d["body"] != next {
+			t.Fatalf("after deleting the tag document: %v", d)
+		}
+	}
+}

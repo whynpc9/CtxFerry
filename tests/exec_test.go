@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/cli"
 	"github.com/whynpc9/CtxFerry/internal/provider"
 	"github.com/whynpc9/CtxFerry/internal/provider/providertest"
+	"github.com/whynpc9/CtxFerry/internal/store"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
@@ -598,4 +600,24 @@ func TestProfileEnvNamesDifferByMoreThanCase(t *testing.T) {
 	w := newExecWorld(t)
 	w.run(t, "profile", "env", "set", "DB_PASSWORD", "x", "--profile", "dev", "--json").Success(t)
 	failure(t, w.run(t, "profile", "env", "set", "db_password", "y", "--profile", "dev", "--json"), "invalid-config")
+}
+
+// A child inherits its parent's definition, so a disputed parent blocks it.
+func TestExecRefusesAChildOfAConflictedParent(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "resource", "add", "app-db", "--parent", "db", "--purpose", "App database", "--json").Success(t)
+	// The Profile references only the child, never the parent directly.
+	w.run(t, "profile", "create", "child", "--json").Success(t)
+	w.run(t, "profile", "env", "set", "APP_DB", "{{res.app-db.endpoint}}", "--profile", "child", "--json").Success(t)
+	execReport(t, w.run(t, "exec", "--profile", "child", "--json", "--", w.program, "credentials", "APP_DB"))
+	parent := obj(t, w.run(t, "resource", "inspect", "db", "--json").Success(t), "resource")["id"].(string)
+	db, err := sql.Open("sqlite", store.Path(w.h.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sync_conflicts(token,id,base,local,remote,head,active) VALUES('token',?,x'',x'7b7d',x'7b7d','head',1)`, parent); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	execFailure(t, w.run(t, "exec", "--profile", "child", "--json", "--", w.program, "credentials", "APP_DB"), "binding-conflict")
 }

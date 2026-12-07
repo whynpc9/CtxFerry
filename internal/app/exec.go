@@ -196,7 +196,9 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 		if err != nil {
 			return resourceView{}, err
 		}
-		if err := requireNoBindingConflict(ctx, q, r.ID); err != nil {
+		// A child inherits its parent's definition, so a disputed parent is
+		// as unusable as a disputed child.
+		if err := requireNoBindingConflict(ctx, q, r.ID, r.ParentID); err != nil {
 			return resourceView{}, err
 		}
 		v, err := viewResource(ctx, q, device.ID, deviceTags, resources, r)
