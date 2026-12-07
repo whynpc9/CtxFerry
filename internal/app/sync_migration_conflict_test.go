@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +39,31 @@ func TestSameRevisionWithDifferentContentConflicts(t *testing.T) {
 	merged, _, conflicts, _, err = planOperations(remote, nil, ops)
 	if err != nil || !conflicts[id] || !bytes.Equal(merged[path], remote[path]) {
 		t.Fatalf("different content: conflicts %v, err %v", conflicts, err)
+	}
+}
+
+// Two devices that create one document name concurrently publish only the
+// first; the second creation is held instead of publishing a duplicate.
+func TestConcurrentDocumentCreationsDoNotPublishDuplicates(t *testing.T) {
+	remote := newMemoryRemote()
+	first := publishWorkspace(t, remote)
+	second := joinWorkspace(t, remote)
+	putShared(t, first, "runbook", "", "from first")
+	putShared(t, second, "runbook", "", "from second")
+	if r, err := first.Sync(t.Context()); err != nil || r.State != "synced" {
+		t.Fatalf("first sync: %+v %v", r, err)
+	}
+	r, err := second.Sync(t.Context())
+	if err != nil || r.State != "pending" || r.Pending != 1 {
+		t.Fatalf("second sync must hold its creation: %+v %v", r, err)
+	}
+	named := 0
+	for path, b := range remote.commits[remote.heads["main"]].files {
+		if rec, err := decodeRecord(b); err == nil && strings.HasPrefix(path, "records/") && rec.Kind == "context" && rec.Value.Name == "runbook" {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Fatalf("published %d documents named runbook", named)
 	}
 }

@@ -91,8 +91,10 @@ Unrelated records continue to sync. Pending records connected by Project,
 Resource, credential, configuration, or Skill dependencies
 form publication units, so a conflicted member can hold its dependent records.
 `data.blocked` in sync status names the record and reason. A Project slug or
-Project-summary uniqueness collision likewise keeps the incompatible pending
-projection visible without violating local catalog constraints.
+Project-summary uniqueness collision, a Context document name already
+published in the same scope, or a Resource name already published in the same
+Project likewise keeps the incompatible pending projection visible without
+violating local catalog constraints. Rename the pending record to publish it.
 
 ## Delete or restore one shared document
 

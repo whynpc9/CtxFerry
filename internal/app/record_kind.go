@@ -236,6 +236,11 @@ func validRecordScope(scope Scope, workspace string) bool {
 var contextKind = recordKind{
 	name:  "context",
 	table: "records",
+	// Documents are addressed by name within a scope, so two devices that
+	// create one name concurrently publish only the first; the other is held.
+	uniqueKey: func(r remoteRecord) string {
+		return "context:" + r.Scope.Kind + ":" + r.Scope.ID + ":" + r.Value.Name
+	},
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
 		return decodeContextPayload(r.ID, payload, &r.Value)
 	},
@@ -369,6 +374,8 @@ func exportEnvelopeKind(kind, disclosure string, validate func(remoteRecord) err
 var resourceKind = recordKind{
 	name:  "resource",
 	table: "records",
+	// Resources are addressed by name within their Project.
+	uniqueKey: func(r remoteRecord) string { return "resource:" + r.Scope.ID + ":" + r.Resource.Identity },
 	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
 		return decodeResourceSpec(r.ID, payload, &r.Resource)
 	},

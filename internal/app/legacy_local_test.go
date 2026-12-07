@@ -248,3 +248,48 @@ INSERT INTO projects(id,slug,created_at) VALUES('%s','api','2026-01-01T00:00:00Z
 		}
 	}
 }
+
+// v14Memberships builds a v14 Project with one membership per subdirectory,
+// each in its own repository.
+func v14Memberships(t *testing.T, subdirs ...string) string {
+	t.Helper()
+	data := `INSERT INTO workspace(singleton,id,created_at) VALUES(1,'8b2a1c3e-0000-4000-8000-000000000003','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'8b2a1c3e-0000-4000-8000-000000000001','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('8b2a1c3e-0000-4000-8000-000000000002','api','2026-01-01T00:00:00Z');`
+	for i, subdir := range subdirs {
+		data += fmt.Sprintf(`
+INSERT INTO repositories VALUES('repo-%[1]d','2026-01-01T00:00:00Z');
+INSERT INTO repository_aliases VALUES('repo-%[1]d','github.com/team/repo%[1]d');
+INSERT INTO memberships VALUES('membership-%[1]d','8b2a1c3e-0000-4000-8000-000000000002','repo-%[1]d','%[2]s');`, i, subdir)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestV15KeepsASubdirectoryMembershipsShare(t *testing.T) {
+	db, err := store.Open(t.Context(), v14Memberships(t, "src", "src"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var subdir, remotes string
+	if err := db.QueryRow("SELECT subdir,remotes FROM projects").Scan(&subdir, &remotes); err != nil {
+		t.Fatal(err)
+	}
+	if subdir != "src" || !strings.Contains(remotes, "repo0") || !strings.Contains(remotes, "repo1") {
+		t.Fatalf("migrated Project: subdir %q, remotes %s", subdir, remotes)
+	}
+}
+
+func TestV15RefusesMembershipsWithDifferentSubdirectories(t *testing.T) {
+	db, err := store.Open(t.Context(), v14Memberships(t, "src", "."), false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("memberships at src and the root: %v", err)
+	}
+}

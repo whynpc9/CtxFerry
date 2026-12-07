@@ -338,12 +338,17 @@ func migrateV15(ctx context.Context, c *sql.Conn) error {
 	return reindex(ctx, c)
 }
 
-// migrateProjects folds each Project's repository remotes and, when it has
-// exactly one membership, its subdirectory into the Project.
+// migrateProjects folds each Project's repository remotes and its
+// memberships' subdirectory into the Project. A Project now has one
+// subdirectory, so memberships that disagree on it stop the upgrade with
+// migration-required instead of losing their topology.
 func migrateProjects(ctx context.Context, c *sql.Conn) error {
 	rows, err := c.QueryContext(ctx, `SELECT p.id, coalesce((SELECT json_group_array(DISTINCT a.remote) FROM memberships m
 		JOIN repository_aliases a ON a.repository_id=m.repository_id WHERE m.project_id=p.id),'[]'),
-		(SELECT CASE WHEN count(*)=1 THEN min(subdirectory) ELSE '.' END FROM memberships WHERE project_id=p.id)
+		(SELECT count(DISTINCT s) FROM (SELECT CASE WHEN coalesce(subdirectory,'') IN ('','.') THEN '.' ELSE subdirectory END AS s
+			FROM memberships WHERE project_id=p.id)),
+		(SELECT min(s) FROM (SELECT CASE WHEN coalesce(subdirectory,'') IN ('','.') THEN '.' ELSE subdirectory END AS s
+			FROM memberships WHERE project_id=p.id))
 		FROM projects p`)
 	if err != nil {
 		return err
@@ -352,10 +357,15 @@ func migrateProjects(ctx context.Context, c *sql.Conn) error {
 	var updates []update
 	for rows.Next() {
 		var u update
+		var subdirs int
 		var subdir sql.NullString
-		if err := rows.Scan(&u.id, &u.remotes, &subdir); err != nil {
+		if err := rows.Scan(&u.id, &u.remotes, &subdirs, &subdir); err != nil {
 			rows.Close()
 			return err
+		}
+		if subdirs > 1 {
+			rows.Close()
+			return store.ErrMigrationRequired
 		}
 		var remotes []string
 		_ = json.Unmarshal([]byte(u.remotes), &remotes)
