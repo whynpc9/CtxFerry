@@ -61,7 +61,7 @@ type ResourceList struct {
 // Resource, its parent, this device's override or the parent's override.
 // ResourceEndpoint is a Resource's endpoint on this device. Status is
 // resolved, missing, or invalid when a path-only child cannot apply to its
-// parent's endpoint here (Problem says why).
+// parent's endpoint here (Problem says why). URI is set only when resolved.
 type ResourceEndpoint struct {
 	Status  string `json:"status"`
 	Source  string `json:"source,omitempty"`
@@ -728,7 +728,7 @@ func viewResource(ctx context.Context, q rowQuerier, device string, resources []
 			// view that lists the Project's Resources.
 			joined, err := withPath(base, r.Endpoint)
 			if err != nil {
-				v.endpoint = ResourceEndpoint{Status: "invalid", Source: source, URI: base, Problem: Classify(err).Message}
+				v.endpoint = ResourceEndpoint{Status: "invalid", Source: source, Problem: "the parent endpoint " + base + " cannot take it: " + Classify(err).Message}
 				break
 			}
 			base = joined
@@ -756,7 +756,7 @@ func (v resourceView) parsedEndpoint(root string) (Endpoint, error) {
 }
 
 func (v resourceView) invalidEndpoint() error {
-	return &Error{Code: "invalid-endpoint", Message: "Resource " + v.resource.Identity + " cannot use its parent's endpoint " + v.endpoint.URI + " on this device: " + v.endpoint.Problem,
+	return &Error{Code: "invalid-endpoint", Message: "Resource " + v.resource.Identity + " has no usable endpoint on this device: " + v.endpoint.Problem,
 		Details: map[string]any{"resource": v.resource.Identity}}
 }
 

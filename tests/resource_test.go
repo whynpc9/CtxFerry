@@ -258,9 +258,18 @@ func TestPathOnlyChildRespectsTheParentOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Run(t, "resource", "list", "--json").Success(t)
-	h.Run(t, "context", "show", "--json").Success(t)
 	endpoint := obj(t, h.Run(t, "resource", "inspect", "biz", "--json").Success(t), "endpoint")
-	if endpoint["status"] != "invalid" || endpoint["problem"] == "" {
+	if endpoint["status"] != "invalid" || endpoint["problem"] == "" || endpoint["uri"] != nil {
 		t.Fatalf("endpoint of a child the parent override cannot take: %v", endpoint)
+	}
+	// The agent landing page lists no endpoint for it either.
+	var index []struct{ Identity, Endpoint string }
+	if err := json.Unmarshal(h.Run(t, "context", "show", "--json").Success(t).Data["resources"], &index); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range index {
+		if r.Identity == "biz" && r.Endpoint != "" {
+			t.Fatalf("context show lists an unusable endpoint: %+v", r)
+		}
 	}
 }

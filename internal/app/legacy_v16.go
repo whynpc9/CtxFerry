@@ -579,59 +579,87 @@ func currentResourceSpec(spec ResourceSpec, shared bool) (ResourceSpec, error) {
 }
 
 func migrateResourcesV16(ctx context.Context, c *sql.Conn) error {
-	type row struct{ id, raw string }
-	var all []row
-	rows, err := c.QueryContext(ctx, "SELECT id,metadata FROM records WHERE kind='resource' ORDER BY id")
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.id, &r.raw); err != nil {
-			rows.Close()
-			return err
-		}
-		all = append(all, r)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, r := range all {
-		var env publishedEnvelope
-		wire := struct {
-			*publishedEnvelope
-			Payload json.RawMessage `json:"payload"`
-		}{publishedEnvelope: &env}
-		if json.Unmarshal([]byte(r.raw), &wire) != nil {
-			return store.ErrMigrationRequired
-		}
-		var old resourceSpecV15
-		if strictJSON(wire.Payload, &old) != nil {
-			return store.ErrMigrationRequired
-		}
-		spec, ok := old.convert()
-		if !ok && !env.Deleted {
-			return store.ErrMigrationRequired
-		}
-		if !env.Deleted {
-			// The endpoint must read back under the current rules; one that
-			// does not would leave the Project unreadable after a one-way
-			// upgrade, so stop instead.
-			if spec, err = currentResourceSpec(spec, env.Policy.Storage == "shared"); err != nil {
-				return store.ErrMigrationRequired
-			}
-		}
-		env.Payload = spec
-		env.PreviousRevision, env.Revision, env.OperationID = env.Revision, legacyID16(env.Revision), legacyID16(env.OperationID)
-		updated, err := json.Marshal(env)
+	// A restore keeps a deleted Resource's envelope in sync_tombstones too,
+	// and export publishes it from there; convert both copies alike.
+	for _, table := range []struct{ query, update string }{
+		{"SELECT id,metadata FROM records WHERE kind='resource' ORDER BY id", "UPDATE records SET metadata=? WHERE id=?"},
+		{"SELECT id,data FROM sync_tombstones ORDER BY id", "UPDATE sync_tombstones SET data=? WHERE id=?"},
+	} {
+		type row struct{ id, raw string }
+		var all []row
+		rows, err := c.QueryContext(ctx, table.query)
 		if err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, "UPDATE records SET metadata=? WHERE id=?", string(updated), r.id); err != nil {
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.id, &r.raw); err != nil {
+				rows.Close()
+				return err
+			}
+			all = append(all, r)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
 			return err
+		}
+		for _, r := range all {
+			updated, convert, err := convertResourceV16(r.id, r.raw)
+			if err != nil {
+				return err
+			}
+			if !convert {
+				continue
+			}
+			if _, err := c.ExecContext(ctx, table.update, updated, r.id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// convertResourceV16 gives a Resource envelope its one current endpoint and
+// the successor revision. Other record kinds are left alone.
+func convertResourceV16(id, raw string) (string, bool, error) {
+	var env publishedEnvelope
+	wire := struct {
+		*publishedEnvelope
+		Payload json.RawMessage `json:"payload"`
+	}{publishedEnvelope: &env}
+	if json.Unmarshal([]byte(raw), &wire) != nil {
+		return "", false, store.ErrMigrationRequired
+	}
+	if env.Kind != "resource" {
+		return "", false, nil
+	}
+	var spec ResourceSpec
+	if env.Deleted {
+		// A deleted Resource is never used again: whatever cannot be
+		// expressed now loses its endpoint rather than blocking sync.
+		if err := decodeResourceSpec(id, wire.Payload, &spec, true); err != nil {
+			return "", false, store.ErrMigrationRequired
+		}
+	} else {
+		var old resourceSpecV15
+		if strictJSON(wire.Payload, &old) != nil {
+			return "", false, store.ErrMigrationRequired
+		}
+		converted, ok := old.convert()
+		if !ok {
+			return "", false, store.ErrMigrationRequired
+		}
+		// The endpoint must read back under the current rules; one that
+		// does not would leave the Project unreadable after a one-way
+		// upgrade, so stop instead.
+		var err error
+		if spec, err = currentResourceSpec(converted, env.Policy.Storage == "shared"); err != nil {
+			return "", false, store.ErrMigrationRequired
+		}
+	}
+	env.Payload = spec
+	env.PreviousRevision, env.Revision, env.OperationID = env.Revision, legacyID16(env.Revision), legacyID16(env.OperationID)
+	updated, err := json.Marshal(env)
+	return string(updated), true, err
 }

@@ -387,6 +387,15 @@ func decodeResourceSpec(id string, raw []byte, spec *ResourceSpec, deleted bool)
 		return severalEndpoints(v15.Identity)
 	}
 	*spec = converted
+	if deleted {
+		// An endpoint legal then but refused now, such as one with a token
+		// query parameter, is dropped from a tombstone.
+		if current, err := currentResourceSpec(converted, true); err == nil {
+			*spec = current
+		} else {
+			spec.Endpoint = ""
+		}
+	}
 	return nil
 }
 

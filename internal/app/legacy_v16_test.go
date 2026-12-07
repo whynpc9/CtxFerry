@@ -328,3 +328,47 @@ func TestV16RefusesAConflictedConfiguration(t *testing.T) {
 		t.Fatalf("upgrade with a conflicted configuration: %v", err)
 	}
 }
+
+// A deleted Resource whose one endpoint was legal in v15 but is refused now
+// loses that endpoint, in its record and its retained tombstone, instead of
+// leaving an unexportable record behind a one-way upgrade.
+func TestV16DropsRefusedEndpointsFromDeletedResources(t *testing.T) {
+	const deleted = "8b2a1c3e-0000-4000-8000-0000000000a2"
+	root := v15Catalog(t, []string{"tcp://db.internal:5432"}, nil, v15Rows()...)
+	env := publishedEnvelope{SchemaVersion: 1, ID: deleted, Kind: "resource", WorkspaceID: v15Workspace, Scope: Scope{"project", v15Project},
+		Revision: "8b2a1c3e-0000-4000-8000-0000000000b3", OperationID: "8b2a1c3e-0000-4000-8000-0000000000b4", Policy: Policy{"shared", "full"}, Deleted: true,
+		Payload: resourceSpecV15{Identity: "hook", Purpose: "Webhook", Endpoints: []string{"https://api.example.com/hook?access_token=example"}, Attributes: map[string]string{}}}
+	env.Provenance.DeviceID, env.Provenance.UpdatedAt = v15Device, "2026-01-01T00:00:00Z"
+	b, _ := json.Marshal(env)
+	raw, err := sql.Open("sqlite", store.Path(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`INSERT INTO records(id,project_id,kind,metadata) VALUES(?,?,'resource',?)`, deleted, v15Project, string(b))
+	if err == nil {
+		_, err = raw.Exec(`INSERT INTO sync_tombstones VALUES(?,?)`, deleted, b)
+	}
+	raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var record, tombstone []byte
+	if err := db.QueryRow("SELECT metadata FROM records WHERE id=?", deleted).Scan(&record); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT data FROM sync_tombstones WHERE id=?", deleted).Scan(&tombstone); err != nil {
+		t.Fatal(err)
+	}
+	if string(record) != string(tombstone) {
+		t.Fatalf("the record and its tombstone diverged:\n%s\n%s", record, tombstone)
+	}
+	r, err := decodeRecord(tombstone)
+	if err != nil || r.Resource.Endpoint != "" || validateResourceSpec(r.Resource, true) != nil {
+		t.Fatalf("converted tombstone: %+v %v", r.Resource, err)
+	}
+}
