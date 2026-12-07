@@ -442,3 +442,31 @@ INSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s
 		}
 	}
 }
+
+// Before ADR 0002 two live Resources of one Project could share an identity,
+// told apart only by UUID; a name now addresses a Resource.
+func TestV15RefusesDuplicateLegacyResourceIdentities(t *testing.T) {
+	const workspace, device, project = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-000000000001", "8b2a1c3e-0000-4000-8000-000000000002"
+	data := fmt.Sprintf(`INSERT INTO workspace(singleton,id,created_at) VALUES(1,'%s','2026-01-01T00:00:00Z');
+INSERT INTO device(singleton,id,name,os,arch,created_at) VALUES(1,'%s','laptop','linux','amd64','2026-01-01T00:00:00Z');
+INSERT INTO projects(id,slug,created_at) VALUES('%s','api','2026-01-01T00:00:00Z');`, workspace, device, project)
+	for _, id := range []string{"0a1b2c3d-0000-4000-8000-000000000001", "9f8e7d6c-0000-4000-8000-000000000002"} {
+		env := publishedEnvelope{SchemaVersion: 1, ID: id, Kind: "resource", WorkspaceID: workspace, Scope: Scope{"project", project},
+			Revision: "8b2a1c3e-0000-4000-8000-0000000000a1", OperationID: "8b2a1c3e-0000-4000-8000-0000000000a2", Policy: Policy{"shared", "full"},
+			Payload: legacyResource{Identity: "db", Kind: "postgres", Stage: "dev", Purpose: "Database", Endpoints: []string{"db.internal:5432"}, Platforms: []string{}}}
+		env.Provenance.DeviceID, env.Provenance.UpdatedAt = device, "2026-01-01T00:00:00Z"
+		raw, _ := json.Marshal(env)
+		data += fmt.Sprintf("\nINSERT INTO records(id,project_id,kind,metadata) VALUES('%s','%s','resource','%s');", id, project, raw)
+	}
+	root := t.TempDir()
+	if err := store.CreateLegacy(t.Context(), root, 14, data); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if db != nil {
+		db.Close()
+	}
+	if !errors.Is(err, store.ErrMigrationRequired) {
+		t.Fatalf("two Resources named db: %v", err)
+	}
+}

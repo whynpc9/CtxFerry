@@ -78,8 +78,8 @@ func legacyDocName(title, id string) string {
 }
 
 // legacyResourceName names a Resource published before ADR 0002. An identity
-// that is already a valid name keeps it; old identities were unique, so those
-// cannot collide. Any other identity is slugged and, because distinct
+// that is already a valid name keeps it (migrateRecords refuses two live
+// Resources of one Project that share it). Any other identity is slugged and, because distinct
 // identities ("db.dev", "DB_dev") can slug alike, ends with the start of its
 // record ID, like legacyDocName. It depends only on the record, so every
 // device derives the same name.
@@ -464,6 +464,7 @@ func migrateIdentity(ctx context.Context, c *sql.Conn, id string, payload func()
 // returning the removed Tasks by ID.
 func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, error) {
 	type row struct{ id, kind, raw string }
+	identities := map[string]bool{}
 	rows, err := c.QueryContext(ctx, "SELECT id,kind,metadata FROM records ORDER BY id")
 	if err != nil {
 		return nil, err
@@ -521,6 +522,16 @@ func migrateRecords(ctx context.Context, c *sql.Conn) (map[string]legacyTask, er
 				spec, ok := old.convert(r.id, env.Policy.Storage == "shared")
 				if !ok {
 					return nil, store.ErrMigrationRequired
+				}
+				// Old identities were not unique: two live Resources of one
+				// Project could share one, told apart only by UUID. A name
+				// now addresses a Resource, so neither is chosen silently.
+				if !env.Deleted {
+					key := env.Scope.ID + "\x00" + spec.Identity
+					if identities[key] {
+						return nil, store.ErrMigrationRequired
+					}
+					identities[key] = true
 				}
 				payload = spec
 			} else {

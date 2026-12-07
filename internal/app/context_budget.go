@@ -13,10 +13,11 @@ const ContextShowBudget = 8192
 // page, never a fragment, because escaping can expand metadata severalfold.
 //
 // Index entries are dropped from the end and NextCursor points at the last
-// entry kept, so the next page resumes after it. The header (project,
-// environment, topology, preferences and profiles) is never dropped: when the
-// page still does not fit, long strings are compacted, and a page that keeps
-// at most one entry and still does not fit fails with size-limit.
+// entry kept, so the next page resumes after it. When the page still does not
+// fit, long strings are compacted and Profiles keep only their names; then
+// Profiles are dropped from the end and counted in ProfilesOmitted. The rest
+// of the header (project, environment, topology and preferences) is never
+// dropped, and a page that still does not fit fails with size-limit.
 func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, error)) (ContextResult, error) {
 	compact := false
 	for {
@@ -28,11 +29,16 @@ func FitContextPage(r ContextResult, budget int, size func(ContextResult) (int, 
 			return r, nil
 		}
 		if len(r.Documents)+len(r.Resources) <= 1 {
-			if compact {
+			switch {
+			case !compact:
+				compact = true
+				compactContextPage(&r)
+			case len(r.Profiles) > 0:
+				r.Profiles = r.Profiles[:len(r.Profiles)-1]
+				r.ProfilesOmitted++
+			default:
 				return r, Fail("size-limit", "required context metadata exceeds the 8192-byte show budget")
 			}
-			compact = true
-			compactContextPage(&r)
 			continue
 		}
 		if len(r.Resources) > 0 {
@@ -77,6 +83,15 @@ func compactContextPage(r *ContextResult) {
 			r.Preferences[i].Value = stub
 		}
 		r.Preferences[i].Overridden = nil
+	}
+	// The active Profile is in Environment; the rest keep their names, and
+	// profile list shows their branches and references.
+	profiles := make([]ProfileEntry, len(r.Profiles))
+	for i, p := range r.Profiles {
+		profiles[i] = ProfileEntry{Name: p.Name}
+	}
+	if r.Profiles != nil {
+		r.Profiles = profiles
 	}
 	if r.Topology != nil {
 		t := *r.Topology

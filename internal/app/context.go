@@ -112,18 +112,21 @@ type ContextEntry struct {
 }
 
 type ContextResult struct {
-	Project     Project         `json:"project"`
-	Environment *Environment    `json:"environment,omitempty"`
-	Topology    *Topology       `json:"topology,omitempty"`
-	Preferences []Preference    `json:"preferences,omitempty"`
-	Profiles    []ProfileEntry  `json:"profiles,omitempty"`
-	Resources   []ResourceEntry `json:"resources,omitempty"`
-	Documents   []ContextEntry  `json:"documents"`
-	Document    *ContextDoc     `json:"document,omitempty"`
-	LastSyncAt  *string         `json:"lastSyncAt,omitempty"`
-	Truncated   bool            `json:"truncated"`
-	NextCursor  string          `json:"nextCursor,omitempty"`
-	resourceKey []string
+	Project     Project        `json:"project"`
+	Environment *Environment   `json:"environment,omitempty"`
+	Topology    *Topology      `json:"topology,omitempty"`
+	Preferences []Preference   `json:"preferences,omitempty"`
+	Profiles    []ProfileEntry `json:"profiles,omitempty"`
+	// ProfilesOmitted counts Profiles left off a crowded page; profile list
+	// shows them all.
+	ProfilesOmitted int             `json:"profilesOmitted,omitempty"`
+	Resources       []ResourceEntry `json:"resources,omitempty"`
+	Documents       []ContextEntry  `json:"documents"`
+	Document        *ContextDoc     `json:"document,omitempty"`
+	LastSyncAt      *string         `json:"lastSyncAt,omitempty"`
+	Truncated       bool            `json:"truncated"`
+	NextCursor      string          `json:"nextCursor,omitempty"`
+	resourceKey     []string
 }
 
 // ParseContextScope reads a context --scope: global, tag:<name> or project.

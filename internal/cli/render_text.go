@@ -238,6 +238,9 @@ func renderContext(w io.Writer, r app.ContextResult) error {
 		profiles = append(profiles, row)
 	}
 	p.table("Profiles", profiles)
+	if r.ProfilesOmitted > 0 {
+		p.line("%d more Profiles: ctxferry profile list", r.ProfilesOmitted)
+	}
 	resources := [][]string{}
 	for _, res := range r.Resources {
 		name := res.Identity

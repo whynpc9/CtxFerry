@@ -77,6 +77,10 @@ cursor:
 ctxferry context show --cursor <nextCursor> --json
 ```
 
+On a crowded page, long text is shortened and Profiles keep only their names.
+If they still do not fit, `profilesOmitted` counts the Profiles left off;
+`ctxferry profile list` shows them all.
+
 `--explain` lists every scope that sets each preference, and `--profile <name>`
 shows another Profile as active for one call. After configuring sync, add
 `--sync` to `show`, `get` or `search` to wait for a successful sync before

@@ -57,6 +57,8 @@ ctxferry context search "build test" --json
 ctxferry context show --cursor <nextCursor> --json
 ```
 
+页面内容过多时，长文本会被缩短，Profile 只保留名称。如果仍然放不下，`profilesOmitted` 会统计未列出的 Profile 数量；`ctxferry profile list` 会显示全部 Profile。
+
 `--explain` 列出设置每个偏好的所有作用域，`--profile <name>` 在单次调用中把另一个 Profile 显示为生效 Profile。配置同步后，可以给 `show`、`get` 或 `search` 添加 `--sync`，在读取前等待一次成功的同步。
 
 ## 安全地替换或删除
