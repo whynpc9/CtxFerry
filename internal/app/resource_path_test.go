@@ -38,6 +38,10 @@ func TestServiceURIs(t *testing.T) {
 		{raw: "dm://SYSDBA@10.0.0.5:5236", shared: true, want: Endpoint{Scheme: "dm", User: "SYSDBA", Host: "10.0.0.5", Port: "5236", URL: "dm://SYSDBA@10.0.0.5:5236"}},
 		{raw: "mysql://db.example.com/app?password=correct;horse", shared: true, code: "invalid-endpoint"},
 		{raw: "mysql://db.example.com/app?a=1;b=2", shared: true, code: "invalid-endpoint"},
+		{raw: "mongodb://app@127.0.0.1:27017/db?authSource=admin&authMechanism=SCRAM-SHA-256", shared: true, want: Endpoint{Scheme: "mongodb", User: "app", Host: "127.0.0.1", Port: "27017", Path: "db", URL: "mongodb://app@127.0.0.1:27017/db?authSource=admin&authMechanism=SCRAM-SHA-256"}},
+		{raw: "postgres://app@db.internal/app?sslpassword=x", shared: true, code: "invalid-endpoint"},
+		{raw: "https://api.example.com/hook?access_token=x", shared: true, code: "invalid-endpoint"},
+		{raw: "https://bucket.example.com/o?X-Amz-Signature=x", shared: true, code: "invalid-endpoint"},
 		{raw: "db.internal:5432", shared: true, want: Endpoint{Scheme: "tcp", Host: "db.internal", Port: "5432", URL: "tcp://db.internal:5432"}},
 		{raw: "localhost:5432", shared: true, want: Endpoint{Scheme: "tcp", Host: "localhost", Port: "5432", URL: "tcp://localhost:5432"}},
 		{raw: "sqlite://fixtures/app.db", shared: true, want: Endpoint{Scheme: "sqlite", Path: "fixtures/app.db", URL: "sqlite://fixtures/app.db"}},
@@ -73,6 +77,15 @@ func TestServiceURIs(t *testing.T) {
 		"endpoint": "127.0.0.1:3306", "url": "mysql://root@127.0.0.1:3306/sakila"} {
 		if got, err := endpointField("db", e, nil, field, ""); err != nil || got != want {
 			t.Errorf("{{res.db.%s}} = %q %v, want %q", field, got, err, want)
+		}
+	}
+}
+
+// A child's bare host:port is a tcp endpoint, not a path under its parent.
+func TestChildPathLeavesHostPortToTheURIParser(t *testing.T) {
+	for raw, wantPathOnly := range map[string]bool{"127.0.0.1:3306": false, "db.internal:5432": false, "[::1]:5432": false, "DMR_BIZ": true, "/DMR_BIZ": true, "schema/v1": true} {
+		if _, pathOnly, _ := childPath(raw); pathOnly != wantPathOnly {
+			t.Errorf("%q: path-only %v", raw, pathOnly)
 		}
 	}
 }

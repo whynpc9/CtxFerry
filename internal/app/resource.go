@@ -149,11 +149,17 @@ func validHost(host string) error {
 	return nil
 }
 
-// secretQueryKey names query parameters that carry credentials.
+// secretQueryKey names query parameters that carry credentials. It matches
+// whole names, ignoring case, "_" and "-", so access_token, sslpassword and
+// X-Amz-Signature are refused while authSource and authMechanism are not.
 func secretQueryKey(key string) bool {
-	key = strings.ToLower(key)
-	for _, word := range []string{"pass", "pwd", "secret", "token", "credential", "apikey", "api_key", "api-key", "auth"} {
-		if strings.Contains(key, word) {
+	key = strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+	switch key {
+	case "pass", "auth", "key", "sig":
+		return true
+	}
+	for _, suffix := range []string{"password", "passwd", "pwd", "secret", "token", "apikey", "credential", "credentials", "signature"} {
+		if strings.HasSuffix(key, suffix) {
 			return true
 		}
 	}
@@ -262,6 +268,12 @@ func parseEndpoint(raw string, shared bool) (Endpoint, error) {
 func childPath(raw string) (string, bool, error) {
 	if strings.Contains(raw, "://") {
 		return "", false, nil
+	}
+	// A bare host:port is tcp://host:port, as it is without a parent.
+	if !strings.Contains(raw, "/") {
+		if _, port, err := net.SplitHostPort(raw); err == nil && validPort(port) {
+			return "", false, nil
+		}
 	}
 	p := strings.TrimPrefix(raw, "/")
 	if p == "" || len(p) > 1024 || !fieldText(p) || strings.ContainsAny(p, "?#\\ ") || slices.Contains(strings.Split(p, "/"), "..") {

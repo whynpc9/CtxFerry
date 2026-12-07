@@ -512,6 +512,22 @@ func shortName(name string) string {
 
 // migrateResourcesV16 gives each Resource its one endpoint. Converted records
 // take the deterministic successor of their revision.
+// currentResourceSpec normalizes a converted endpoint and checks the
+// Resource against the current rules.
+func currentResourceSpec(spec ResourceSpec, shared bool) (ResourceSpec, error) {
+	if spec.Endpoint != "" {
+		if p, pathOnly, err := childPath(spec.Endpoint); pathOnly {
+			if err != nil {
+				return spec, err
+			}
+			spec.Endpoint = p
+		} else if spec.Endpoint, err = normalizeEndpoint(spec.Endpoint, shared); err != nil {
+			return spec, err
+		}
+	}
+	return spec, validateResourceSpec(spec, shared)
+}
+
 func migrateResourcesV16(ctx context.Context, c *sql.Conn) error {
 	type row struct{ id, raw string }
 	var all []row
@@ -548,6 +564,14 @@ func migrateResourcesV16(ctx context.Context, c *sql.Conn) error {
 		spec, ok := old.convert()
 		if !ok && !env.Deleted {
 			return store.ErrMigrationRequired
+		}
+		if !env.Deleted {
+			// The endpoint must read back under the current rules; one that
+			// does not would leave the Project unreadable after a one-way
+			// upgrade, so stop instead.
+			if spec, err = currentResourceSpec(spec, env.Policy.Storage == "shared"); err != nil {
+				return store.ErrMigrationRequired
+			}
 		}
 		env.Payload = spec
 		env.PreviousRevision, env.Revision, env.OperationID = env.Revision, legacyID16(env.Revision), legacyID16(env.OperationID)

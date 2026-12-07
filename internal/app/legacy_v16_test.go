@@ -195,7 +195,8 @@ func TestV16RefusesWhatItCannotConvert(t *testing.T) {
 		endpoints []string
 		rows      []v15Row
 	}{
-		"several endpoints": {[]string{"tcp://a.internal:1", "tcp://b.internal:1"}, rows},
+		"several endpoints":                 {[]string{"tcp://a.internal:1", "tcp://b.internal:1"}, rows},
+		"endpoint the current rules refuse": {[]string{"https://api.example.com/hook?access_token=example"}, rows},
 		"literal that reads as a template": {[]string{"tcp://a.internal:1"}, append(rows[:0:0],
 			v15Row{"8b2a1c3e-0000-4000-8000-0000000000d6", v15Project, v15Payload(nil, map[string]any{"env.GREETING": "{{secret.x}}"})})},
 		"tags that disagree": {[]string{"tcp://a.internal:1"}, []v15Row{
