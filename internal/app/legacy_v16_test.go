@@ -248,3 +248,40 @@ func TestV16DisambiguatedNameKeepsItsSuffix(t *testing.T) {
 		t.Fatalf("short name: %q", got)
 	}
 }
+
+// A workspace restore leaves a deleted Project's projection beside its
+// tombstone, and a deleted configuration's tombstone without a row. The
+// upgrade skips the first and drops the second, which would otherwise be
+// republished in a retired shape.
+func TestV16HandlesRestoredDeletions(t *testing.T) {
+	const deletedProject, deletedConfig = "8b2a1c3e-0000-4000-8000-000000000003", "8b2a1c3e-0000-4000-8000-0000000000d9"
+	root := v15Catalog(t, []string{"tcp://db.internal:5432"}, nil, v15Rows()...)
+	raw, err := sql.Open("sqlite", store.Path(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tombstone := func(id, kind string) string {
+		b, _ := json.Marshal(map[string]any{"schemaVersion": 1, "id": id, "kind": kind, "workspaceId": v15Workspace, "deleted": true})
+		return string(b)
+	}
+	_, err = raw.Exec(`INSERT INTO projects(id,slug,created_at,tags) VALUES(?,'gone','2026-01-01T00:00:00Z','["backend"]')`, deletedProject)
+	if err == nil {
+		_, err = raw.Exec(`INSERT INTO sync_tombstones VALUES(?,?), (?,?)`,
+			deletedProject, tombstone(deletedProject, "project"), deletedConfig, tombstone(deletedConfig, "configuration"))
+	}
+	raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if n := countRows(t, db, "SELECT count(*) FROM sync_tombstones WHERE id=?", deletedConfig); n != 0 {
+		t.Fatal("the retired configuration tombstone survived")
+	}
+	if n := countRows(t, db, "SELECT count(*) FROM sync_tombstones WHERE id=?", deletedProject); n != 1 {
+		t.Fatal("the Project tombstone was dropped")
+	}
+}

@@ -76,17 +76,57 @@ func migrateV16(ctx context.Context, c *sql.Conn) error {
 		SELECT resource_id,device_id,endpoint FROM resource_routes WHERE endpoint<>''`); err != nil {
 		return err
 	}
+	retired, err := retiredSyncIDs(ctx, c)
+	if err != nil {
+		return err
+	}
 	for _, cfg := range configs {
+		retired = append(retired, cfg.id)
+	}
+	for _, id := range retired {
 		for _, table := range []string{"sync_outbox", "sync_conflicts", "sync_tombstones", "sync_blocked", "export_identities"} {
-			if _, err := c.ExecContext(ctx, "DELETE FROM "+table+" WHERE id=?", cfg.id); err != nil {
+			if _, err := c.ExecContext(ctx, "DELETE FROM "+table+" WHERE id=?", id); err != nil {
 				return err
 			}
 		}
-		if _, err := c.ExecContext(ctx, "DELETE FROM sync_baselines WHERE path=?", recordPath(cfg.id)); err != nil {
+		if _, err := c.ExecContext(ctx, "DELETE FROM sync_baselines WHERE path=?", recordPath(id)); err != nil {
 			return err
 		}
 	}
 	return reindex(ctx, c)
+}
+
+// retiredSyncIDs finds pending sync state of retired record kinds whose
+// projection is already gone, such as the tombstone of a configuration a
+// workspace restore deleted. Left in place, export would republish it.
+func retiredSyncIDs(ctx context.Context, c *sql.Conn) ([]string, error) {
+	var ids []string
+	for _, query := range []string{"SELECT id,data FROM sync_tombstones", "SELECT id,proposed FROM sync_outbox"} {
+		rows, err := c.QueryContext(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var raw []byte
+			if err := rows.Scan(&id, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			var head struct {
+				Kind string `json:"kind"`
+			}
+			if json.Unmarshal(raw, &head) == nil && slices.Contains(retiredKinds, head.Kind) {
+				ids = append(ids, id)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
 }
 
 func readConfigsV15(ctx context.Context, c *sql.Conn) ([]v15Config, error) {
@@ -253,7 +293,9 @@ func migrateProjectEnv(ctx context.Context, c *sql.Conn, configs []v15Config) er
 			global = env
 		}
 	}
-	ids, err := queryStrings(ctx, c, "SELECT id FROM projects ORDER BY id")
+	// A deleted Project keeps its projection beside its tombstone; it has no
+	// env to convert.
+	ids, err := queryStrings(ctx, c, "SELECT id FROM projects WHERE "+live("projects.id")+" ORDER BY id")
 	if err != nil {
 		return err
 	}
