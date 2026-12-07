@@ -26,7 +26,22 @@ type projectEditor struct {
 	mode                     int
 	// variant is the variant edited, empty for the base env.
 	variant, name, input string
-	err                  error
+	// entry and template are a new variant's optional first entry.
+	entry, template string
+	err             error
+}
+
+// variantWouldVanish reports a branch-pattern change that leaves a variant
+// with neither entries nor patterns, which ChangeEnv removes.
+func (p *projectPage) variantWouldVanish() bool {
+	e := p.editor
+	if e.mode != editBranches || len(branchList(e.input)) > 0 {
+		return false
+	}
+	if e.newVariant {
+		return strings.TrimSpace(e.entry) == ""
+	}
+	return len(p.env.Project.Variants[e.variant].Env) == 0
 }
 
 type envReceiptState struct {
@@ -234,7 +249,15 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 				}
 				ui.TextInput(c, &e.input).Label("Branch patterns").Placeholder("dameng/*, release/*").FillWidth().Disabled(p.busy)
 				muted(c, "Comma-separated globs. exec applies the variant on a matching branch; without patterns it applies only with --variant.")
-				p.editorActions(c, "Review change", e.newVariant && strings.TrimSpace(e.variant) == "", func() { e.review, e.err = true, nil })
+				if e.newVariant {
+					ui.TextInput(c, &e.entry).Label("First entry name").Placeholder("LOG_LEVEL").FillWidth().Disabled(p.busy)
+					ui.TextInput(c, &e.template).Label("First entry template").Placeholder("debug").FillWidth().Disabled(p.busy)
+				}
+				vanish := p.variantWouldVanish()
+				if vanish {
+					muted(c, "A variant needs branch patterns or at least one entry; one with neither is removed.")
+				}
+				p.editorActions(c, "Review change", vanish || (e.newVariant && strings.TrimSpace(e.variant) == ""), func() { e.review, e.err = true, nil })
 			default:
 				title := "Add an entry · " + envScopeLabel(e.variant)
 				known := p.envEntries(e.variant)
@@ -314,6 +337,9 @@ func (p *projectPage) editorEffects() []effect {
 		}
 		after := valueOr(strings.Join(branchList(e.input), ", "), "None · only with --variant")
 		effects = append(effects, effect{toneAccent, "Branch patterns", before + " → " + after})
+		if entry := strings.TrimSpace(e.entry); e.newVariant && entry != "" {
+			effects = append(effects, effect{toneAccent, entry, "Not set → " + strings.TrimSpace(e.template)})
+		}
 	case removeVariant:
 		n := len(p.env.Project.Variants[e.variant].Env)
 		effects = append(effects, effect{toneAccent, envScopeLabel(e.variant), "Removed with " + plural(n, "entry", "entries") + " and its branch patterns"})
@@ -348,6 +374,9 @@ func (p *projectPage) applyChange() {
 	case editBranches:
 		patterns := branchList(e.input)
 		change.BranchPatterns = &patterns
+		if entry := strings.TrimSpace(e.entry); e.newVariant && entry != "" {
+			change.Set = map[string]string{entry: strings.TrimSpace(e.template)}
+		}
 	case removeVariant:
 		change.RemoveVariant = true
 	}

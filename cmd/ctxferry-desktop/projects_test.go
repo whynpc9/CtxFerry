@@ -91,6 +91,21 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		t.Fatalf("env after removing the variant's only entry: %#v, %v", after, err)
 	}
 
+	// A variant selected only with --variant needs a first entry to exist.
+	click("New variant…")
+	d.project.editor.variant = "ci"
+	window.Frame()
+	access("A variant needs branch patterns or at least one entry; one with neither is removed.")
+	d.project.editor.entry, d.project.editor.template = "LOG", "trace"
+	window.Frame()
+	click("Review change")
+	access("Not set → trace")
+	click("Create variant ci")
+	created, err := core.ListEnv(ctx, project.Project.ID, checkout, "")
+	if err != nil || len(created.Variants) != 1 || created.Variants[0].Name != "ci" || created.Variants[0].Env["LOG"] != "trace" || len(created.Variants[0].BranchPatterns) != 0 {
+		t.Fatalf("explicit-only variant: %#v, %v", created, err)
+	}
+
 	// Edit the overlay document through review.
 	click("Edit overlay document project/house-rules")
 	if d.project.overlay.body != "Prefer table-driven tests." {
