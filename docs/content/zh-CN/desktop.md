@@ -54,24 +54,28 @@ Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保�
 
 已订阅 Project 的概览列出其本地 Checkout 和拓扑。所选 Checkout 的 Git 分支决定在那里生效的 env 变体。
 
-![Project 概览显示 atlas-api 位于 staging/preview 分支的 Checkout、staging 变体、标签、远程仓库和关联的 atlas-web Project](../assets/desktop-project-topology.png)
+![Project 概览显示 atlas-api 的本地 Checkout、staging 变体、标签、远程仓库和关联的 atlas-web Project](../assets/desktop-project-topology.png)
 
 Environment 提供：
 
 - 从所选 Checkout 读取的分支，以及 `exec` 在那里应用的变体；多个变体匹配时会给出警告；
 - 基础 env 和每个变体及其分支模式，每行一个模板；
 - 对条目、分支模式和整个变体的添加、编辑和删除，每次保存前都会审查变更，并给出 Written / Read back / Published 回执；
-- 私有 AGENTS.md 叠加层：生效的叠加层文档（每篇都可在编辑器中打开，保存前先审查）、在 Project 可见的任意作用域新建叠加层文档，以及 `ctxferry context inject` 为此 Checkout 打印的确切 Markdown。
+- 私有 AGENTS.md 叠加层，可编辑每篇生效的文档，并预览 `ctxferry context inject` 为此 Checkout 打印的 Markdown。预览列出生效变体的 env 变量名和每个 Resource 生效的 SecretBinding 别名，并标明是否需要逐次确认。
 
 env 与 Project 的每台设备共享。写入先进入本地队列，直到某次已确认的同步包含它；它还会改变被审查的执行定义，因此已启用 Secret 交付的设备需要重新审查信任。
 
-Context 按名称和作用域列出所选 Checkout 的文档，标记叠加层文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途和端点，每一项都可以在 Resources & endpoints 中打开。
+新建叠加层时，选择 **New overlay document…**，再在 **Applies to** 下选择作用域。Project、该 Project 的标签和 global 作用域会共享。选择 **This device only (never synced)** 即使用 `device` 作用域，文档在本机生效，也适用于已绑定 Project 之外的目录。先选择 **Review change** 核对文档的交付范围，再选择 **Save overlay**。
+
+Context 按名称和作用域列出所选 Checkout 的文档，标记叠加层和仅限本机的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途和端点，每一项都可以在 Resources & endpoints 中打开。
 
 ![在 atlas-api 上移除变体条目的审查，指出之后生效的基础值](../assets/desktop-environment-preview.png)
 
 *移除变体的条目时先进入审查。它会指出之后生效的基础 env 值。*
 
-![Context 标签页列出 deployment-runbook 和 house-rules 叠加层文档](../assets/desktop-context.png)
+![审查 device 作用域内的 workstation-rules 叠加层，确认文档只保存在本机](../assets/desktop-device-overlay-review.png)
+
+![Context 标签页显示仅限本机的 workstation-rules 叠加层、共享的 house-rules 叠加层和部署手册](../assets/desktop-context.png)
 
 ## Catalog
 
@@ -116,7 +120,7 @@ Sync 有三个区域：
 
 ## Backup 内容和恢复
 
-每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。只有选择单一的 local-only 选项时，才会包含仅限本地的绑定、端点覆盖、订阅、运行记录和可用 Artifact 字节。
+每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。选择 local-only 选项后，还会包含 `device` 作用域及其他仅限本机的 Context、Checkout 绑定、端点覆盖、订阅、运行记录和可用 Artifact 字节。
 
 Provider 持有的凭据值、Provider 会话、Git 身份验证和执行信任绝不包含在内。Skill 安装回执和已安装 Skill 文件也被排除。
 
@@ -139,4 +143,4 @@ go test -tags ctxferry_test ./...
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-本页截图采集自验证 ADR 0002 和后续 Queue 布局修正时运行的 macOS 应用。场景数据和独立界面审阅结果见 [ADR 0002 桌面实现评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification)。
+本页截图采集自验证 ADR 0003 和 `device` 作用域 Context 时运行的 macOS 应用。场景数据和验证结果见 [ADR 0003 桌面实现评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0003.md#pr-83-and-pr-85-merge-verification)。

@@ -401,9 +401,13 @@ func TestExecDeliversServiceURIFields(t *testing.T) {
 		}
 	}
 	// A checkout-relative SQLite path resolves in the Project's checkout.
+	checkout, err := filepath.EvalSymlinks(w.h.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w.run(t, "resource", "add", "fixture", "--endpoint", "sqlite://fixtures/app.db", "--json").Success(t)
 	got = execReport(t, w.run(t, "exec", "--use", "f=fixture", "--json", "--", w.program, "credentials", "CTXFERRY_USE_F_PATH"))
-	if got.Digests["CTXFERRY_USE_F_PATH"] != sha(filepath.Join(w.h.Dir, "fixtures", "app.db")) {
+	if got.Digests["CTXFERRY_USE_F_PATH"] != sha(filepath.Join(checkout, "fixtures", "app.db")) {
 		t.Fatalf("relative path: %+v", got)
 	}
 }

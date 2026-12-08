@@ -54,24 +54,28 @@ Projects are grouped by subscription and then name. An unsubscribed Project reta
 
 A subscribed Project overview lists its local Checkouts and its topology. The selected Checkout's Git branch decides which env variant applies there.
 
-![Project Overview showing atlas-api’s Checkout on branch staging/preview, the staging variant, tags, remote and linked atlas-web Project](assets/desktop-project-topology.png)
+![Project Overview showing atlas-api’s local Checkout, the staging variant, tags, remote and linked atlas-web Project](assets/desktop-project-topology.png)
 
 Environment provides:
 
 - the branch read from the selected Checkout and the variant `exec` applies there, with a warning when several variants match;
 - the base env and each variant with its branch patterns, one template per row;
 - add, edit and remove for entries, branch patterns and whole variants, each with a review of the change before saving, and a Written / Read back / Published receipt;
-- the private AGENTS.md overlay: the overlay documents that apply, each opening in an editor with a review before saving, a new overlay document in any scope the Project sees, and the exact Markdown `ctxferry context inject` prints for this Checkout.
+- the private AGENTS.md overlay, with an editor for each applicable document and the Markdown `ctxferry context inject` prints for this Checkout. The preview includes the active variant's env names and each Resource's effective SecretBinding aliases, including any confirmation requirement.
 
 The env is shared with every device of the Project. A write is queued locally until a confirmed sync includes it, and it changes the reviewed execution definition, so devices with secret delivery enabled review trust again.
 
-Context lists documents by name and scope for the selected Checkout, marks overlay documents, and opens one with its scope, revision and storage. Resources lists the Project's Resources with their purpose and endpoint, and each opens in Resources & endpoints.
+To create an overlay, choose **New overlay document…** and select a scope under **Applies to**. The Project, its tags and global scopes are shared. **This device only (never synced)** selects the `device` scope, which applies on this device even outside a bound Project. Choose **Review change** to check who receives the overlay, then **Save overlay**.
+
+Context lists documents by name and scope for the selected Checkout, marks overlays and local-only documents, and opens a document with its scope, revision and storage. Resources lists the Project's Resources with their purpose and endpoint, and each opens in Resources & endpoints.
 
 ![Review of removing a variant entry on atlas-api, naming the base value that applies afterwards](assets/desktop-environment-preview.png)
 
 *Removing a variant's entry is a review first. It names the base env value that applies afterwards.*
 
-![Context tab listing deployment-runbook and the house-rules overlay document](assets/desktop-context.png)
+![Review of the workstation-rules overlay in the device scope, showing local-only storage](assets/desktop-device-overlay-review.png)
+
+![Context tab listing the device-only workstation-rules overlay, the shared house-rules overlay and the deployment runbook](assets/desktop-context.png)
 
 ## Catalog
 
@@ -116,7 +120,7 @@ Conflict resolution compares base, local and remote evidence. Keep a whole side,
 
 ## Backup contents and recovery
 
-Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Local-only bindings, endpoint overrides, subscriptions, run records and available artifact bytes are included only with the single local-only option.
+Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Device-scoped and other local-only Context, Checkout bindings, endpoint overrides, subscriptions, run records and available artifact bytes are included with the local-only option.
 
 Provider-held credential values, provider sessions, Git authentication and execution trust are never included. Skill installation receipts and installed Skill files are also excluded.
 
@@ -139,4 +143,4 @@ The native capture scenario creates isolated data through real CLI/core operatio
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-The screenshots on this page were captured from the macOS build used to verify ADR 0002 and the follow-up Queue layout fix. See the fixture and independent visual findings in the [ADR 0002 desktop implementation review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0002.md#pr-82-merge-verification).
+The screenshots on this page were captured from the macOS build used to verify ADR 0003 and device-scoped Context. See the fixture and verification results in the [ADR 0003 desktop implementation review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0003.md#pr-83-and-pr-85-merge-verification).

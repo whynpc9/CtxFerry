@@ -56,14 +56,14 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global>`、`--local`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。`--local` 让文档只保留在此设备上；`--overlay` 让它成为私有 AGENTS.md 叠加层的一部分。 |
+| `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global\|device>`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。device 作用域的文档只保留在本机。`--overlay` 将文档加入私有 AGENTS.md 叠加层。 |
 | `ctxferry context inject` | — | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。只读且离线。 |
 | `ctxferry context show` | `--variant <name>`、`--cursor <cursor>`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、执行信息、设备，以及 Resource 和文档索引。 |
-| `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 读取文档：依次查找 project 作用域、Project 的标签和 global。 |
+| `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 按 device、Project、标签、global 的顺序查找文档，也可显式指定作用域。 |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
 | `ctxferry context delete <name>` | `--scope <scope>`、`--if-revision <revision>` | 删除文档。 |
 | `ctxferry context restore <document-uuid>` | `--from-commit <sha>`、`--if-revision <revision>` | 从必需的祖先提交恢复已同步的删除。 |
-| `ctxferry context import <file>` | `--scan`、`--name <name>`、`--title <title>`、`--scope <scope>`、`--local`、`--accept-field <field>`（可重复） | 经凭据扫描后导入 Markdown 笔记。`--scan` 只报告发现项。 |
+| `ctxferry context import <file>` | `--scan`、`--name <name>`、`--title <title>`、`--scope <project\|tag:<name>\|global\|device>`、`--accept-field <field>`（可重复） | 经凭据扫描后导入 Markdown 笔记。`--scan` 只报告发现项。 |
 
 ### `env`
 
@@ -104,7 +104,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry exec -- <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。`--` 之后的参数是数组，绝不是 shell 字符串。 |
+| `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。 |
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
 | `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |

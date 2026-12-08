@@ -132,8 +132,8 @@ pass `--branch` without a name and template to change only the patterns.
 ## Run a command
 
 ```sh
-ctxferry exec -- dotnet test
-ctxferry exec --variant dameng -- ./scripts/smoke.sh --fast
+ctxferry exec dotnet test
+ctxferry exec --variant dameng ./scripts/smoke.sh --fast
 ctxferry exec --json -- go test ./...
 ```
 
@@ -144,6 +144,10 @@ is an absolute path, a path relative to the working directory or a name on
 `PATH`; arguments are an array, never a shell string. The working directory is
 the current directory when it is inside the checkout, otherwise the Project
 root.
+
+The `--` separator before the program is optional. Put CtxFerry flags before
+the program. For example, `ctxferry exec mytool --json` passes `--json` to
+`mytool`, while `ctxferry exec --json mytool` selects CtxFerry's JSONL output.
 
 Attach another Resource for one run with `--use`:
 

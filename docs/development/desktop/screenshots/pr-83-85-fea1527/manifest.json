@@ -1,0 +1,229 @@
+{
+  "implementationRevision": "fea1527ebc3c8b37d9cb870a4eb7ce0b9c12da6b+desktop-diff-sha256:ebb72ed39e3e6c1015fef90c32b0c6c1107bb2ab5de158cbddb3ebb2e8842e31",
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "fixture": {
+    "confirmedHead": "51ff5df3d9b19276ef93d1ab7668aad0cf491df1",
+    "pending": 1,
+    "conflicts": 1,
+    "resource": {
+      "identity": "postgres-primary",
+      "purpose": "Preview database",
+      "endpoint": "postgres://atlas@db.example.com:5432/atlas",
+      "attributes": {
+        "engine": "postgres16"
+      },
+      "id": "b88fb42f-bd6b-40f4-ac8a-10446e87aca8",
+      "scope": {
+        "kind": "project",
+        "id": "d4a84bd7-5400-4f9e-b6f1-ef99dc003583"
+      },
+      "policy": {
+        "storage": "shared",
+        "agentDisclosure": "full"
+      },
+      "revision": "216366e1-74cf-4bff-8490-78c41bda6010",
+      "updatedAt": "2026-12-08T01:32:38.816864Z"
+    },
+    "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
+    "skill": "release-notes",
+    "projects": [
+      "atlas-api"
+    ],
+    "branch": "staging/preview",
+    "variant": "staging",
+    "overlay": "project/house-rules",
+    "artifactCount": 2,
+    "deviceOverlay": {
+      "ref": "device/workstation-rules",
+      "storage": "local-only",
+      "revision": "ca812798-5c44-4178-825d-4bd22db928af",
+      "body": "# Workstation rules\n\n- Use the local preview database on this workstation."
+    }
+  },
+  "captureCount": 26,
+  "images": {
+    "docs/content/assets/desktop-workspace-overview.png": {
+      "sha256": "78610f4cc2cc0879851805ef44f0304fdcf8b4712e87ecbaa61b3971a9ecda5d",
+      "width": 1280,
+      "height": 768,
+      "bytes": 40125,
+      "original": {
+        "sha256": "64a2545247a8a666a39beb6db50414d7422d72be88bfedd0a717ca79053ae620",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 287134
+      },
+      "state": "Real Home: one active conflict, local queue evidence and one bound Project"
+    },
+    "docs/content/assets/desktop-project-topology.png": {
+      "sha256": "0109b569edb883bc05da4226731c5b1fe7184ee4396edd9696033050eee5cbe4",
+      "width": 1280,
+      "height": 768,
+      "bytes": 48889,
+      "original": {
+        "sha256": "c6922d4dafa33bdaf5bac540ca311a6a022c54f90619fc438f087950e57a4333",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 328197
+      },
+      "state": "atlas-api overview with its local Checkout, staging variant, tags, remote and linked atlas-web Project"
+    },
+    "docs/content/assets/desktop-environment-preview.png": {
+      "sha256": "3080343978df499860c38ff0a5a80176ecc46aac47b5692f9cac389305ce8a8a",
+      "width": 1280,
+      "height": 768,
+      "bytes": 60847,
+      "original": {
+        "sha256": "6946c18807b0612956620f15510d8195f8508fcd9c8378aea933981f64640326",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 395000
+      },
+      "state": "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply"
+    },
+    "docs/content/assets/desktop-device-overlay-review.png": {
+      "sha256": "a2e4f32f4614cc94be06b81860723e914cbe29bc021d72caef579b34b08d602f",
+      "width": 1280,
+      "height": 768,
+      "bytes": 59227,
+      "original": {
+        "sha256": "a1481023937211b8fff8347fe1cc015afd28707f4bb25d09c238f17da0b93624",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 385553
+      },
+      "state": "Review before saving a new overlay that stays on this device"
+    },
+    "docs/content/assets/desktop-context.png": {
+      "sha256": "1ca8035b4c1b01ca1d7926738c0d35bf02c5090ab233fff1cef81d1eddbe91d9",
+      "width": 1280,
+      "height": 768,
+      "bytes": 41638,
+      "original": {
+        "sha256": "e96b4957ffb3eb9b867f53641796b9d0ef1ec9b0a74bcec24d644aff1305d7e5",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 289486
+      },
+      "state": "The shared house-rules overlay, local-only device overlay and reference runbook listed by scope"
+    },
+    "docs/development/desktop/screenshots/pr-83-85-fea1527/06b-device-context.png": {
+      "sha256": "6d7c1f5fc4b8af7fe50dfe2ff772b9af62dfca7f9626e57fd2d403f3eda2266a",
+      "width": 1280,
+      "height": 768,
+      "bytes": 39551,
+      "original": {
+        "sha256": "60f43f59f8a269807f7c75ae5288b03a845de8cee2c643fc3516afb730bd2758",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 284282
+      },
+      "state": "Device overlay read back with scope, revision, local-only storage and saved Markdown"
+    },
+    "docs/content/assets/desktop-resource-endpoints.png": {
+      "sha256": "80fc4262f6b77ea80d590316919b65ff0f5ce06de96a7f66f8aa4b67adfef61a",
+      "width": 1280,
+      "height": 768,
+      "bytes": 56479,
+      "original": {
+        "sha256": "264880b7dcd98148e623e7026bc6e9e65d3bfdbd58ac6ffb7039adcdc0601f1e",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 380500
+      },
+      "state": "Resource with its shared service URI, device-local endpoint override and engine attribute"
+    },
+    "docs/content/assets/desktop-credential-bindings.png": {
+      "sha256": "ec92db0dce105c4add35cb15a8ea0e9bee9905ed728d5f485cb6e929e2b7e78b",
+      "width": 1280,
+      "height": 768,
+      "bytes": 43960,
+      "original": {
+        "sha256": "da723040661eff46ab0d96506a86255a61756507e7c08e89c7d759bd0c362e31",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 313507
+      },
+      "state": "Real SecretBinding, the staging variant using it, and independently unknown provider authentication"
+    },
+    "docs/content/assets/desktop-catalog.png": {
+      "sha256": "e24cd10a1ef9341e8e83020a6adb33438ee4b507b4805ae13511f42c393dc5ed",
+      "width": 1280,
+      "height": 768,
+      "bytes": 43395,
+      "original": {
+        "sha256": "2be78559d2c84edce4176150bf924ee11c6846df57abaf07e43cba8b20c32403",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 287924
+      },
+      "state": "Catalog directory with atlas-api scope"
+    },
+    "docs/content/assets/desktop-publication-queue.png": {
+      "sha256": "dfe6412b089a565e92c9b0873d41e8ea9b44a3bfdde4877a84c88f3657a546a8",
+      "width": 1280,
+      "height": 768,
+      "bytes": 38803,
+      "original": {
+        "sha256": "1d85745af15f8981fd940c72195718d466b2fb7bb073ac12c4ee2289571a8fbd",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 284987
+      },
+      "state": "Conflicting Context record and its local revision"
+    },
+    "docs/development/desktop/screenshots/pr-83-85-fea1527/22-compact-device-review.png": {
+      "sha256": "039826a8bb18cbadb748f2f0214fd1f7f09c7410b1ca6cd2cdebbf5e7c8c9a63",
+      "width": 1024,
+      "height": 648,
+      "bytes": 29175,
+      "original": {
+        "sha256": "329f0a53e8f76a6faa66526773af90b5141eeb940817a5f5e284833d40da7c5b",
+        "width": 2048,
+        "height": 1296,
+        "bytes": 191882
+      },
+      "state": "1024x680 device-only overlay review, cancelled without saving"
+    },
+    "docs/development/desktop/screenshots/pr-83-85-fea1527/injected-device-overlay.png": {
+      "sha256": "281abd3e722d4b2f3e477b3d4a537b39b468b1e2481376530a059455cbc1c3bc",
+      "width": 1280,
+      "height": 768,
+      "bytes": 53619,
+      "original": {
+        "sha256": "166ebc411002f0c8354dcd1f6f26e6b4e25a7b82acf0cf5e128d36c9ac4efffe",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 368355
+      },
+      "state": "Injected Markdown scrolled to device overlay and its saved body"
+    },
+    "docs/development/desktop/screenshots/pr-83-85-fea1527/injected-variant-env.png": {
+      "sha256": "34fccc94e0b2c95a0782619a036cf6207c37753ef95b08603962210c2473be3a",
+      "width": 1280,
+      "height": 768,
+      "bytes": 58526,
+      "original": {
+        "sha256": "45f45a3371a92064fba07cba988e707b5160532ff4bbabad4643bd36dd49c93d",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 397845
+      },
+      "state": "Injected Markdown scrolled to CtxFerry execution metadata and active environment names"
+    },
+    "docs/development/desktop/screenshots/pr-83-85-fea1527/injected-resource-alias.png": {
+      "sha256": "e12c939d60db534be5fab81bc6f85a47ac34988487177d4c5e9cd9bc7ec237f0",
+      "width": 1280,
+      "height": 768,
+      "bytes": 54861,
+      "original": {
+        "sha256": "4b2178790a3187b928b63c5bd469a55d653ec2fb8405a6a83d1d46ca72d913b9",
+        "width": 2560,
+        "height": 1536,
+        "bytes": 380672
+      },
+      "state": "Injected Markdown scrolled to postgres-primary resource and password alias"
+    }
+  },
+  "supplementalCaptureCount": 3
+}

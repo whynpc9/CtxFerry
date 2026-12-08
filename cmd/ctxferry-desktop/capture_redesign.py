@@ -18,6 +18,8 @@ DESKTOP = Path(__file__).resolve().parent
 REPO = DESKTOP.parents[1]
 REMOTE = "https://github.com/example/redesign.git"
 SENTINEL = "synthetic-provider-session-not-a-secret"
+DEVICE_OVERLAY = "workstation-rules"
+DEVICE_BODY = "# Workstation rules\n\n- Use the local preview database on this workstation."
 
 
 def run(*args, **kwargs):
@@ -136,9 +138,9 @@ def cli_fixture(root, server_port, binary, home):
         run("git", "-C", directory, "-c", "user.email=synthetic@example.invalid", "-c", "user.name=Synthetic",
             "commit", "-q", "--allow-empty", "-m", "Synthetic fixture")
 
-    def call(side, *args):
+    def call(side, *args, cwd=None):
         proc = subprocess.run([binary, "--data-dir", data[side], "--json", *args],
-                              cwd=checkout[side], env=env, capture_output=True)
+                              cwd=cwd or checkout[side], env=env, capture_output=True)
         wire = json.loads(proc.stdout or proc.stderr)
         assert wire["ok"] and proc.returncode == 0, (args, wire)
         return wire.get("data")
@@ -207,7 +209,7 @@ def cli_fixture(root, server_port, binary, home):
     call("b", "sync")
     status = call("b", "sync", "status")
     assert len(status["conflicts"]) == 1 and status["head"]
-    return data["b"], {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
+    return data["b"], call, {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
                        "resource": resource, "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
                        "skill": "release-notes", "projects": ["atlas-api"], "branch": "staging/preview", "variant": "staging",
                        "overlay": "project/house-rules", "artifactCount": 2}
@@ -245,25 +247,48 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.capture(root, "02-projects", "Real subscribed Project list")
         window.click("Open Project atlas-api")
         window.label("Checkouts on this device")
-        window.capture(root, "03-project-overview", "atlas-api overview with its real Checkout on branch staging/preview, the staging variant and topology (tags, remote, link to atlas-web not checked out on this device)")
+        window.capture(root, "03-project-overview", "atlas-api overview with its local Checkout, staging variant, tags, remote and linked atlas-web Project")
         window.click("Environment")
         window.label("Execution environment")
         window.capture(root, "04-environment", "Real base env and staging variant (branch staging/* matches staging/preview), with the private AGENTS.md overlay preview")
         window.click("Remove LOG_LEVEL from variant staging")
         window.label("Review: remove from variant staging")
+        window.scroll_to_bottom()
         window.capture(root, "05-environment-preview", "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply")
         window.click("Cancel")
         window.click("Edit overlay document project/house-rules")
         window.label("Overlay Markdown")
         window.capture(root, "05b-overlay-editor", "The project/house-rules overlay document open in the native editor, before review")
         window.click("Cancel")
+        window.click("New overlay document…")
+        window.set_value("Document name", DEVICE_OVERLAY)
+        window.set_value("Overlay Markdown", DEVICE_BODY)
+        window.click("Overlay scope")
+        window.click("This device only (never synced)")
+        window.click("Review change")
+        window.label("Review: save overlay device/" + DEVICE_OVERLAY)
+        window.label("Stays on this device and never syncs.")
+        window.capture(root, "05c-device-overlay-review", "Review before saving a new overlay that stays on this device")
+        window.click("Save overlay")
+        window.label("Edit overlay document device/" + DEVICE_OVERLAY)
+        markdown = window.label_prefix("<!-- Private AGENTS.md overlay for Project atlas-api")["label"]
+        assert DEVICE_BODY in markdown, markdown
+        assert "it delivers DATABASE_URL, LOG_LEVEL, PGPASSWORD" in markdown, markdown
+        assert "`postgres-primary` (secrets: `password`)" in markdown, markdown
+        assert "ctxferry exec <program> [args...]" in markdown, markdown
         window.click("Context")
         window.label("Context documents")
-        window.capture(root, "06-context", "Context documents listed by name and scope for the selected Checkout")
+        window.label("Open Context " + DEVICE_OVERLAY)
+        window.capture(root, "06-context", "The shared house-rules overlay, local-only device overlay and reference runbook listed by scope")
+        window.click("Open Context " + DEVICE_OVERLAY)
+        window.label("local-only")
+        window.label(DEVICE_BODY)
+        window.capture(root, "06b-device-context", "Device overlay read back with scope, revision, local-only storage and saved Markdown")
+        window.click("Back to Context")
         window.click("Resources")
         window.click("Open Resource postgres-primary")
         window.label("Endpoint on this device")
-        window.capture(root, "07-resource", "Resource with its shared service URI, this device's override and the template fields; no probing")
+        window.capture(root, "07-resource", "Resource with its shared service URI, device-local endpoint override and engine attribute")
         window.click("Catalog")
         window.click("Open Credential bindings")
         window.label("postgres-primary:password")
@@ -298,7 +323,7 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.set_value("Backup destination", str(root / "wide-backup"))
         window.click("Review backup")
         window.scroll_to_bottom()
-        window.capture(root, "16-backup-review", "Real backup scope, exclusions and plaintext exposure before writing")
+        window.capture(root, "16-backup-review", "Backup destination, data scope, exclusions and plaintext exposure before writing")
         window.click("Acknowledge plaintext backup exposure")
         window.click("Write backup")
         window.label("Backup written")
@@ -322,6 +347,17 @@ def capture_compact(binary, data_dir, home, root, images, states):
         window.click("Environment")
         window.click("Remove LOG_LEVEL from variant staging")
         window.capture(root, "19-compact-environment", "1024x680 env change review with pinned confirmation")
+        window.click("Cancel")
+        window.click("New overlay document…")
+        window.set_value("Document name", "compact-review-only")
+        window.set_value("Overlay Markdown", "# Compact review\n")
+        window.click("Overlay scope")
+        window.click("This device only (never synced)")
+        window.click("Review change")
+        window.label("Review: save overlay device/compact-review-only")
+        window.label("Stays on this device and never syncs.")
+        window.label("Save overlay")
+        window.capture(root, "22-compact-device-review", "1024x680 device-only overlay review, cancelled without saving")
         window.click("Cancel")
         window.click("Home")
         window.click("Queue · Conflicts")
@@ -376,12 +412,21 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            data_dir, fixture = cli_fixture(root, server.server_port, cli, home)
+            data_dir, call, fixture = cli_fixture(root, server.server_port, cli, home)
             os.environ.update(GH_TOKEN="synthetic-git", CTXFERRY_TEST_API=f"http://127.0.0.1:{server.server_port}",
                               CTXFERRY_TEST_REMOTE=str(root / "remote.git"))
             images, states = {}, {}
             capture_readiness(desktop, home, root, images, states)
             capture_wide(desktop, data_dir, home, root, images, states)
+            document = call("b", "context", "get", DEVICE_OVERLAY, "--scope", "device")["document"]
+            assert document["scope"]["kind"] == "device" and document["policy"]["storage"] == "local-only", document
+            assert document["overlay"] and document["body"].rstrip() == DEVICE_BODY, document
+            overlay_ref = "device/" + DEVICE_OVERLAY
+            assert overlay_ref in call("b", "context", "inject", cwd=root)["overlays"]
+            assert call("b", "sync", "status")["pending"] == fixture["pending"]
+            assert overlay_ref not in call("a", "context", "inject")["overlays"]
+            fixture["deviceOverlay"] = {"ref": overlay_ref, "storage": document["policy"]["storage"],
+                                        "revision": document["revision"], "body": DEVICE_BODY}
             capture_compact(desktop, data_dir, home, root, images, states)
         finally:
             server.shutdown()

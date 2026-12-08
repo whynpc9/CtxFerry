@@ -128,7 +128,11 @@ func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProjec
 			}
 		}
 		ui.TextArea(c, &e.body).Label("Overlay Markdown").Placeholder("- Run the tests before proposing a change.").FillWidth().Height(220).Disabled(p.busy)
-		muted(c, "Everything here is agent-visible and, unless kept on this device, synced in plaintext. Keep secrets in SecretBindings.")
+		if local {
+			muted(c, "Agents on this device see the full Markdown. Keep secrets in SecretBindings.")
+		} else {
+			muted(c, "Agents see the full Markdown. Shared overlays sync in plaintext. Keep secrets in SecretBindings.")
+		}
 		p.overlayActions(c, "Review change", strings.TrimSpace(e.name) == "" || strings.TrimSpace(e.body) == "" || (!e.isNew && e.body == e.original), func() {
 			e.review, e.err = true, nil
 		})

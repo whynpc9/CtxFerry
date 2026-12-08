@@ -17,6 +17,17 @@ func harnessHome(t *testing.T) (settings, agents, claudeMD string) {
 	return filepath.Join(home, ".claude", "settings.json"), filepath.Join(home, ".codex", "AGENTS.md"), filepath.Join(home, ".claude", "CLAUDE.md")
 }
 
+// Read the mode as reported by the filesystem, including on Windows where
+// the writable bit maps to the read-only attribute.
+func harnessFilePerm(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
 func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	settings, _, _ := harnessHome(t)
 	a := App{}
@@ -34,6 +45,7 @@ func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	originalMode := harnessFilePerm(t, settings)
 	plan, err := a.InstallHook("claude-code", "install", true)
 	if err != nil || plan.Status != "planned" || plan.Change.Action != "update" {
 		t.Fatalf("dry run: %+v %v", plan, err)
@@ -54,8 +66,8 @@ func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	if strings.Index(text, `"model"`) > strings.Index(text, `"hooks"`) || strings.Index(text, `"hooks"`) > strings.Index(text, `"env"`) {
 		t.Fatalf("key order changed:\n%s", text)
 	}
-	if info, _ := os.Stat(settings); info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode changed to %v", info.Mode())
+	if mode := harnessFilePerm(t, settings); mode != originalMode {
+		t.Fatalf("mode changed from %v to %v", originalMode, mode)
 	}
 	// Installing again changes nothing.
 	if plan, err = a.InstallHook("claude-code", "install", false); err != nil || plan.Status != "unchanged" {
@@ -167,6 +179,7 @@ func TestWriteUserFileKeepsSymlinks(t *testing.T) {
 	if err := os.WriteFile(dotfiles, []byte("# Mine\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	originalMode := harnessFilePerm(t, dotfiles)
 	link := filepath.Join(dir, "CLAUDE.md")
 	if err := os.Symlink(dotfiles, link); err != nil {
 		t.Skip("symlinks unavailable:", err)
@@ -181,8 +194,8 @@ func TestWriteUserFileKeepsSymlinks(t *testing.T) {
 	if err != nil || string(got) != "# Mine\nmanaged\n" {
 		t.Fatalf("link target: %q %v", got, err)
 	}
-	if info, _ := os.Stat(dotfiles); info.Mode().Perm() != 0o600 {
-		t.Fatalf("target mode: %v", info.Mode())
+	if mode := harnessFilePerm(t, dotfiles); mode != originalMode {
+		t.Fatalf("target mode changed from %v to %v", originalMode, mode)
 	}
 	dangling := filepath.Join(dir, "settings.json")
 	if err := os.Symlink(filepath.Join(dir, "missing", "settings.json"), dangling); err != nil {

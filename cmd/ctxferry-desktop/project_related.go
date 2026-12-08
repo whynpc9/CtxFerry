@@ -132,7 +132,7 @@ func (p *projectPage) contextView(c *ui.Context) {
 		return
 	}
 	card(c).Children(func() {
-		cardHeader(c, icFile, "Context documents", "Reference documents are read by name: a project document hides a tag or global one with the same name. Overlay documents of every scope are all injected at session start, global first.", nil)
+		cardHeader(c, icFile, "Context documents", "Reference lookup checks device, Project, tags, then global. Session overlays are injected global first and device last.", nil)
 		projectEmpty(c, len(r.context.Documents), "No visible Context documents in this scope.")
 		ui.Column(c).Dividers(1, tk.Border).Children(func() {
 			for _, doc := range r.context.Documents {

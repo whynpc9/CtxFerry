@@ -65,3 +65,40 @@ Reproduce the capture into a new `/tmp` directory:
 ```sh
 python3 cmd/ctxferry-desktop/capture_redesign.py /tmp/ctxferry-capture
 ```
+
+## PR 83 and PR 85 merge verification
+
+The macOS build used merge revision `fea1527ebc3c8b37d9cb870a4eb7ce0b9c12da6b` with desktop changes to the Context lookup explanation, overlay editor and Backup scope. The [capture manifest](screenshots/pr-83-85-fea1527/manifest.json) records the desktop diff SHA-256, fixture and hashes of the original captures and published PNGs. The running MyGo app produced 26 frames in windows sized 1280×800 and 1024×680 using an isolated Workspace and a synthetic Git remote. The two desktop guides share nine 1280×768 PNGs, totaling 423 KiB.
+
+Keep Retina captures in the local evidence archive. For publication, resize 2× captures to 1× at their original aspect ratio and export an indexed PNG. Wide captures here are 1280×768 and the compact capture is 1024×648. Check labels and controls at the exported size before publishing.
+
+```sh
+magick capture.png -filter Box -resize 50% -dither None -colors 256 -strip \
+  -define png:compression-level=9 PNG8:published.png
+```
+
+| Flow | Evidence |
+| --- | --- |
+| Project Environment | The `staging/preview` Checkout matched `staging/*` and selected `staging`. The removal review showed that `LOG_LEVEL` falls back to the base value `info`. Cancel left the variant intact. [Environment review](../../content/assets/desktop-environment-preview.png) |
+| Device overlay | The native editor created `device/workstation-rules`. Review showed local-only storage, and Context displayed the saved body, device scope and revision. The compact review was cancelled after checking both actions. [Save review](../../content/assets/desktop-device-overlay-review.png) · [Readback](screenshots/pr-83-85-fea1527/06b-device-context.png) · [Compact review](screenshots/pr-83-85-fea1527/22-compact-device-review.png) |
+| Injection and publication | The native preview contained the new overlay, the active env names `DATABASE_URL`, `LOG_LEVEL` and `PGPASSWORD`, and the `postgres-primary` binding alias `password`. CLI readback found the overlay outside a bound Checkout on the saving device. The pending count stayed at one. After both synthetic devices synced, the overlay was absent from the peer and the remote Git tree. |
+| Resources and credentials | The Resource inspector showed the shared service URI and the device's endpoint override. Credential bindings showed the staging use of `postgres-primary:password` with provider authentication and readability still unknown. [Resource](../../content/assets/desktop-resource-endpoints.png) · [Credential binding](../../content/assets/desktop-credential-bindings.png) |
+| Backup | The native shared-only backup omitted the device overlay. A second backup made with `--include-local-only` contained its `device` scope and `local-only` storage, verified by reading both backup catalogs. |
+
+The capture used no real credential provider. Repository integration tests separately exercised inherited and confirm-each-run binding discovery, `exec` with and without the `--` separator, and preservation of legacy local-only storage on edit.
+
+The initial repository-wide test run found that the checkout-relative SQLite assertion used the temporary directory's symlink spelling on macOS. The test now resolves the fixture's Checkout path before comparing the exported path. The isolated regression test passed with the default temporary directory.
+
+The recheck passed the root packages and ran all 131 top-level integration tests in four batches. 129 passed and two Linux systemd cases skipped on macOS. Desktop tests, tagged desktop tests, vet and the production desktop build passed. The docs site built 26 HTML pages, and both locales resolved the same nine guide images in HTML and Markdown.
+
+### Independent visual review
+
+Kimi K3.1 Pro inspected all nine guide images and the supporting captures at the implementation revision in the manifest. It compared them with the corresponding desktop design frames and approved the guide images for their captions. All reviewed images were readable.
+
+| Typography | Hierarchy | Spacing and density | Color and contrast | Iconography | Consistency and polish | Clarity | Mean |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8.6 | 8.4 | 8.1 | 8.7 | 8.5 | 8.1 | 8.2 | 8.4 |
+
+- The original captures showed the saved overlay in Context and the injection check used the native preview's accessibility text. After review, three additional captures from the same build show the injected Markdown in the Project Environment tab. The unbound-directory case was verified with the CLI. [Device overlay](screenshots/pr-83-85-fea1527/injected-device-overlay.png) · [Active env](screenshots/pr-83-85-fea1527/injected-variant-env.png) · [Resource alias](screenshots/pr-83-85-fea1527/injected-resource-alias.png)
+- The Project overview shows the selected variant and topology. The branch appears in the Environment review. The Resource image shows the effective endpoint and its source, with template details below the fold. The backup image shows the destination, data scope, exclusions and acknowledgement after scrolling past preflight. The capture descriptions now name the visible evidence.
+- The compact overlay review keeps its actions in the card, while the compact env review pins them at the bottom. Both overlay actions were visible and usable at 1024×680.

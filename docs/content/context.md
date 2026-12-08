@@ -14,7 +14,7 @@ catalog, and work offline without a credential provider.
 
 First [initialize and bind a checkout](getting-started.md). Run these commands
 from that checkout, or add `--project <slug-or-uuid>`. `put`, `get` and
-`delete` with `--scope global` or `--scope tag:<name>` need no Project.
+`delete` can use an explicit `global`, `tag:<name>` or `device` scope without a Project.
 
 ```sh
 ctxferry context put workflow --title "Development workflow" \
@@ -22,7 +22,7 @@ ctxferry context put workflow --title "Development workflow" \
 ctxferry context put release --body "Tag from main after CI passes."
 ctxferry context put style --scope global --body "Prefer small pull requests."
 ctxferry context put dotnet --scope tag:dotnet --file dotnet-conventions.md
-ctxferry context put scratch --local --body "Only on this laptop."
+ctxferry context put scratch --scope device --body "Only on this laptop."
 ```
 
 A document is addressed by its name, a lowercase slug unique within its scope.
@@ -32,15 +32,16 @@ Its ID also addresses it, so a name cannot be a UUID:
 | --- | --- |
 | `project` (default) | This Project |
 | `tag:<name>` | Every Project with that [tag](getting-started.md#describe-the-project) |
-| `global` | Every Project in the Workspace |
+| `global` | The Workspace, including directories outside a bound Project |
+| `device` | This device, including directories outside a bound Project |
 
 `put` creates the document or replaces its body. A replacement keeps the title
 and summary unless you pass them again. `--file -` reads the body from standard
 input. Bodies are valid UTF-8 Markdown of at most 1 MiB.
 
-Documents sync to your other devices; `--local` keeps one on this device.
-Everything in a document is agent-visible: there is no hidden disclosure mode.
-Keep secrets in [SecretBindings](credentials.md), never in a document.
+The `device` scope stays on this device and never syncs. The other scopes are
+shared. Editing a legacy local-only document preserves its storage. Everything
+in a document is agent-visible. Keep secrets in [SecretBindings](credentials.md).
 
 ## Read, search and paginate
 
@@ -51,10 +52,11 @@ ctxferry context get style --scope global
 ctxferry context search "build test" --json
 ```
 
-`get` looks for the name in the Project scope, then the Project's tags, then
-global, so a Project document overrides a tag or global document with the same
-name. `--scope` reads one scope only. `search` matches every word as a literal
-term in names, titles, summaries and bodies; input is limited to 1024 bytes and
+Within a bound Project, `get` looks for the name in device scope, then the
+Project, its tags and global scope. Outside a bound Project, specify
+`--scope device`, `--scope global` or `--scope tag:<name>`.
+`search` matches every word as a literal term
+in names, titles, summaries and bodies. Input is limited to 1024 bytes and
 results to 100 entries, with a cursor for more.
 
 `show` is the agent landing page. Page 1 reports:
@@ -68,7 +70,9 @@ results to 100 entries, with a cursor for more.
   branch patterns and the Resources and secrets it references;
 - `devices`: the Workspace's other devices with their tags, OS and
   architecture, for work this device cannot do;
-- indexes of `resources` (name, parent, endpoint on this device, purpose) and
+- indexes of `resources` (name, parent, endpoint on this device, purpose and
+  effective SecretBinding aliases, including inherited bindings and any
+  confirm-each-run requirement) and
   `documents` (name, scope, title, summary, and whether it is an overlay).
 
 It never includes document bodies. A page is limited to 8192 bytes, including
@@ -122,7 +126,7 @@ ctxferry context put gitlab-review --overlay --scope tag:gitlab-internal \
   --body "No review bot here: run an independent local review before pushing."
 ctxferry context put visual-verify --overlay \
   --body "Verify rendering changes on macOS with computer use."
-ctxferry context put subscriptions --overlay --scope global --local \
+ctxferry context put subscriptions --overlay --scope device \
   --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ```
 
@@ -134,17 +138,16 @@ replacement keeps the overlay setting unless you pass it again;
 
 `ctxferry context inject` prints the overlay for the current directory:
 
-1. overlay documents of the global scope, then each of the Project's tags in
-   order, then the Project. Within a scope, synced documents come before
-   `--local` ones, ordered by name;
-2. a short `## CtxFerry` block of live facts: the checkout and branch, this and
-   the other devices, the env and variants `exec` delivers, linked Projects,
-   Resources and the names of reference documents.
+1. overlay documents from global scope, then the Project's tags in sorted
+   order, then Project scope and finally device scope. Within a scope, synced
+   documents precede legacy local-only documents, each ordered by name.
+2. A short `## CtxFerry` block with the Checkout and branch, devices, env
+   variable names after applying the active variant, linked Projects,
+   Resources with effective SecretBinding aliases, and reference document names.
 
-Outside a bound Project it prints only global overlays, and with nothing to
-print its output is empty. It reads the local catalog only: it makes no
-network call, writes nothing, and fails with `migration-required` rather than
-upgrading a catalog.
+Outside a bound Project it prints global and device overlays. With nothing to
+print its output is empty. It reads the local catalog, makes no network calls,
+and fails with `migration-required` when the catalog needs an upgrade.
 
 ## Deliver the overlay to agents
 

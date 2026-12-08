@@ -98,12 +98,14 @@ ctxferry env unset --variant dameng
 ## 运行命令
 
 ```sh
-ctxferry exec -- dotnet test
-ctxferry exec --variant dameng -- ./scripts/smoke.sh --fast
+ctxferry exec dotnet test
+ctxferry exec --variant dameng ./scripts/smoke.sh --fast
 ctxferry exec --json -- go test ./...
 ```
 
 `exec` 根据工作目录解析检出目录，渲染 env，并以中性的基础环境（`PATH`、`HOME`、临时目录、区域设置和终端变量）加上渲染后的 env 运行程序。程序是绝对路径、相对于工作目录的路径或 `PATH` 上的名称；参数是数组，从不是 shell 字符串。当前目录位于检出目录内时作为工作目录，否则使用 Project 根目录。
+
+程序名前的 `--` 分隔符可以省略。CtxFerry 选项放在程序名前。`ctxferry exec mytool --json` 将 `--json` 传给 `mytool`，`ctxferry exec --json mytool` 则启用 CtxFerry 的 JSONL 输出。
 
 用 `--use` 为一次运行附加另一个 Resource：
 

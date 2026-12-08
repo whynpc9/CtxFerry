@@ -61,23 +61,23 @@ ctxferry project inspect
 
 ## Context 与私有 AGENTS.md 叠加层
 
-Context 文档是按名称在作用域内寻址的 Markdown：`project`（默认）、`tag:<name>`（带该标签的所有 Project）或 `global`。`context get` 依次读取 project、tag、global 文档。文档中的一切对代理可见；Secret 请放入 SecretBinding。
+Context 文档是在 `project`（默认）、`tag:<name>`、`global` 或 `device` 作用域内按名称查找的 Markdown。`context get` 按 device、Project、Project 的标签、global 的顺序查找。device 作用域的文档仅保存在本机。文档中的所有内容对 Agent 可见。Secret 请放入 SecretBinding。
 
 ```sh
 ctxferry context put runbook --title "Release runbook" --file runbook.md
 ctxferry context put style --scope global --body "Prefer small pull requests."
-ctxferry context put scratch --local --body "Device-only note"
+ctxferry context put scratch --scope device --body "Device-only note"
 ctxferry context get runbook
 ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-标记为 `--overlay` 的文档是你的私有 `AGENTS.md` 的一部分：代理会遵循的个人工作约定，而无需提交到仓库。`ctxferry context inject` 依次打印 global 作用域、Project 各标签和 Project 的叠加层文档，然后是一小段实时信息（检出目录、分支、设备、env、Resource 和参考文档）。它只读取本地 catalog；在 Project 之外且没有 global 叠加层时不输出任何内容。
+标记为 `--overlay` 的文档是私有 `AGENTS.md` 的一部分。Agent 会遵循其中的约定，无需在仓库中保存文件。`ctxferry context inject` 依次打印 global、标签、Project 和 device 叠加层，再打印生效的 env 和 Resource 绑定别名等实时信息。在已绑定 Project 之外，它会打印 global 和 device 叠加层。
 
 ```sh
 ctxferry context put review --overlay --scope tag:gitlab-internal \
   --body "No review bot here: run an independent local review before pushing."
-ctxferry context put subscriptions --overlay --scope global --local \
+ctxferry context put subscriptions --overlay --scope device \
   --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ctxferry context inject
 ```

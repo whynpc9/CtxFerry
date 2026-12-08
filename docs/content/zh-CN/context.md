@@ -8,7 +8,7 @@ Context 文档保存不属于代码仓库的笔记、约定和运行手册。叠
 
 ## 编写文档
 
-首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <slug-or-uuid>`。带 `--scope global` 或 `--scope tag:<name>` 的 `put`、`get` 和 `delete` 不需要 Project。
+首先[初始化并绑定一个检出目录](getting-started.md)。从该检出目录运行这些命令，或添加 `--project <slug-or-uuid>`。`put`、`get` 和 `delete` 显式指定 `global`、`tag:<name>` 或 `device` 作用域时无需 Project。
 
 ```sh
 ctxferry context put workflow --title "Development workflow" \
@@ -16,7 +16,7 @@ ctxferry context put workflow --title "Development workflow" \
 ctxferry context put release --body "Tag from main after CI passes."
 ctxferry context put style --scope global --body "Prefer small pull requests."
 ctxferry context put dotnet --scope tag:dotnet --file dotnet-conventions.md
-ctxferry context put scratch --local --body "Only on this laptop."
+ctxferry context put scratch --scope device --body "Only on this laptop."
 ```
 
 文档通过名称寻址。名称是小写 slug，在其作用域内唯一。文档 ID 也可以寻址文档，因此名称不能是 UUID：
@@ -25,11 +25,12 @@ ctxferry context put scratch --local --body "Only on this laptop."
 | --- | --- |
 | `project`（默认） | 当前 Project |
 | `tag:<name>` | 带有该[标签](getting-started.md#描述-project)的所有 Project |
-| `global` | Workspace 中的所有 Project |
+| `global` | 整个 Workspace，包括已绑定 Project 之外的目录 |
+| `device` | 本机，包括已绑定 Project 之外的目录 |
 
 `put` 创建文档或替换其正文。替换时保留标题和摘要，除非再次传入。`--file -` 从标准输入读取正文。正文必须是有效的 UTF-8 Markdown，最大 1 MiB。
 
-文档会同步到你的其他设备；`--local` 让文档只保留在此设备上。文档中的所有内容对 Agent 可见，不存在隐藏的披露模式。Secret 应保存在 [SecretBinding](credentials.md) 中，切勿写入文档。
+`device` 作用域的文档只保留在本机，不会同步。其他作用域为共享作用域。编辑旧版仅限本机的文档时，会保留原来的存储方式。文档中的所有内容对 Agent 可见。Secret 应保存在 [SecretBinding](credentials.md) 中。
 
 ## 读取、搜索与分页
 
@@ -40,7 +41,7 @@ ctxferry context get style --scope global
 ctxferry context search "build test" --json
 ```
 
-`get` 依次在 Project 作用域、Project 的各个标签和 global 中查找名称，因此同名的 Project 文档会覆盖标签或 global 文档。`--scope` 只读取一个作用域。`search` 把每个词作为字面量，在名称、标题、摘要和正文中匹配；输入最多 1024 字节，结果最多 100 条，更多结果通过游标获取。
+在已绑定的 Project 内，`get` 按 device、Project、Project 的标签、global 的顺序查找名称。在已绑定 Project 之外，需显式指定 `--scope device`、`--scope global` 或 `--scope tag:<name>`。`search` 把每个词作为字面量，在名称、标题、摘要和正文中匹配。输入最多 1024 字节，结果最多 100 条，更多结果通过游标获取。
 
 `show` 是 Agent 的入口页。第 1 页报告：
 
@@ -49,7 +50,7 @@ ctxferry context search "build test" --json
 - `topology`：此 Project 在本机的检出目录，以及每个关联 Project 的本地路径、`not-checked-out` 或 `not-subscribed`；
 - `execution`：基础 env 条目的名称，以及每个变体的分支模式及其引用的 Resource 和 Secret；
 - `devices`：Workspace 中的其他设备及其标签、操作系统和架构，用于此设备无法完成的工作；
-- `resources`（名称、父 Resource、此设备上的端点、用途）和 `documents`（名称、作用域、标题、摘要，以及是否为叠加层）索引。
+- `resources`（名称、父 Resource、此设备上的端点、用途、生效的 SecretBinding 别名，包括继承的绑定和逐次确认要求）和 `documents`（名称、作用域、标题、摘要，以及是否为叠加层）索引。
 
 它从不包含文档正文。每页最多 8192 字节（包括信封）。当它报告 `truncated: true` 时，用游标继续读取索引：
 
@@ -89,7 +90,7 @@ ctxferry context put gitlab-review --overlay --scope tag:gitlab-internal \
   --body "No review bot here: run an independent local review before pushing."
 ctxferry context put visual-verify --overlay \
   --body "Verify rendering changes on macOS with computer use."
-ctxferry context put subscriptions --overlay --scope global --local \
+ctxferry context put subscriptions --overlay --scope device \
   --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ```
 
@@ -97,10 +98,10 @@ ctxferry context put subscriptions --overlay --scope global --local \
 
 `ctxferry context inject` 打印当前目录的叠加层：
 
-1. 先是 global 作用域的叠加层文档，然后依次是 Project 的各个标签，最后是 Project。同一作用域内，同步文档在 `--local` 文档之前，按名称排序；
-2. 一个简短的 `## CtxFerry` 实时信息块：检出目录和分支、此设备和其他设备、`exec` 交付的 env 和变体、关联 Project、Resource，以及参考文档的名称。
+1. 先输出 global 叠加层，再按排序后的标签依次输出各标签的叠加层，接着输出 Project，最后输出 device。同一作用域内，同步文档在旧版仅限本机的文档之前，各自按名称排序。
+2. 一个简短的 `## CtxFerry` 实时信息块，包含检出目录和分支、设备、应用生效变体后的 env 变量名、关联 Project、各 Resource 生效的 SecretBinding 别名，以及参考文档名称。
 
-在已绑定的 Project 之外，它只打印 global 叠加层；没有可打印的内容时输出为空。它只读取本地 catalog：不发起网络调用，不写入任何内容，遇到需要升级的 catalog 时以 `migration-required` 失败而不是执行升级。
+在已绑定 Project 之外，命令会打印 global 和 device 叠加层。没有可打印的内容时输出为空。命令只读取本地 catalog，不发起网络调用。catalog 需要升级时返回 `migration-required`。
 
 ## 把叠加层交付给 Agent
 

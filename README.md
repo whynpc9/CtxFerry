@@ -61,23 +61,23 @@ Commands resolve the Project from the working directory: a path inside a bound c
 
 ## Context and the private AGENTS.md overlay
 
-Context documents are Markdown addressed by name within a scope: `project` (the default), `tag:<name>` (every Project with the tag) or `global`. `context get` reads the project document first, then tag, then global. Everything in a document is agent-visible; keep secrets in SecretBindings.
+Context documents are Markdown addressed by name in `project` (the default), `tag:<name>`, `global` or `device` scope. `context get` checks the device, Project, its tags and the global scope in that order. Device-scoped documents stay local. Everything in a document is agent-visible. Keep secrets in SecretBindings.
 
 ```sh
 ctxferry context put runbook --title "Release runbook" --file runbook.md
 ctxferry context put style --scope global --body "Prefer small pull requests."
-ctxferry context put scratch --local --body "Device-only note"
+ctxferry context put scratch --scope device --body "Device-only note"
 ctxferry context get runbook
 ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-A document marked `--overlay` is part of your private `AGENTS.md`: personal working agreements that agents follow without your committing them to the repository. `ctxferry context inject` prints the overlay documents of the global scope, the Project's tags and the Project, then a short block of live facts (checkout, branch, devices, env, Resources and reference documents). It reads the local catalog only and prints nothing outside a Project with no global overlay.
+A document marked `--overlay` is part of your private `AGENTS.md`. Agents follow it without a file in the repository. `ctxferry context inject` prints global, tag, Project and device overlays in that order, followed by live facts including the active env and Resource binding aliases. Outside a bound Project it prints global and device overlays.
 
 ```sh
 ctxferry context put review --overlay --scope tag:gitlab-internal \
   --body "No review bot here: run an independent local review before pushing."
-ctxferry context put subscriptions --overlay --scope global --local \
+ctxferry context put subscriptions --overlay --scope device \
   --body "This workstation has no macOS GUI; hand visual checks to the MacBook."
 ctxferry context inject
 ```
