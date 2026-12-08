@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -45,10 +48,14 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(checkout, filename), []byte(filename), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.AddArtifact(ctx, projectID, checkout, filename, app.ArtifactRegistration{
-			Type: "text/plain", Sensitivity: "internal", CacheLimit: app.DefaultArtifactCacheLimit,
-			Provenance: &app.RunProvenance{SourceRevision: "test-revision", Profile: "none",
-				Command: []string{"test"}, Summary: filename, Completed: []string{"synthetic complete"}},
+		exit := 0
+		run, err := core.RecordRun(ctx, app.RunInput{ID: uuid.NewString(), ProjectID: binding.Project.ID, Label: "run-" + filename, Command: []string{"test"},
+			ExitCode: &exit, StartedAt: time.Now(), FinishedAt: time.Now(), Dir: checkout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.AddArtifact(ctx, binding.Project.ID, checkout, app.ArtifactAddInput{
+			Paths: []string{filename}, Kind: "result", Summary: "synthetic " + filename, RunID: run.ID, Local: true,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -138,19 +145,21 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	d.navigate(desktopRoute{Page: pageArtifacts, ProjectID: projectID})
 	window.Frame()
 	see("2 artifacts · newest first")
-	see("synthetic complete")
+	see("synthetic second.txt")
 	if d.artifacts.project != projectID || len(d.artifacts.items) != 2 {
 		t.Fatal("Artifacts route did not retain Project ID")
 	}
-	d.artifacts.run = artifactRunLabel(d.artifacts.items[1].Run)
+	d.artifacts.run = artifactRunLabel(d.artifacts.items[1])
 	d.artifacts.filterArtifacts()
 	window.Frame()
 	see("1 artifact · newest first")
-	click("Verify local content")
-	see("Local content verified")
-	if d.artifacts.visible[0].Run.DeviceID != init.Device.ID {
-		t.Fatal("artifact used the wrong source device")
+	see("This device only")
+	see("Upload to the artifact store")
+	if v := d.artifacts.visible[0]; v.Name != "first" || v.Run == nil || v.Run.DeviceID != init.Device.ID {
+		t.Fatalf("artifact lost its run: %+v", v)
 	}
+	click("Upload to the artifact store")
+	see("No artifact store is configured. Set one with ctxferry artifact store set. · artifact-store-missing")
 	linked := desktop{core: core, route: desktopRoute{Page: pageOverview}, data: snapshot}
 	linked.navigate(desktopRoute{Page: pageArtifacts, ProjectID: projectID})
 	if linked.artifacts.project != projectID || len(linked.artifacts.items) != 2 {
@@ -164,7 +173,7 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 		}
 	}
 	click("alternate")
-	see("This Project has no registered run artifacts.")
+	see("This Project has no artifacts. Agents add reports, results, traces and fixtures from the checkout:")
 }
 
 func TestActualProjectLinksToSkillsAndArtifacts(t *testing.T) {
@@ -186,7 +195,7 @@ func TestActualProjectLinksToSkillsAndArtifacts(t *testing.T) {
 	}
 	for _, task := range []struct{ page, tab, link, empty string }{
 		{pageSkills, "Skills", "Open Skills", "This Project has no shared Skills selected."},
-		{pageArtifacts, "Artifacts", "Open Run artifacts", "This Project has no registered run artifacts."},
+		{pageArtifacts, "Artifacts", "Open Artifacts", "This Project has no artifacts. Agents add reports, results, traces and fixtures from the checkout:"},
 	} {
 		t.Run(task.page, func(t *testing.T) {
 			d := desktop{

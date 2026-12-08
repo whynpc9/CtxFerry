@@ -107,7 +107,7 @@ export const landingCopy = {
           ["context", "Write and retrieve Context"],
           ["env-and-resources", "Run commands with env and Resources"],
           ["credentials", "Use credential references"],
-          ["skills-and-artifacts", "Install Skills and file Artifacts"],
+          ["skills-and-artifacts", "Install Skills and keep Artifacts"],
         ],
       },
       {
@@ -171,7 +171,7 @@ export const landingCopy = {
           ["context", "编写和检索 Context"],
           ["env-and-resources", "使用 env 和 Resource 运行命令"],
           ["credentials", "使用凭据引用"],
-          ["skills-and-artifacts", "安装 Skill 和归档 Artifact"],
+          ["skills-and-artifacts", "安装 Skill 与管理 Artifact"],
         ],
       },
       {

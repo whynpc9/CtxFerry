@@ -30,8 +30,9 @@ device keeps its own provider login and execution-trust decisions.
   `exec`.
 - [Use credential references](credentials.md): add providers, bind vault
   entries, inspect provider state, and approve execution on this device.
-- [Install Skills and file Artifacts](skills-and-artifacts.md): preview a Skill
-  projection, and register, retrieve, or explicitly share a run result.
+- [Install Skills and keep Artifacts](skills-and-artifacts.md): preview a Skill
+  projection, publish reports to your own site, and record runs, results,
+  traces and fixtures in Cloudflare R2.
 
 ### Work across devices
 

@@ -104,7 +104,7 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 		if includeLocal {
 			statements[1] = "INSERT INTO backup.device SELECT * FROM main.device"
 			statements[2] = "INSERT INTO backup.records SELECT * FROM main.records"
-			for _, table := range []string{"checkout_bindings", "project_subscriptions", "resource_overrides", "artifact_runs", "artifacts", "artifact_observations"} {
+			for _, table := range []string{"checkout_bindings", "project_subscriptions", "resource_overrides", "artifact_uploads", "artifact_pins"} {
 				statements = append(statements, "INSERT INTO backup."+table+" SELECT * FROM main."+table)
 			}
 		}
@@ -120,7 +120,7 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 			if err != nil {
 				return err
 			}
-			if err = copyBackupArtifacts(rows, a.artifactRoot(), filepath.Join(filepath.Dir(destination), backupArtifacts)); err != nil {
+			if err = copyBackupArtifacts(rows, a.cacheDir(), filepath.Join(filepath.Dir(destination), backupArtifacts, "objects", "sha256")); err != nil {
 				return err
 			}
 		}

@@ -15,7 +15,7 @@ func init() {
 		d.skillsPage(c)
 	}
 	desktopPages[pageArtifacts] = func(d *desktop, c *ui.Context) {
-		d.workHeading(c, "Run artifacts", "Inspect provenance, content availability and verified exports.", d.artifacts.project)
+		d.workHeading(c, "Artifacts", "Reports, results, traces and fixtures, with the runs that produced them.", d.artifacts.project)
 		d.artifactsPage(c)
 	}
 }
@@ -38,7 +38,7 @@ func (d *desktop) catalogPage(c *ui.Context) {
 		d.catalogToolCard(c, pageFleet, icServer, "Resources & endpoints", "Each Resource's service URI and the endpoint this device uses, with local overrides.", true)
 		d.catalogToolCard(c, pageSecrets, icKey, "Credential bindings", "Map provider references without exposing values, then check authentication and entry readability separately.", true)
 		d.catalogToolCard(c, pageSkills, icSkill, "Skills", "Compare approved pins with installed files, inspect candidate and drift diffs, and confirm local changes.", true)
-		d.catalogToolCard(c, pageArtifacts, icPackage, "Run artifacts", "Filter runs, inspect provenance and digests, and verify or export available bytes to a new file.", true)
+		d.catalogToolCard(c, pageArtifacts, icPackage, "Artifacts", "Open hosted reports, inspect runs and download verified copies of results, traces and fixtures.", true)
 	})
 	card(c).Children(func() {
 		cardHeader(c, icSkill, "Device Skill catalog", "Includes local packages and installation receipts outside a single Project selection.", nil)
@@ -201,8 +201,10 @@ func workMessage(c *ui.Context, label string, err error) {
 		message = "This target has no previous version available for rollback."
 	case "artifact-hash-mismatch":
 		message = "The content does not match its registered size or SHA-256."
+	case "artifact-store-missing":
+		message = "No artifact store is configured. Set one with ctxferry artifact store set."
 	case "output-exists":
-		message = "The destination file already exists. Choose another filename."
+		message = "The destination already exists. Choose another folder."
 	}
 	ui.Column(c).Gap(4).FillWidth().Padding(sp3, sp4).Radius(radiusCard).Background(tk.ConflictSoft).Children(func() {
 		ui.Text(c, label).Bold().TextColor(tk.Conflict)

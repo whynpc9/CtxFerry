@@ -66,10 +66,10 @@ func TestFirstPrivatePublish(t *testing.T) {
 	local := obj(t, putDoc(t, h, "localsentinel", "localbodysecret", "--scope", "device").Success(t), "document")
 	const artifactName = "local-artifact-sentinel.json"
 	const artifactContent = "local-artifact-payload-sentinel"
-	writeArtifactFile(t, filepath.Join(h.Dir, artifactName), artifactContent)
-	artifact := h.Run(t, artifactAddArgs(artifactName)...).Success(t)
-	artifactID := string(artifact.Data["id"])
-	artifactHash := obj(t, artifact, "payload")["sha256"].(string)
+	writeFiles(t, h.Dir, map[string]string{artifactName: artifactContent})
+	// A local artifact's record and bytes never reach the sync repository.
+	artifactID := field(t, h.Run(t, "artifact", "add", artifactName, "--local", "--json").Success(t), "artifact")
+	artifactHash := sha(artifactContent)
 	v := enableSync(t, h)
 	check := obj(t, v, "check")
 	if check["gitReachable"] != true || check["privacy"] != "private" {

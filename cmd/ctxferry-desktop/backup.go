@@ -172,7 +172,7 @@ func (d *desktop) backupExposure(c *ui.Context) {
 				if d.syncState.includeLocal {
 					body(c, "Checkout paths · subscriptions")
 					body(c, "Resource endpoint overrides")
-					body(c, "Run artifacts and available bytes on this device")
+					body(c, "Artifact upload state and bytes not yet in the artifact store")
 				} else {
 					muted(c, "Enable the single local-only option to include this group.")
 				}

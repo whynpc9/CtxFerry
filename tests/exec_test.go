@@ -62,6 +62,9 @@ type execEvent struct {
 	Type, Data, Encoding, Origin, Project, Variant string
 	ExitCode                                       *int
 	Truncated                                      *bool
+	RunID                                          string
+	Artifacts                                      []struct{ ID, Kind, Name, State, URL string }
+	Warnings                                       []string
 	Error                                          *struct {
 		Code, Origin, Message string
 		Details               map[string]any

@@ -18,7 +18,8 @@ not end-to-end content encryption.
 The typed export includes Projects with their remotes, tags, links, env and
 variants, device summaries (name, OS, architecture and tags), named providers,
 Context documents (overlays included), Resources, credential references, shared Skill pins and
-groups, and explicitly approved artifact records and objects. In particular:
+groups, and artifact and run records. Artifact bytes go to your Cloudflare R2
+bucket, never to the repository (see [Artifacts](skills-and-artifacts.md#artifacts)). In particular:
 
 - A Context document publishes its **complete body** unless it was written
   with `--local`.
@@ -30,8 +31,7 @@ groups, and explicitly approved artifact records and objects. In particular:
 - Git history retains published plaintext, including content later deleted from
   the current snapshot.
 
-Scanning and allow-lists cannot detect every credential pasted into prose or an
-artifact. Inspect the original shared material before publishing. Content that
+Scanning and allow-lists cannot detect every credential pasted into prose. Inspect the original shared material before publishing. Content that
 cannot be hosted by GitHub must remain local-only.
 
 ## Enable and verify a private destination
@@ -189,8 +189,9 @@ use:
 ctxferry context show --sync --json
 ```
 
-For artifact publication, use the preview-and-approve procedure in
-[Skills and Artifacts](skills-and-artifacts.md#share-an-artifact-deliberately).
+Sync also uploads queued artifacts to the artifact store before each round,
+and publishes their records only once the bytes are stored. See
+[Skills and Artifacts](skills-and-artifacts.md#uploads-offline-work-and-local-artifacts).
 For conflict resolution, uncertain push outcomes, and failure-specific recovery,
 continue to [Recovery](recovery.md) and [Diagnostics](diagnostics.md).
 

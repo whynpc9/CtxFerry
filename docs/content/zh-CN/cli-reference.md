@@ -104,12 +104,12 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。 |
+| `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复）、`--run`、`--label <name>`、`--capture-output`、`--collect <glob>`（可重复）、`--artifact <k>=<ref>`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。`--run` 记录运行；`--capture-output` 和 `--collect` 把已脱敏的输出和匹配的文件存为 Artifact；`--artifact` 以 `CTXFERRY_ARTIFACT_<K>` 导出拉取的 Artifact 目录。 |
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
 | `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |
 
-文本输出流式转发子进程输出；`--json` 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件。转发输出中已交付的值会替换为 `[REDACTED]`，但程序仍能读取、打印、编码或外泄这些值。启用信任前请参阅[凭据](credentials.md#执行信任)。
+文本输出流式转发子进程输出；`--json` 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件；使用 `--run` 时，该事件包含 `runId`、`artifacts` 和 `warnings`。转发输出中已交付的值会替换为 `[REDACTED]`，但程序仍能读取、打印、编码或外泄这些值。启用信任前请参阅[凭据](credentials.md#执行信任)。
 
 ## Skill 和 Artifact
 
@@ -129,17 +129,27 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 `--local` 和 `--git` 表示可替代的包来源。Git 引用必须是完整 commit 哈希或 `refs/tags/<release>`。默认 Git 子目录是仓库根目录。投影和确认示例请参阅 [Skill 和 Artifact](skills-and-artifacts.md)。
 
-### `artifact`
+### `artifact` 和 `run`
+
+`<ref>` 可以是名称（其最新版本）、`<name>@<id 前缀>` 或完整 ID。
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry artifact add <file>` | `--run <uuid>`、`--command <argv-element>`（可重复）、`--source-revision <revision>`、`--diff-id <id>`、`--dirty=<true\|false>`、`--exit-code <code>`、`--variant <name\|none>`、`--input <identity>`（可重复）、`--tool <tool-and-version>`（可重复）、`--completed <scope>`（可重复）、`--uncompleted <scope>`（可重复）、`--summary <text>`、`--sensitivity <public\|internal\|sensitive>`、`--type <media-type>` | 为新运行或现有运行注册一个文件，包括其来源和载荷元数据。 |
-| `ctxferry artifact list` | `--run <uuid>` | 列出 Project 的 Artifact，也可只列出一个运行的 Artifact。 |
-| `ctxferry artifact inspect <artifact-uuid>` | — | 显示 Artifact manifest。 |
-| `ctxferry artifact fetch <artifact-uuid>` | `-o <path>`、`--output <path>` | 验证载荷并复制到一个新的目标文件。输出参数为必需项。 |
-| `ctxferry artifact share <artifact-uuid>` | `--mode <automatic\|explicit\|metadata>`、`--preview <id>` | 预览 Artifact 发布，或批准已检查的预览 ID。默认模式为 `automatic`。 |
+| `ctxferry artifact store set` | `--account <id>`、`--bucket <name>`、`--access-key-id-from <source>`、`--secret-access-key-from <source>`、`--site-bucket <name>`、`--site-url <https-url>`、`--encryption-recipient <age1…>`、`--encryption-identity-from <source>`、`--encrypt-by-default` | 替换 Workspace 的 Cloudflare R2 存储配置。来源格式与 `secret bind --from` 相同。 |
+| `ctxferry artifact store show` · `check` | — | 显示配置；探测存储桶，并确认站点拒绝匿名请求。 |
+| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`、`--name <name>`、`--summary <text>`、`--run <id>`、`--local`、`--no-wait`、`--encrypt`、`--no-encrypt`、`--yes` | 把文件和目录作为一个文件包捕获并上传；报告会发布到站点。 |
+| `ctxferry artifact list` | `--kind`、`--name`、`--run <id>`、`--latest` | 按从新到旧列出 Project 的 Artifact。 |
+| `ctxferry artifact inspect <ref>` | — | 显示 Artifact、其运行和文件。 |
+| `ctxferry artifact pull <ref>` | `--to <directory>` | 下载、校验文件包并写入新目录。 |
+| `ctxferry artifact open <ref>` | `--local` | 打印报告 URL，或渲染本地副本并打印其路径。 |
+| `ctxferry artifact push [<ref>...]` | `--all-local` | 立即上传排队的 Artifact，或指定的本地 Artifact。 |
+| `ctxferry artifact delete <ref>` | — | 删除一个版本及其站点页面。 |
+| `ctxferry artifact prune` | `--kind <kind>`（默认 `trace`）、`--older-than <age>`（默认 `30d`）、`--preview <token>` | 先预览，再只删除预览中的集合。 |
+| `ctxferry artifact gc` | `--dry-run` | 删除超过 7 天且未被引用的 blob 和过期站点页面。 |
+| `ctxferry run list` · `run inspect <id>` | — | 列出 `exec --run` 记录的运行；显示单个运行及其 Artifact。 |
+| `ctxferry run note <id>` | `--summary <text>` | 记录运行的结论。 |
 
-即使所属 Project 已共享，Artifact 发布仍需显式操作。批准发布前请检查原始载荷；敏感性标签不会自动移除 Secret。
+Artifact 字节按原样存储：不要添加包含 Secret 的文件。
 
 ## 同步与恢复
 

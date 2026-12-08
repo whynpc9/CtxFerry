@@ -334,11 +334,7 @@ func (d *desktop) repository(c *ui.Context) {
 			d.remoteStatus(c)
 		})
 		if h := s.History; h != nil && h.Warning != "" {
-			message := "Git history is large; previously published plaintext remains in history."
-			if h.AutomaticPayloadPause {
-				message = "The Git history limit paused automatic publication of new artifact payloads."
-			}
-			banner(c, toneAttention, "History size warning", message, nil)
+			banner(c, toneAttention, "History size warning", "Git history is large; previously published plaintext remains in history.", nil)
 		}
 		if !d.publicationUnknown() {
 			if s.Head == "" {

@@ -146,7 +146,7 @@ func originRouteLabel(route desktopRoute) string {
 	case pageSkills:
 		return "Skills"
 	case pageArtifacts:
-		return "Run artifacts"
+		return "Artifacts"
 	case pageSync:
 		return "Sync"
 	case pageCatalog:
@@ -204,7 +204,7 @@ func (d *desktop) breadcrumbs() []string {
 	case pageSkills:
 		return []string{"Catalog", "Skills"}
 	case pageArtifacts:
-		return []string{"Catalog", "Run artifacts"}
+		return []string{"Catalog", "Artifacts"}
 	case pageConflict:
 		return []string{"Sync", "Queue", "Resolve conflict"}
 	case pageSync:

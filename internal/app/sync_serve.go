@@ -106,7 +106,9 @@ func (a App) runSync(ctx context.Context, db *sql.DB, waitForWriter bool) (SyncR
 		}
 		return result, err
 	}
+	uploads := a.drainUploads(ctx, db)
 	result, err := retrySync(ctx, round)
+	result.Uploads = uploads
 	if ctx.Err() != nil || covered == 0 {
 		return result, err
 	}

@@ -156,15 +156,16 @@ ctxferry workspace backup --to /protected/ctxferry-device-backup \
 ```
 
 This adds local-only records, checkout bindings, subscriptions, Resource
-endpoint overrides, and local artifact
-manifests and verified payloads. Both modes exclude credential stores, provider
+endpoint overrides, and artifacts that have not reached the artifact store,
+with their verified bytes. Both modes exclude credential stores, provider
 sessions, Git authentication, and execution trust. Secret references and
-user-authored prose, provenance, or artifact payloads can still contain sensitive
+user-authored prose, run records, or artifact bytes can still contain sensitive
 material; review and protect the backup accordingly.
 
 A completed backup contains `manifest.json` with component checksums,
 `catalog.sqlite`, `published.bundle` when published history exists, and an
-`artifacts/` directory when selected local payloads are included. Keep the
+`artifacts/` directory when local artifacts are included. Stored artifacts are
+not copied; pull them again from R2. Keep the
 directory together. The manifest is the completion marker: a failed backup may
 leave an incomplete directory that recovery rejects.
 

@@ -41,14 +41,16 @@ type objectManifest struct {
 }
 type remoteRecord struct {
 	publishedEnvelope
-	Data          json.RawMessage     `json:"-"`
-	Value         recordPayload       `json:"-"`
-	Project       Project             `json:"-"`
-	Device        DeviceSummary       `json:"-"`
-	Provider      providerRecord      `json:"-"`
-	Resource      ResourceSpec        `json:"-"`
-	SecretBinding SecretBindingSpec   `json:"-"`
-	Artifact      artifactPublication `json:"-"`
+	Data          json.RawMessage   `json:"-"`
+	Value         recordPayload     `json:"-"`
+	Project       Project           `json:"-"`
+	Device        DeviceSummary     `json:"-"`
+	Provider      providerRecord    `json:"-"`
+	Resource      ResourceSpec      `json:"-"`
+	SecretBinding SecretBindingSpec `json:"-"`
+	ArtifactStore ArtifactStoreSpec `json:"-"`
+	Run           RunSpec           `json:"-"`
+	Artifact      ArtifactSpec      `json:"-"`
 	// legacyProject marks a Project record published before ADR 0002, and
 	// legacyEnv one published before ADR 0003.
 	legacyProject bool
@@ -57,19 +59,13 @@ type remoteRecord struct {
 	SkillGroup    SkillGroup   `json:"-"`
 }
 
-// Ordinary objects are staged with their records before artifact payloads are budgeted.
-func (r remoteRecord) ordinaryObjectPaths() []string {
+// publishedObjectPaths are the Git objects a record needs. Artifact bytes
+// never enter Git (ADR 0005).
+func (r remoteRecord) publishedObjectPaths() []string {
 	if r.Value.Body != nil {
 		return []string{"objects/" + r.Value.Body.SHA256}
 	}
 	return r.skillObjects()
-}
-
-func (r remoteRecord) publishedObjectPaths() []string {
-	if r.Kind == artifactKind && r.Artifact.Omitted == "" {
-		return []string{r.Artifact.objectPath()}
-	}
-	return r.ordinaryObjectPaths()
 }
 
 func strictJSON(b []byte, v any) error {
@@ -150,13 +146,13 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 	dropRetiredRecords(files)
 	unique := map[string]bool{}
 	ordinaryObjects := map[string]bool{}
-	check := &snapshotCheck{workspace: w, files: files, runs: map[string]remoteRecord{}, artifactObjects: map[string]bool{}}
+	check := &snapshotCheck{workspace: w, files: files}
 	for path, b := range files {
 		if path == "workspace.json" || path == "README.md" {
 			continue
 		}
 		if strings.HasPrefix(path, "objects/") {
-			if len(path) != 72 || digest(b) != strings.TrimPrefix(path, "objects/") || len(b) > artifactExplicitLimit {
+			if len(path) != 72 || digest(b) != strings.TrimPrefix(path, "objects/") || len(b) > legacyObjectLimit {
 				return invalid()
 			}
 			continue
@@ -193,25 +189,25 @@ func validateSnapshot(files map[string][]byte, wid, epoch string) (workspaceForm
 			}
 			unique[key] = true
 		}
-		for _, path := range r.ordinaryObjectPaths() {
+		for _, path := range r.publishedObjectPaths() {
 			ordinaryObjects[path] = true
 		}
 		records[r.ID] = r
 	}
-	var ordinaryBytes, artifactBytes int
+	// Objects no record references are payloads published before ADR 0005;
+	// the next publication prunes them.
+	var ordinaryBytes, legacyBytes int
 	for path, b := range files {
-		if check.artifactObjects[path] {
-			artifactBytes += len(b)
-			if !ordinaryObjects[path] {
-				continue
-			}
+		if strings.HasPrefix(path, "objects/") && !ordinaryObjects[path] {
+			legacyBytes += len(b)
+			continue
 		}
 		if strings.HasPrefix(path, "objects/") && len(b) > BodyLimit {
 			return invalid()
 		}
 		ordinaryBytes += len(b)
 	}
-	if ordinaryBytes > 64*BodyLimit || artifactBytes > artifactStagingBudget {
+	if ordinaryBytes > 64*BodyLimit || legacyBytes > legacyObjectBudget {
 		return w, nil, Fail("size-limit", "catalog exceeds staging limit")
 	}
 	for _, r := range records {
@@ -272,6 +268,9 @@ func retiredRecord(path string, b []byte) bool {
 	if !strings.HasPrefix(path, "records/") {
 		return false
 	}
+	if retiredArtifactRecord(b) {
+		return true
+	}
 	var head struct {
 		Kind string `json:"kind"`
 	}
@@ -306,13 +305,13 @@ func readSnapshot(ctx context.Context, dir, head string) (map[string][]byte, err
 		}
 		limit := BodyLimit
 		if strings.HasPrefix(path, "objects/") {
-			limit = artifactExplicitLimit
+			limit = legacyObjectLimit
 		}
 		if n > limit {
 			return nil, Fail("size-limit", "catalog file exceeds limits")
 		}
 		total += n
-		if total > artifactStagingBudget+64*BodyLimit {
+		if total > legacyObjectBudget+64*BodyLimit {
 			return nil, Fail("size-limit", "catalog exceeds staging limit")
 		}
 		blobs = append(blobs, snapshotBlob{path: path, oid: meta[2], size: n})
@@ -805,8 +804,7 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 			if e != nil {
 				return result, e
 			}
-			_, candidateRecords, e := validateSnapshot(candidateFiles, conf.WorkspaceID, epoch)
-			if e != nil {
+			if _, _, e := validateSnapshot(candidateFiles, conf.WorkspaceID, epoch); e != nil {
 				return result, e
 			}
 			err = store.Write(ctx, db, func(c *sql.Conn) error {
@@ -815,13 +813,6 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 				}
 				if _, e := c.ExecContext(ctx, "UPDATE sync_state SET history_bytes=NULL"); e != nil {
 					return e
-				}
-				for _, r := range candidateRecords {
-					if r.Kind == artifactKind && slices.Contains(attempt.OperationIDs, r.OperationID) {
-						if e := installArtifactPublication(ctx, c, r); e != nil {
-							return e
-						}
-					}
 				}
 				for _, id := range attempt.OperationIDs {
 					if _, e := c.ExecContext(ctx, "DELETE FROM sync_outbox WHERE operation_id=?", id); e != nil {
@@ -896,9 +887,6 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
-	if err := a.stageArtifactPublications(merged, remote, selected, history); err != nil {
-		return result, err
-	}
 	_, mergedRecords, err := validateSnapshot(merged, conf.WorkspaceID, workspace.Epoch)
 	if err != nil {
 		return result, err
@@ -921,21 +909,11 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 			if !ok || current.Kind != old.Kind || current.Scope != old.Scope {
 				return Fail("invalid-catalog", "published records cannot disappear or change kind or scope")
 			}
-			if old.Kind == artifactKind && !sameArtifactIdentity(old.Artifact, current.Artifact) {
+			if old.Kind == artifactKind && mustJSON(old.Artifact) != mustJSON(current.Artifact) {
 				return Fail("invalid-catalog", "published artifact identity cannot change")
 			}
 		}
 		for id, r := range records {
-			if r.Kind == artifactKind {
-				var localOnly bool
-				if e := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=?)
-					AND NOT EXISTS(SELECT 1 FROM records WHERE id=? AND kind=?)`, id, id, artifactKind).Scan(&localOnly); e != nil {
-					return e
-				}
-				if localOnly {
-					return Fail("record-collision", "remote artifact collides with a local-only registration")
-				}
-			}
 			var kind, storage string
 			var projectID sql.NullString
 			e := c.QueryRowContext(ctx, `SELECT kind,project_id,json_extract(metadata,'$.policy.storage') FROM records WHERE id=?`, id).Scan(&kind, &projectID, &storage)

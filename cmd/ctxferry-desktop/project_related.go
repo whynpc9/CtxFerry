@@ -15,7 +15,7 @@ type projectRelated struct {
 	context   app.ContextResult
 	resources []app.Resource
 	skills    []string
-	artifacts []app.ArtifactManifest
+	artifacts []app.Artifact
 	document  *app.ContextDoc
 	detailErr error
 }
@@ -39,7 +39,7 @@ func (p *projectPage) loadRelated() {
 			result, err := p.core.ReadProjectSkills(p.ctx, project)
 			data.skills, data.err = result.Skills, err
 		case projectArtifacts:
-			result, err := p.core.ListArtifacts(p.ctx, project, cwd, "")
+			result, err := p.core.ListArtifacts(p.ctx, project, cwd, app.ArtifactFilter{})
 			data.artifacts, data.err = result.Artifacts, err
 		}
 		return func() { p.related = data }
@@ -84,13 +84,9 @@ func (p *projectPage) relatedView(c *ui.Context) {
 		}
 	case projectArtifacts:
 		section(c, "Project artifacts")
-		projectEmpty(c, len(r.artifacts), "This Project has no registered run artifacts.")
+		projectEmpty(c, len(r.artifacts), "This Project has no artifacts.")
 		for _, artifact := range r.artifacts {
-			state := artifact.Payload.Storage
-			if artifact.Sync != nil {
-				state = artifact.Sync.State
-			}
-			projectRecord(c, artifact.Payload.Name, fmt.Sprintf("%s · %d B · %s", artifact.Payload.Type, artifact.Payload.Size, state))
+			projectRecord(c, artifact.Name, fmt.Sprintf("%s · %s · %s", artifactKindLabel(artifact.Kind), artifactSize(artifact.Tree.Bytes), artifactStateLabel(artifact.State)))
 		}
 	}
 }

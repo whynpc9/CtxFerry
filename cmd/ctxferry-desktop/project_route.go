@@ -54,7 +54,7 @@ func (d *desktop) projectManagementLink(c *ui.Context, tab int) {
 	case projectSkills:
 		page, label = pageSkills, "Open Skills"
 	case projectArtifacts:
-		page, label = pageArtifacts, "Open Run artifacts"
+		page, label = pageArtifacts, "Open Artifacts"
 	default:
 		return
 	}

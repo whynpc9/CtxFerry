@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home、Projects、Catalog 和 Sync 打开与 CLI 相同的本地 Workspace。Projects 显示 Project 的 env 和分支变体、私有 AGENTS.md 叠加层的编辑器和预览，以及 Context 文档。Catalog 包含 Resource 及此设备的端点、凭据绑定、Skill 和运行 Artifact。Sync 显示仓库、队列和备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
+Home、Projects、Catalog 和 Sync 打开与 CLI 相同的本地 Workspace。Projects 显示 Project 的 env 和分支变体、私有 AGENTS.md 叠加层的编辑器和预览，以及 Context 文档。Catalog 包含 Resource 及此设备的端点、凭据绑定、Skill 和 Artifact。Sync 显示仓库、队列和备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
 
 ## Project 与拓扑
 
@@ -192,24 +192,23 @@ ctxferry trust grant <token> --ttl 30m  # 30 分钟内的相同运行（最长 1
 
 ## Artifact 与 Skill
 
-### 本地 Artifact
+### Artifact
 
-为新运行显式注册一个文件，或使用运行 UUID 向现有运行追加另一个 Artifact。提供来自原始执行的来源信息。基础 env 使用 `--variant none`，无法取得源修订时使用 `unknown`。按 argv 顺序重复 `--command`，并根据需要重复 `--tool`、`--input`、`--completed` 和 `--uncompleted`。对于有未提交更改的源，`--diff-id` 可以引用已有 diff。
+报告、验证结果、trace 和 fixture 保存在你自己的 Cloudflare R2 存储桶中，不进入 Git；同步只携带小记录。报告会被渲染，并通过受 Cloudflare Access 保护的自定义域名提供，因此可以在任意设备的浏览器中阅读。Artifact 可选使用 age 加密。
 
 ```sh
-ctxferry artifact add report.json --project api --type application/json \
-  --sensitivity internal --source-revision "$revision" --dirty=false \
-  --variant none --tool 'go@1.27.4' --command go --command test \
-  --command=./... --exit-code 0 --summary 'Unit tests passed' --completed unit \
-  --json
-ctxferry artifact add summary.txt --project api --run <run-uuid> \
-  --type text/plain --sensitivity internal
-ctxferry artifact list --project api --run <run-uuid>
-ctxferry artifact inspect <artifact-uuid> --project api --json
-ctxferry artifact fetch <artifact-uuid> --project api --output retrieved.json
+ctxferry artifact store set --account <account-id> --bucket ctx-blobs \
+  --access-key-id-from bitwarden://team/<item> --secret-access-key-from bitwarden://team/<item> \
+  --site-bucket ctx-site --site-url https://reports.example.com/
+ctxferry artifact store check
+ctxferry artifact add docs/reports/review.md          # 打印报告 URL
+ctxferry exec --run --capture-output --collect 'TestResults/**/*.trx' -- dotnet test
+ctxferry artifact list --latest
+ctxferry artifact pull <name> --to ./results           # 在另一台设备上
+ctxferry exec --artifact samples=ofd-samples -- dotnet test
 ```
 
-每个 manifest 及其运行来源信息都不可变。Payload 按 SHA-256 在 Workspace 的本地 Artifact 缓存中只存储一次。Fetch 在发布新文件前验证缓存字节。本版本中，所有敏感级别（`public`、`internal`、`sensitive`）都仅限本地。本地缓存默认最多接受 1 GiB 唯一 Payload 字节。将 `CTXFERRY_ARTIFACT_CACHE_BYTES` 设置为正字节数可调整限制。达到容量后，新内容会被拒绝，现有注册仍可检索。
+`exec --run` 记录命令、退出码、变体、修订和设备，并把 `--collect` 匹配的文件打包为 result Artifact，即使命令失败也会收集。Cloudflare 设置、加密和保留策略见 [Skill 与 Artifact](docs/content/zh-CN/skills-and-artifacts.md#artifact)。
 
 ### Skill
 
