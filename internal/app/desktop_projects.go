@@ -38,8 +38,8 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 	for rows.Next() {
 		var p DesktopProject
 		var b Binding
-		var remotes, tags, links, env, variants string
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &p.CreatedAt, &p.Subscribed,
+		var remotes, tags, links, env, variants, autoExec string
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &autoExec, &p.CreatedAt, &p.Subscribed,
 			&b.ID, &b.Path, &b.CreatedAt, &b.DeviceID, &b.CommonDir); err != nil {
 			return nil, err
 		}
@@ -48,6 +48,7 @@ func (a App) ReadDesktopProjects(ctx context.Context) ([]DesktopProject, error) 
 		_ = json.Unmarshal([]byte(links), &p.Links)
 		_ = json.Unmarshal([]byte(env), &p.Env)
 		_ = json.Unmarshal([]byte(variants), &p.Variants)
+		_ = json.Unmarshal([]byte(autoExec), &p.AutoExec)
 		p.normalize()
 		if len(projects) == 0 || projects[len(projects)-1].ID != p.ID {
 			projects = append(projects, p)
@@ -146,6 +147,6 @@ func (a App) ReadDesktopProjectEnv(ctx context.Context, projectID, checkout stri
 	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
 		return out, err
 	}
-	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd)
+	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd, a.ShimDir())
 	return out, err
 }

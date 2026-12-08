@@ -291,15 +291,21 @@ func instructionFiles() ([]string, error) {
 // planInstructions returns a file's content with the managed block inserted,
 // replaced or removed.
 func planInstructions(path string, remove bool) ([]byte, HarnessChange, error) {
+	return planManagedBlock(path, instructionsBegin, instructionsEnd, InstructionSnippet, remove)
+}
+
+// planManagedBlock returns a file's content with the block between begin and
+// end inserted, replaced or removed.
+func planManagedBlock(path, begin, end, block string, remove bool) ([]byte, HarnessChange, error) {
 	change := HarnessChange{Path: path, Action: "unchanged"}
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, change, err
 	}
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	start := strings.Index(text, instructionsBegin)
-	end := strings.Index(text, instructionsEnd)
-	if start >= 0 && (end < start || strings.Count(text, instructionsBegin) > 1) {
+	start := strings.Index(text, begin)
+	stop := strings.Index(text, end)
+	if start >= 0 && (stop < start || strings.Count(text, begin) > 1) {
 		return nil, change, Fail("invalid-instructions", path+" has an unmatched or repeated ctxferry block; fix its markers by hand")
 	}
 	if start < 0 {
@@ -311,16 +317,16 @@ func planInstructions(path string, remove bool) ([]byte, HarnessChange, error) {
 		if prefix != "" {
 			prefix += "\n\n"
 		}
-		return []byte(prefix + InstructionSnippet), change, nil
+		return []byte(prefix + block), change, nil
 	}
-	end += len(instructionsEnd)
-	if end < len(text) && text[end] == '\n' {
-		end++
+	stop += len(end)
+	if stop < len(text) && text[stop] == '\n' {
+		stop++
 	}
 	if remove {
 		change.Action = "remove"
 		rest := strings.TrimRight(text[:start], "\n")
-		if tail := strings.TrimLeft(text[end:], "\n"); tail != "" {
+		if tail := strings.TrimLeft(text[stop:], "\n"); tail != "" {
 			if rest != "" {
 				rest += "\n\n"
 			}
@@ -330,11 +336,11 @@ func planInstructions(path string, remove bool) ([]byte, HarnessChange, error) {
 		}
 		return []byte(rest), change, nil
 	}
-	if text[start:end] == InstructionSnippet {
+	if text[start:stop] == block {
 		return nil, change, nil
 	}
 	change.Action = "update"
-	return []byte(text[:start] + InstructionSnippet + text[end:]), change, nil
+	return []byte(text[:start] + block + text[stop:]), change, nil
 }
 
 // writeUserFile replaces a user's file atomically, keeping its mode. A

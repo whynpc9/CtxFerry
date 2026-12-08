@@ -67,31 +67,37 @@ type Device struct {
 // the env templates exec delivers (ADR 0003). Variants overlay env for
 // branches or explicit selection; most Projects have none.
 type Project struct {
-	ID        string             `json:"id"`
-	Slug      string             `json:"slug"`
-	Summary   string             `json:"summary"`
-	Remotes   []string           `json:"remotes"`
-	Subdir    string             `json:"subdir"`
-	Tags      []string           `json:"tags"`
-	Links     []ProjectLink      `json:"links"`
-	Env       map[string]string  `json:"env,omitempty"`
-	Variants  map[string]Variant `json:"variants,omitempty"`
-	CreatedAt string             `json:"createdAt"`
+	ID       string             `json:"id"`
+	Slug     string             `json:"slug"`
+	Summary  string             `json:"summary"`
+	Remotes  []string           `json:"remotes"`
+	Subdir   string             `json:"subdir"`
+	Tags     []string           `json:"tags"`
+	Links    []ProjectLink      `json:"links"`
+	Env      map[string]string  `json:"env,omitempty"`
+	Variants map[string]Variant `json:"variants,omitempty"`
+	// AutoExec lists the auto-exec rules (ADR 0004): invocations a shim runs
+	// with the Project's env, each a program name and leading arguments.
+	AutoExec  []string `json:"autoExec,omitempty"`
+	CreatedAt string   `json:"createdAt"`
 }
 
 // projectPayload is the published form of a Project. It always carries env,
 // so a record published before ADR 0003 (without env) is recognizable.
 type projectPayload struct {
-	ID        string             `json:"id"`
-	Slug      string             `json:"slug"`
-	Summary   string             `json:"summary"`
-	Remotes   []string           `json:"remotes"`
-	Subdir    string             `json:"subdir"`
-	Tags      []string           `json:"tags"`
-	Links     []ProjectLink      `json:"links"`
-	Env       map[string]string  `json:"env"`
-	Variants  map[string]Variant `json:"variants,omitempty"`
-	CreatedAt string             `json:"createdAt"`
+	ID       string             `json:"id"`
+	Slug     string             `json:"slug"`
+	Summary  string             `json:"summary"`
+	Remotes  []string           `json:"remotes"`
+	Subdir   string             `json:"subdir"`
+	Tags     []string           `json:"tags"`
+	Links    []ProjectLink      `json:"links"`
+	Env      map[string]string  `json:"env"`
+	Variants map[string]Variant `json:"variants,omitempty"`
+	// AutoExec lists the auto-exec rules (ADR 0004): invocations a shim runs
+	// with the Project's env, each a program name and leading arguments.
+	AutoExec  []string `json:"autoExec,omitempty"`
+	CreatedAt string   `json:"createdAt"`
 }
 
 func (p Project) payload() projectPayload {

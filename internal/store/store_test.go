@@ -114,3 +114,35 @@ func TestV14MigrationStartsWithoutApprovals(t *testing.T) {
 		t.Fatal(e, string(local))
 	}
 }
+
+// A catalog an earlier build left at v16 gains auto-exec rules, empty.
+func TestV17AddsAutoExecRules(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, e := Open(ctx, root, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, stmt := range []string{"INSERT INTO projects(id,slug,created_at) VALUES('id','slug','time')",
+		"ALTER TABLE projects DROP COLUMN auto_exec", "PRAGMA user_version=16"} {
+		if _, e = db.ExecContext(ctx, stmt); e != nil {
+			t.Fatal(stmt, e)
+		}
+	}
+	db.Close()
+	if _, e = OpenReadOnly(ctx, root); !errors.Is(e, ErrMigrationRequired) {
+		t.Fatal("a v16 catalog read before its upgrade:", e)
+	}
+	if db, e = Open(ctx, root, false); e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	var version int
+	var rules string
+	if e = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); e != nil || version != 17 {
+		t.Fatal(version, e)
+	}
+	if e = db.QueryRowContext(ctx, "SELECT auto_exec FROM projects").Scan(&rules); e != nil || rules != "[]" {
+		t.Fatal(rules, e)
+	}
+}

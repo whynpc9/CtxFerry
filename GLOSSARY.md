@@ -53,6 +53,13 @@ One Skill target's lifecycle: plan, confirm, stage, verify, publish, finalize, a
 A SecretBinding with an empty `resourceId`, referenced as `{{secret.<alias>}}`. No Resource backs it, so it has no endpoint. See `docs/adr/0001-standalone-credentials.md`.
 _Avoid_: synthetic Resource.
 
+**Auto-exec rule**
+A program name and leading arguments (`dotnet test`) on a Project. An invocation that starts with them runs with the Project's env when it goes through a shim. Rules sync, and they belong to the reviewed definition, so a change needs `trust enable` again. See [ADR 0004](docs/adr/0004-auto-exec-rules-and-shims.md).
+
+**Shim**
+An entry in `<data dir>/shims` named after a program an auto-exec rule names: a symlink to `ctxferry`, or a copy on Windows. With the directory first on PATH, it runs the real program, delivering the Project's env when a rule matches and passing through otherwise (`internal/app/auto_exec.go`).
+_Avoid_: wrapper, alias.
+
 **Variant**
 A named overlay on `Project.env` with optional branch patterns. Its entries replace base entries of the same name (case-insensitively); the rest of the base env still applies. Variant resolution is an explicit `--variant`, else the one variant matching the current branch (several fail with `ambiguous-variant`), else none.
 _Avoid_: Profile (removed by ADR 0003).

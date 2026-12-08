@@ -32,6 +32,7 @@ Retrieve only what the work needs. Add `--sync` to a query when the context may 
   - A variant overlays the env for some branches. The one matching the branch applies; add `--variant <name>` to choose another from `context show`.
   - Add `--use db=<resource>` to receive `CTXFERRY_USE_DB_URL`, `_SCHEME`, `_USER`, `_HOST`, `_PORT`, `_PATH` and similar variables for a Resource. Use `--use db=<resource>:<alias>` to also receive `CTXFERRY_USE_DB_SECRET`; available aliases on each Resource appear in `context inject` and `context show`, or run `ctxferry secret list --json`.
   - In the final `result` event, read `exitCode` when `origin` is `child`. When `origin` is `control-plane`, read `error.code` and `error.message` instead.
+- When `context inject` lists commands that run through CtxFerry shims, run those commands as you would without CtxFerry: the shim delivers the env and redacts output. If such a command prints `ctxferry: <code>: <message>` on stderr, handle `<code>` as in the table below.
 - `ctxferry secret list --json` lists all SecretBinding aliases (standalone and Resource-attached, with `trustMode`) without contacting a provider.
 - `ctxferry secret status --json` checks every secret `exec` would deliver here on this device without revealing it. Pass an alias to check a single secret.
   - Read `binding` (null when unbound), `authenticated` and `entryRetrievable` separately for each entry in `secrets`; `ready` summarizes them.

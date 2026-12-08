@@ -53,7 +53,7 @@ func (a App) InjectContext(ctx context.Context, cwd string) (ContextInjection, e
 	case isStoreFailure(err):
 		return out, err
 	}
-	return renderInjection(ctx, db, project, cwd)
+	return renderInjection(ctx, db, project, cwd, a.ShimDir())
 }
 
 // isStoreFailure reports an error reading the catalog, as opposed to a
@@ -72,13 +72,13 @@ func (a App) RenderOverlay(ctx context.Context, projectID, cwd string) (ContextI
 	}
 	defer db.Close()
 	if projectID == "" {
-		return renderInjection(ctx, db, nil, cwd)
+		return renderInjection(ctx, db, nil, cwd, a.ShimDir())
 	}
 	p, err := selectProject(ctx, db, projectID)
 	if err != nil {
 		return ContextInjection{}, err
 	}
-	return renderInjection(ctx, db, &p, cwd)
+	return renderInjection(ctx, db, &p, cwd, a.ShimDir())
 }
 
 type overlayDoc struct {
@@ -86,7 +86,7 @@ type overlayDoc struct {
 	body string
 }
 
-func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd string) (ContextInjection, error) {
+func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shimDir string) (ContextInjection, error) {
 	out := ContextInjection{Overlays: []string{}}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -127,7 +127,7 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd stri
 		fmt.Fprintf(&b, "<!-- ctxferry overlay: %s -->\n%s\n\n", ref, strings.TrimRight(d.body, "\n"))
 	}
 	if project != nil {
-		block, err := injectionFacts(ctx, tx, *project, cwd)
+		block, err := injectionFacts(ctx, tx, *project, cwd, shimDir)
 		if err != nil {
 			return out, err
 		}
@@ -193,7 +193,9 @@ func overlayDocs(ctx context.Context, q projectReader, scopes []Scope) ([]overla
 // injectionFacts is the dynamic block: the Project and its linked checkouts,
 // this and the other devices, and what exec and the reference documents
 // offer. List entries are dropped from the end until it fits InjectBudget.
-func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string) (string, error) {
+// injectionFacts renders the ## CtxFerry block. shimDir names the shim
+// directory, so rules PATH routes through a shim are listed.
+func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDir string) (string, error) {
 	device, err := readDevice(ctx, q)
 	if err != nil {
 		return "", err
@@ -268,6 +270,10 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd string)
 		exec += ". Variants: " + strings.Join(names, ", ") + " (`ctxferry env list`)"
 	}
 	head += "\n" + exec + ". List secrets with `ctxferry secret list`; check readiness with `ctxferry secret status`."
+	if routed := routedRules(shimDir, p); len(routed) > 0 {
+		head += "\n- These commands receive this env automatically through CtxFerry shims; run them without `ctxferry exec`: `" +
+			strings.Join(routed, "`, `") + "`"
+	}
 	sections := []*section{
 		{head: "- Linked Projects:", more: "ctxferry project inspect"},
 		{head: "- Other devices:", more: "ctxferry device list"},

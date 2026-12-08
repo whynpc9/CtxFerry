@@ -71,6 +71,6 @@ func envCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Co
 	list := &cobra.Command{Use: "list", Short: "Show the env, its variants and what exec renders here", Args: cobra.NoArgs}
 	list.Flags().StringVar(&listVariant, "variant", "", "Show the effective env with this variant")
 	list.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.ListEnv(ctx, *selector, cwd, listVariant) })
-	group.AddCommand(set, unset, list)
+	group.AddCommand(set, unset, list, envAutoCommand(ctx, invoke, selector))
 	return group
 }

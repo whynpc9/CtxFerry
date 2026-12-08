@@ -31,7 +31,10 @@ type ReviewedDefinition struct {
 	RepoScope string            `json:"repoScope"`
 	Subdir    string            `json:"subdir"`
 	Env       map[string]string `json:"env"`
-	Bindings  []ReviewedBinding `json:"bindings"`
+	// AutoExec is omitted when empty, so definitions without rules keep the
+	// digests they had before ADR 0004.
+	AutoExec []string          `json:"autoExec,omitempty"`
+	Bindings []ReviewedBinding `json:"bindings"`
 }
 
 type ReviewedBinding struct {
@@ -120,6 +123,9 @@ func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 		m := map[string]any{"format": r.Format, "projectId": r.ProjectID, "variant": r.Variant, "repoScope": r.RepoScope, "subdir": r.Subdir}
 		for k, v := range r.Env {
 			m["env."+k] = v
+		}
+		for _, rule := range r.AutoExec {
+			m["autoExec."+rule] = rule
 		}
 		for _, b := range r.Bindings {
 			m["bindings."+b.ID] = ReviewedBinding{ID: b.ID, ResourceID: b.ResourceID, TrustMode: b.TrustMode, ProviderProfile: b.ProviderProfile, Locator: b.Locator}
