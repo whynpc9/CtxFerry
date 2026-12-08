@@ -17,9 +17,9 @@ const (
 	v16Outbox   = "8b2a1c3e-0000-4000-8000-0000000001a4"
 )
 
-// TestV17ConvertsRegistrationsIntoLocalBundles upgrades a catalog with one
+// TestV18ConvertsRegistrationsIntoLocalBundles upgrades a catalog with one
 // local registration and old-format synced records.
-func TestV17ConvertsRegistrationsIntoLocalBundles(t *testing.T) {
+func TestV18ConvertsRegistrationsIntoLocalBundles(t *testing.T) {
 	body := []byte(`{"passed": 12, "failed": 0}`)
 	hash := digest(body)
 	provenance, _ := json.Marshal(v16Provenance{ID: v16Run, DeviceID: v15Device, CreatedAt: "2026-02-01T10:00:00Z", OS: "linux", Arch: "amd64",
@@ -44,7 +44,7 @@ INSERT INTO sync_outbox VALUES('%s',NULL,X'%x','8b2a1c3e-0000-4000-8000-00000000
 		v15Workspace, v15Device, v15Project, v16Run, v15Project, provenance, v16Artifact, v16Run, hash, payload,
 		v16Peer, v15Project, retired(v16Peer), v16Outbox, retired(v16Outbox))
 	root := t.TempDir()
-	if err := store.CreateLegacy(t.Context(), root, 16, data); err != nil {
+	if err := store.CreateLegacy(t.Context(), root, 17, data); err != nil {
 		t.Fatal(err)
 	}
 	a := App{DataDir: root}
@@ -73,7 +73,7 @@ INSERT INTO sync_outbox VALUES('%s',NULL,X'%x','8b2a1c3e-0000-4000-8000-00000000
 		t.Fatalf("artifacts: %+v %v", rows, err)
 	}
 	row := rows[0]
-	if row.env.ID != legacyV17ID(v16Artifact) || row.env.Policy.Storage != "local-only" || row.state != "local" ||
+	if row.env.ID != legacyV18ID(v16Artifact) || row.env.Policy.Storage != "local-only" || row.state != "local" ||
 		row.spec.Kind != ArtifactResult || row.spec.Name != "results" || row.spec.Tree.Files != 1 || row.spec.Tree.Bytes != int64(len(body)) {
 		t.Fatalf("migrated artifact: %+v", row)
 	}

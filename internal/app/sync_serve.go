@@ -109,6 +109,11 @@ func (a App) runSync(ctx context.Context, db *sql.DB, waitForWriter bool) (SyncR
 	uploads := a.drainUploads(ctx, db)
 	result, err := retrySync(ctx, round)
 	result.Uploads = uploads
+	if err == nil {
+		// A round may install auto-exec rules; enabled shims follow them. A
+		// refresh failure leaves the round's result alone: shim status shows it.
+		_ = a.RefreshShims(ctx)
+	}
 	if ctx.Err() != nil || covered == 0 {
 		return result, err
 	}

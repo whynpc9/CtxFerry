@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/egoist/mygo v0.10.0
+	github.com/google/uuid v1.6.0
 	github.com/sergi/go-diff v1.4.5
 	github.com/whynpc9/CtxFerry v0.0.0
 )
@@ -15,7 +16,6 @@ require (
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect

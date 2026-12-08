@@ -51,7 +51,7 @@ func discoveryGit(ctx context.Context, path string, args ...string) *exec.Cmd {
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", ExecMarker+"=1")
 	return cmd
 }
 
@@ -253,19 +253,19 @@ type projectReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-const projectColumns = "id,slug,summary,remotes,subdir,tags,links,env,variants,created_at"
+const projectColumns = "id,slug,summary,remotes,subdir,tags,links,env,variants,auto_exec,created_at"
 
 type scanner interface{ Scan(...any) error }
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
-	var remotes, tags, links, env, variants string
-	if err := row.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &p.CreatedAt); err != nil {
+	var remotes, tags, links, env, variants, autoExec string
+	if err := row.Scan(&p.ID, &p.Slug, &p.Summary, &remotes, &p.Subdir, &tags, &links, &env, &variants, &autoExec, &p.CreatedAt); err != nil {
 		return p, err
 	}
 	if json.Unmarshal([]byte(remotes), &p.Remotes) != nil || json.Unmarshal([]byte(tags), &p.Tags) != nil ||
 		json.Unmarshal([]byte(links), &p.Links) != nil || json.Unmarshal([]byte(env), &p.Env) != nil ||
-		json.Unmarshal([]byte(variants), &p.Variants) != nil {
+		json.Unmarshal([]byte(variants), &p.Variants) != nil || json.Unmarshal([]byte(autoExec), &p.AutoExec) != nil {
 		return p, Fail("invalid-record", "stored Project topology is invalid")
 	}
 	p.normalize()
@@ -298,6 +298,9 @@ func (p *Project) normalize() {
 			p.Variants[name] = v
 		}
 	}
+	if len(p.AutoExec) == 0 {
+		p.AutoExec = nil
+	}
 }
 
 // projectEnvelopeRoom is generous room for the envelope fields (IDs,
@@ -326,10 +329,14 @@ func saveProject(ctx context.Context, c *sql.Conn, p Project) error {
 	if p.Variants != nil {
 		variants, _ = json.Marshal(p.Variants)
 	}
-	_, err := c.ExecContext(ctx, `INSERT INTO projects(`+projectColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?)
+	autoExec := []byte("[]")
+	if p.AutoExec != nil {
+		autoExec, _ = json.Marshal(p.AutoExec)
+	}
+	_, err := c.ExecContext(ctx, `INSERT INTO projects(`+projectColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,summary=excluded.summary,remotes=excluded.remotes,
-		subdir=excluded.subdir,tags=excluded.tags,links=excluded.links,env=excluded.env,variants=excluded.variants`,
-		p.ID, p.Slug, p.Summary, string(remotes), p.Subdir, string(tags), string(links), string(env), string(variants), p.CreatedAt)
+		subdir=excluded.subdir,tags=excluded.tags,links=excluded.links,env=excluded.env,variants=excluded.variants,auto_exec=excluded.auto_exec`,
+		p.ID, p.Slug, p.Summary, string(remotes), p.Subdir, string(tags), string(links), string(env), string(variants), string(autoExec), p.CreatedAt)
 	return err
 }
 

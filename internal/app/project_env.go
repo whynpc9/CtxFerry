@@ -90,6 +90,9 @@ func validateProjectEnv(p Project) error {
 	if err := validateEnv(p.Env); err != nil {
 		return err
 	}
+	if err := validateAutoExec(p.AutoExec); err != nil {
+		return err
+	}
 	if len(p.Variants) > variantLimit {
 		return Fail("invalid-env", "a Project has at most 16 variants")
 	}

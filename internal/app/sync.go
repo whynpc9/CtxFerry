@@ -134,7 +134,7 @@ func syncGitRaw(ctx context.Context, dir string, input []byte, args ...string) (
 			cmd.Env = append(cmd.Env, key+"="+v)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=CtxFerry", "GIT_AUTHOR_EMAIL=ctxferry@localhost", "GIT_COMMITTER_NAME=CtxFerry", "GIT_COMMITTER_EMAIL=ctxferry@localhost")
+	cmd.Env = append(cmd.Env, ExecMarker+"=1", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=CtxFerry", "GIT_AUTHOR_EMAIL=ctxferry@localhost", "GIT_COMMITTER_NAME=CtxFerry", "GIT_COMMITTER_EMAIL=ctxferry@localhost")
 	cmd.Stdin = bytes.NewReader(input)
 	var out, diagnostics bytes.Buffer
 	cmd.Stdout = &out
@@ -250,6 +250,7 @@ func metadataToken(ctx context.Context) string {
 		}
 	}
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com")
+	cmd.Env = append(os.Environ(), ExecMarker+"=1")
 	b, err := cmd.Output()
 	if err != nil {
 		return ""

@@ -33,6 +33,12 @@ type Services struct {
 	// the terminal when stdin and stderr are terminals, and otherwise leaves
 	// approval to a trust grant.
 	Confirm func(app.ExecConfirmation) bool
+	// Replace runs a shim's real program in place of this process (execve on
+	// Unix). Nil runs it as a child and waits.
+	Replace func(program string, argv, env []string) error
+	// Arg0 is the name a shim was started under, which locates its data
+	// root when it is a Unix symlink.
+	Arg0 string
 	// parseOnly checks arguments and flags without running the command.
 	parseOnly bool
 }
@@ -98,7 +104,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	onExit := func(code int) { execExit, execRan = code, true }
 	execute := execCommand(ctx, invoke, &projectSelector, &jsonOutput, services.Confirm, onExit)
 	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
-		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke),
+		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
 		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
 		runCommand(ctx, invoke, &projectSelector), syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
@@ -280,6 +286,10 @@ func render(w io.Writer, result any) error {
 		return p.flush(w)
 	case app.HookPlan:
 		return renderHookPlan(w, r)
+	case app.AutoExecReceipt:
+		return renderAutoExec(w, r)
+	case app.ShimStatus:
+		return renderShimStatus(w, r)
 	case app.EnvImportReceipt, app.ContextImportReceipt:
 		return renderJSON(w, r)
 	case map[string]any:

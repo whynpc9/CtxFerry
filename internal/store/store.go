@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 17
+const SchemaVersion = 18
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 16 {
+	if version < 1 || version > 17 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -66,6 +66,12 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 			if _, err = db.ExecContext(ctx, script); err != nil {
 				return err
 			}
+		}
+	}
+	if version >= 17 {
+		// overlaySchema already creates Projects as this build stores them.
+		if _, err = db.ExecContext(ctx, "PRAGMA user_version=17"); err != nil {
+			return err
 		}
 	}
 	_, err = db.ExecContext(ctx, data)
@@ -153,12 +159,15 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 18 {
+		if err = migrateV18(ctx, db); err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
 }
 
-// migrateV17 applies ADR 0005: artifact bytes move to the object store and
-// artifacts, runs and the store become records. The registered migration
-// turns local registrations into bundles waiting for upload.
+// migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
 func migrateV17(ctx context.Context, db *sql.DB) error {
 	return Write(ctx, db, func(c *sql.Conn) error {
 		var v int
@@ -169,12 +178,42 @@ func migrateV17(ctx context.Context, db *sql.DB) error {
 			return ErrUnsupportedSchema
 		}
 		if v >= 17 {
-			return nil
+			return nil // Another process upgraded the catalog first.
+		}
+		// A catalog this build upgraded from before v16 has the column already:
+		// the v16 data migration reads Projects as this build stores them.
+		var present int
+		if err := c.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('projects') WHERE name='auto_exec'").Scan(&present); err != nil {
+			return err
+		}
+		schema := autoExecSchema
+		if present > 0 {
+			schema = "PRAGMA user_version=17;"
+		}
+		_, err := c.ExecContext(ctx, schema)
+		return err
+	})
+}
+
+// migrateV18 applies ADR 0005: artifact bytes move to the object store and
+// artifacts, runs and the store become records. The registered migration
+// turns local registrations into bundles waiting for upload.
+func migrateV18(ctx context.Context, db *sql.DB) error {
+	return Write(ctx, db, func(c *sql.Conn) error {
+		var v int
+		if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > schemaVersion {
+			return ErrUnsupportedSchema
+		}
+		if v >= 18 {
+			return nil // Another process upgraded the catalog first.
 		}
 		if _, err := c.ExecContext(ctx, artifactStoreSchema); err != nil {
 			return err
 		}
-		if migrate := Migrations[17]; migrate != nil {
+		if migrate := Migrations[18]; migrate != nil {
 			if err := migrate(ctx, c); err != nil {
 				return err
 			}
@@ -208,7 +247,7 @@ const artifactStoreCleanupSchema = `
 DROP TABLE artifact_observations;
 DROP TABLE artifacts;
 DROP TABLE artifact_runs;
-PRAGMA user_version=17;`
+PRAGMA user_version=18;`
 
 // migrateV16 applies ADR 0003: Project env and variants replace Profiles and
 // layered configuration, named providers become their own records, and a
@@ -588,6 +627,7 @@ PRAGMA user_version=15;`
 const overlaySchema = `
 ALTER TABLE projects ADD COLUMN env TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE projects ADD COLUMN variants TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE projects ADD COLUMN auto_exec TEXT NOT NULL DEFAULT '[]';
 CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
 CREATE TABLE resource_overrides (
   resource_id TEXT NOT NULL REFERENCES records(id),
@@ -629,3 +669,8 @@ CREATE TABLE trust_leases (
   remaining INTEGER NOT NULL DEFAULT 0
 );
 PRAGMA user_version=16;`
+
+// autoExecSchema adds ADR 0004's auto-exec rules to Projects.
+const autoExecSchema = `
+ALTER TABLE projects ADD COLUMN auto_exec TEXT NOT NULL DEFAULT '[]';
+PRAGMA user_version=17;`

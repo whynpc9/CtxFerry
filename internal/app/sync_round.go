@@ -1061,6 +1061,11 @@ func (a App) Subscribe(ctx context.Context, selector string, subscribed bool) (m
 		}
 		return reindex(ctx, c)
 	})
+	if err == nil {
+		// Only subscribed Projects' rules have shims; a refresh failure
+		// leaves the subscription alone, and shim status shows it.
+		_ = a.RefreshShims(ctx)
+	}
 	return map[string]any{"project": p, "subscribed": subscribed}, err
 }
 

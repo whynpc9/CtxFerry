@@ -85,7 +85,9 @@ that has one checkout on this device uses it.
 | --- | --- | --- |
 | `ctxferry env set <NAME> <template>` | `--variant <name>`, `--branch <glob>` (repeatable) | Set one entry of the Project's env, or of a variant. `--branch` replaces the variant's branch patterns, and with `--variant` it may be given without a name and template. |
 | `ctxferry env unset <NAME...>` | `--variant <name>` | Remove entries. With `--variant` and no names, remove the variant. |
-| `ctxferry env list` | `--variant <name>` | Show the base env, each variant, the variant that applies here and the effective env. |
+| `ctxferry env list` | `--variant <name>` | Show the base env, each variant, the variant that applies here, the effective env and the auto-exec rules. |
+| `ctxferry env auto add <program> [args...]` | | Add an auto-exec rule: with shims enabled, invocations starting with these words get the Project's env without `ctxferry exec`. Put `--` before words that start with `-`. Rules are reviewed by trust. |
+| `ctxferry env auto remove <program> [args...]` | | Remove an auto-exec rule. |
 
 See [Env, Resources and exec](env-and-resources.md) for placeholders
 and variant resolution.
@@ -125,12 +127,23 @@ not synchronized.
 | `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
 | `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. |
+| `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
+| `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |
+| `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |
 
 Text output streams child output; `--json` emits `start`, `stdout`, `stderr`,
 and a final `result` event, which carries `runId`, `artifacts` and `warnings`
 with `--run`. Delivered values are replaced with `[REDACTED]` in
 forwarded output, but the program can still read, print, encode, or exfiltrate
 them. See [Credentials](credentials.md#execution-trust) before enabling trust.
+
+A shim runs the real program found on PATH after the shim directory. When a
+rule of the Project bound at the working directory matches, it runs like
+`exec`, in the same directory and with the caller's environment minus
+credential variables. Otherwise, and inside `exec`, the program runs unchanged.
+A failure after a match prints `ctxferry: <code>: <message>` and exits 1;
+it never runs the program without its env. See
+[ADR 0004](https://github.com/whynpc9/CtxFerry/blob/main/docs/adr/0004-auto-exec-rules-and-shims.md).
 
 ## Skills and artifacts
 

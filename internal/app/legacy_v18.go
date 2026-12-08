@@ -12,7 +12,7 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
-func init() { store.Migrations[17] = migrateV17 }
+func init() { store.Migrations[18] = migrateV18 }
 
 // v16Provenance is the run provenance an artifact registration recorded
 // before ADR 0005.
@@ -40,18 +40,18 @@ type v16Payload struct {
 	SHA256 string `json:"sha256"`
 }
 
-// legacyV17ID derives a stable ID, so an interrupted upgrade that runs
+// legacyV18ID derives a stable ID, so an interrupted upgrade that runs
 // again writes the same records.
-func legacyV17ID(old string) string {
-	return uuid.NewSHA1(legacyNamespace, []byte("ctxferry-v17/"+old)).String()
+func legacyV18ID(old string) string {
+	return uuid.NewSHA1(legacyNamespace, []byte("ctxferry-v18/"+old)).String()
 }
 
-// migrateV17 turns each artifact registered on this device into a local
+// migrateV18 turns each artifact registered on this device into a local
 // bundle of one file and its run into a local run record. Nothing is
 // uploaded until the user pushes them. Records of the retired format,
 // including those of other devices, leave the catalog and its sync state;
 // their payloads stay in the sync repository's history.
-func migrateV17(ctx context.Context, c *sql.Conn) error {
+func migrateV18(ctx context.Context, c *sql.Conn) error {
 	var workspace string
 	err := c.QueryRowContext(ctx, "SELECT id FROM workspace").Scan(&workspace)
 	if err == sql.ErrNoRows {
@@ -153,7 +153,7 @@ func migrateV17(ctx context.Context, c *sql.Conn) error {
 		}
 		runID, ok := migratedRuns[r.run]
 		if !ok {
-			runID = legacyV17ID(r.run)
+			runID = legacyV18ID(r.run)
 			exit := p.ExitCode
 			spec := RunSpec{Label: "", Summary: p.Summary, Command: p.Command, ExitCode: &exit, Inputs: []string{}, Dirty: p.Dirty,
 				StartedAt: p.CreatedAt, FinishedAt: p.CreatedAt, DeviceID: p.DeviceID, OS: p.OS, Arch: p.Arch}
@@ -199,7 +199,7 @@ func migrateV17(ctx context.Context, c *sql.Conn) error {
 		if _, err := time.Parse(time.RFC3339Nano, spec.CreatedAt); err != nil {
 			spec.CreatedAt = now()
 		}
-		id := legacyV17ID(r.id)
+		id := legacyV18ID(r.id)
 		if !validArtifactSpec(id, spec, false) {
 			continue
 		}
