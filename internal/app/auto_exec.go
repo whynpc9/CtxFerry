@@ -256,8 +256,9 @@ func (a App) shimsEnabled() bool {
 	return err == nil && info.IsDir()
 }
 
-// realProgram finds name on PATH, skipping the shim directory and anything
-// that is this executable, so a shim never runs itself.
+// realProgram finds name on PATH, skipping every CtxFerry shim directory
+// (this data root's, and any other root's) and anything that is this
+// executable, so a shim never runs itself or another shim.
 func (a App) realProgram(name string) (string, error) {
 	self, _ := os.Executable()
 	selfInfo, _ := os.Stat(self)
@@ -266,7 +267,7 @@ func (a App) realProgram(name string) (string, error) {
 		if dir == "" || !filepath.IsAbs(dir) {
 			continue // A relative PATH entry depends on the working directory.
 		}
-		if info, err := os.Stat(dir); err != nil || shims != nil && os.SameFile(info, shims) {
+		if info, err := os.Stat(dir); err != nil || shims != nil && os.SameFile(info, shims) || isShimDir(dir) {
 			continue
 		}
 		candidate, err := exec.LookPath(filepath.Join(dir, name))
@@ -280,6 +281,17 @@ func (a App) realProgram(name string) (string, error) {
 	}
 	return "", &Error{Code: "program-not-found", Message: name + " was not found on PATH outside the CtxFerry shim directory",
 		Details: map[string]any{"program": name}}
+}
+
+// isShimDir reports another data root's shim directory: one named shims
+// beside a CtxFerry catalog. On Windows its shims are copies, not this
+// executable, and running one would resolve back here without end.
+func isShimDir(dir string) bool {
+	if filepath.Base(filepath.Clean(dir)) != "shims" {
+		return false
+	}
+	_, err := os.Stat(store.Path(filepath.Dir(filepath.Clean(dir))))
+	return err == nil
 }
 
 // inheritedEnvironment is a shim child's environment: the caller's, without

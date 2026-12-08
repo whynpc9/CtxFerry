@@ -241,6 +241,31 @@ func TestShimLifecycle(t *testing.T) {
 			t.Fatalf("shim started as %s without CTXFERRY_DATA_DIR: %q %v", arg0, out, err)
 		}
 	}
+	// Another data root's shim for the same program, a copy as on Windows,
+	// is never taken for the real program: that would loop between shims.
+	other := filepath.Join(t.TempDir(), "other-root")
+	if err := os.MkdirAll(filepath.Join(other, "workspaces", "default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "workspaces", "default", "catalog.sqlite"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(other, "shims"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "shims", fixtureName), exe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	twoRoots := strings.Join([]string{shims, filepath.Join(other, "shims"), path}, string(os.PathListSeparator))
+	cmd := exec.Command(filepath.Join(shims, fixtureName), "credentials", "LOG_LEVEL")
+	cmd.Dir, cmd.Env = h.Dir, []string{"HOME=" + h.Home, "PATH=" + twoRoots}
+	if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), sha("debug")) {
+		t.Fatalf("shim with another root's shim on PATH: %q %v", out, err)
+	}
 	// An unmatched invocation is the real program, in place of the shim.
 	if _, code := run("marker"); code != 0 {
 		t.Fatalf("passthrough exit %d", code)
