@@ -71,7 +71,21 @@ func joinCommand(ctx context.Context, invoke func(func(app.App) (any, error)) fu
 	cmd.Flags().StringArrayVar(&projects, "subscribe", nil, "Project UUID or slug to subscribe to")
 	cmd.Flags().BoolVar(&all, "all-projects", false, "Subscribe to every Project")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
-		return invoke(func(a app.App) (any, error) { return a.Join(ctx, args[0], branch, projects, all) })(c, args)
+		return invoke(func(a app.App) (any, error) {
+			return refreshedShims(ctx, a)(a.Join(ctx, args[0], branch, projects, all))
+		})(c, args)
 	}
 	return cmd
+}
+
+// refreshedShims brings enabled shims up to date after join installed
+// rules (sync rounds refresh them themselves). A refresh failure does not
+// undo the join; shim status reports it.
+func refreshedShims(ctx context.Context, a app.App) func(app.SyncResult, error) (any, error) {
+	return func(r app.SyncResult, err error) (any, error) {
+		if err == nil {
+			_ = a.RefreshShims(ctx)
+		}
+		return r, err
+	}
 }

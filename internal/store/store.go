@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 16
+const SchemaVersion = 17
 
 const schemaVersion = SchemaVersion
 
@@ -141,7 +141,40 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 17 {
+		if err = migrateV17(ctx, db); err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
+}
+
+// migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
+func migrateV17(ctx context.Context, db *sql.DB) error {
+	return Write(ctx, db, func(c *sql.Conn) error {
+		var v int
+		if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > schemaVersion {
+			return ErrUnsupportedSchema
+		}
+		if v >= 17 {
+			return nil // Another process upgraded the catalog first.
+		}
+		// A catalog this build upgraded from before v16 has the column already:
+		// the v16 data migration reads Projects as this build stores them.
+		var present int
+		if err := c.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('projects') WHERE name='auto_exec'").Scan(&present); err != nil {
+			return err
+		}
+		schema := autoExecSchema
+		if present > 0 {
+			schema = "PRAGMA user_version=17;"
+		}
+		_, err := c.ExecContext(ctx, schema)
+		return err
+	})
 }
 
 // migrateV16 applies ADR 0003: Project env and variants replace Profiles and
@@ -522,6 +555,7 @@ PRAGMA user_version=15;`
 const overlaySchema = `
 ALTER TABLE projects ADD COLUMN env TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE projects ADD COLUMN variants TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE projects ADD COLUMN auto_exec TEXT NOT NULL DEFAULT '[]';
 CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
 CREATE TABLE resource_overrides (
   resource_id TEXT NOT NULL REFERENCES records(id),
@@ -563,3 +597,8 @@ CREATE TABLE trust_leases (
   remaining INTEGER NOT NULL DEFAULT 0
 );
 PRAGMA user_version=16;`
+
+// autoExecSchema adds ADR 0004's auto-exec rules to Projects.
+const autoExecSchema = `
+ALTER TABLE projects ADD COLUMN auto_exec TEXT NOT NULL DEFAULT '[]';
+PRAGMA user_version=17;`

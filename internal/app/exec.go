@@ -26,6 +26,9 @@ type ExecRequest struct {
 	Uses    []string
 	Program string
 	Argv    []string
+	// Inherit gives the child the caller's environment without credential
+	// material instead of the neutral base, as a shim does (ADR 0004).
+	Inherit bool
 }
 
 // ExecConfirmation is what an interactive confirm-each-run prompt shows.
@@ -293,7 +296,7 @@ func prepareExecAt(ctx context.Context, q projectReader, req ExecRequest, l exec
 	plan.Secrets = sortedSet(plan.Secrets)
 	// The reviewed definition covers what may deliver secrets here.
 	plan.reviewed = ReviewedDefinition{Format: trustFormat, ProjectID: project.ID, RepoScope: l.checkout.repoScope(), Subdir: project.Subdir,
-		Env: templates, Bindings: []ReviewedBinding{}}
+		Env: templates, AutoExec: slices.Clone(project.AutoExec), Bindings: []ReviewedBinding{}}
 	if plan.Variant != nil {
 		plan.reviewed.Variant = plan.Variant.Name
 	}
@@ -387,7 +390,11 @@ func (a App) Execute(ctx context.Context, plan ExecPlan, confirm func(ExecConfir
 	if err != nil {
 		return 0, err
 	}
+	delivered = append(delivered, ExecMarker+"=1")
 	env := childEnvironment(delivered)
+	if plan.request.Inherit {
+		env = inheritedEnvironment(delivered)
+	}
 	launch := taskLaunch{program: plan.request.Program, argv: plan.request.Argv, dir: plan.Dir, custom: true}
 	if len(secret) == 0 {
 		return runChild(ctx, launch, env, stdin, stdout, stderr, started)

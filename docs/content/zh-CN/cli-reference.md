@@ -71,7 +71,9 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | --- | --- | --- |
 | `ctxferry env set <NAME> <template>` | `--variant <name>`、`--branch <glob>`（可重复） | 设置 Project env 或某个变体的一个条目。`--branch` 替换变体的分支模式；与 `--variant` 一起使用时可以不带名称和模板。 |
 | `ctxferry env unset <NAME...>` | `--variant <name>` | 移除条目。带 `--variant` 且不带名称时删除该变体。 |
-| `ctxferry env list` | `--variant <name>` | 显示基础 env、各个变体、此处生效的变体以及生效的 env。 |
+| `ctxferry env list` | `--variant <name>` | 显示基础 env、各个变体、此处生效的变体、生效的 env 以及自动执行规则。 |
+| `ctxferry env auto add <program> [args...]` | | 添加自动执行规则：启用 shim 后，以这些词开头的调用无需 `ctxferry exec` 即可获得 Project 的 env。以 `-` 开头的词前加 `--`。规则受信任审阅。 |
+| `ctxferry env auto remove <program> [args...]` | | 移除一条自动执行规则。 |
 
 占位符和变体解析请参阅 [env、Resource 与 exec](env-and-resources.md)。
 
@@ -108,8 +110,13 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
 | `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |
+| `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
+| `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |
+| `ctxferry shim status` | | 显示 shim 目录、PATH 是否经 shim 解析各程序，以及各 shim 服务的规则。 |
 
 文本输出流式转发子进程输出；`--json` 发出 `start`、`stdout`、`stderr` 和最终的 `result` 事件。转发输出中已交付的值会替换为 `[REDACTED]`，但程序仍能读取、打印、编码或外泄这些值。启用信任前请参阅[凭据](credentials.md#执行信任)。
+
+shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所绑定 Project 的规则匹配时，它像 `exec` 一样运行：工作目录不变，环境为调用者的环境去掉凭据变量。否则，以及在 `exec` 内部，程序原样运行。匹配后的失败会打印 `ctxferry: <code>: <message>` 并以 1 退出，绝不在没有 env 的情况下运行程序。参见 [ADR 0004](https://github.com/whynpc9/CtxFerry/blob/main/docs/adr/0004-auto-exec-rules-and-shims.md)。
 
 ## Skill 和 Artifact
 

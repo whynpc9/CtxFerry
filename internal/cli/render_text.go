@@ -160,6 +160,9 @@ func renderEnvList(w io.Writer, r app.EnvList) error {
 	if r.Active != nil {
 		p.table("Effective with "+r.Active.Name, sortedEnv(r.Effective))
 	}
+	if len(r.Project.AutoExec) > 0 {
+		p.line("\nAuto-exec rules (shims run these with the env): %s", strings.Join(r.Project.AutoExec, ", "))
+	}
 	return p.flush(w)
 }
 
