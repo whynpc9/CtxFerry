@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -143,7 +144,7 @@ func TestArtifactReportsPublishBehindAccess(t *testing.T) {
 	// A new version becomes the alias target; listings keep both versions.
 	writeFiles(t, w.h.Dir, map[string]string{"review/index.md": "# Findings, revised\n"})
 	second := decode[app.Artifact](t, w.do(t, "artifact", "add", "review", "--kind", "report", "--json").Success(t), "artifact")
-	alias, ok := w.srv.Object(siteBucket, "p/app/review.html")
+	alias, ok := w.srv.Object(siteBucket, "p/app/latest/review.html")
 	if !ok || !strings.Contains(string(alias), "r/"+second.ID+"/index.html") || strings.Contains(string(alias), first.ID) {
 		t.Fatalf("alias: %s", alias)
 	}
@@ -183,6 +184,18 @@ func TestArtifactReportsPublishBehindAccess(t *testing.T) {
 		t.Fatal("the deleted version's pages remain on the site")
 	}
 	failure(t, w.do(t, "artifact", "pull", "review@"+first.ID[:8], "--json"), "artifact-not-found")
+
+	// A report named index keeps its alias apart from the Project listing.
+	w.srv.EdgeProtected = true
+	w.do(t, "artifact", "store", "check", "--json").Success(t)
+	writeFiles(t, w.h.Dir, map[string]string{"index.md": "# Landing\n"})
+	landing := decode[app.Artifact](t, w.do(t, "artifact", "add", "index.md", "--json").Success(t), "artifact")
+	if alias, ok := w.srv.Object(siteBucket, "p/app/latest/index.html"); !ok || !strings.Contains(string(alias), "r/"+landing.ID+"/") {
+		t.Fatalf("index alias: %s", alias)
+	}
+	if listing, ok := w.srv.Object(siteBucket, "p/app/index.html"); !ok || !strings.Contains(string(listing), ">review</a>") {
+		t.Fatalf("the index report replaced the Project listing: %s", listing)
+	}
 }
 
 func TestEncryptedArtifactsNeverReachTheSite(t *testing.T) {
@@ -332,5 +345,36 @@ func TestArtifactUploadRetriesAndRetention(t *testing.T) {
 	w.do(t, "artifact", "pull", "notes", "--to", out, "--json").Success(t)
 	if got := readFile(t, filepath.Join(out, "notes.txt")); got != "kept here\n" {
 		t.Fatalf("gc removed a live blob: %q", got)
+	}
+}
+
+// TestArtifactCacheLimitsHoldForLargeBundles pulls a bundle larger than the
+// cache and leaves no pins behind when a capture does not fit.
+func TestArtifactCacheLimitsHoldForLargeBundles(t *testing.T) {
+	w := newArtifactWorld(t)
+	w.setStore(t)
+	a, b := strings.Repeat("a", 4000), strings.Repeat("b", 4000)
+	writeFiles(t, w.h.Dir, map[string]string{"big/a.bin": a, "big/b.bin": b})
+	if added := decode[app.Artifact](t, w.do(t, "artifact", "add", "big", "--json").Success(t), "artifact"); added.State != "stored" {
+		t.Fatalf("add: %+v", added)
+	}
+	w.wipeCache(t)
+	t.Setenv("CTXFERRY_ARTIFACT_CACHE_BYTES", "6000")
+	pulled := filepath.Join(t.TempDir(), "big")
+	w.do(t, "artifact", "pull", "big", "--to", pulled, "--json").Success(t)
+	if readFile(t, filepath.Join(pulled, "a.bin")) != a || readFile(t, filepath.Join(pulled, "b.bin")) != b {
+		t.Fatal("pulled bundle differs")
+	}
+
+	writeFiles(t, w.h.Dir, map[string]string{"huge/a.bin": strings.Repeat("c", 3000), "huge/b.bin": strings.Repeat("d", 7000)})
+	failure(t, w.do(t, "artifact", "add", "huge", "--json"), "artifact-cache-full")
+	db, err := sql.Open("sqlite", filepath.Join(w.h.DataDir, "workspaces", "default", "catalog.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var pins int
+	if err := db.QueryRow("SELECT count(*) FROM artifact_pins").Scan(&pins); err != nil || pins != 0 {
+		t.Fatalf("pins left by a failed capture: %d %v", pins, err)
 	}
 }

@@ -307,7 +307,7 @@ func (a App) refreshSiteListings(ctx context.Context, db *sql.DB, s *artifactSto
 			}
 		}
 		for _, row := range published {
-			items = append(items, item{Name: row.spec.Name, Href: "../../" + row.spec.Site, Latest: (&url.URL{Path: row.spec.Name + ".html"}).String(),
+			items = append(items, item{Name: row.spec.Name, Href: "../../" + row.spec.Site, Latest: (&url.URL{Path: "latest/" + row.spec.Name + ".html"}).String(),
 				Kind: row.spec.Kind, Created: shortTime(row.spec.CreatedAt), Device: row.device, Summary: row.spec.Summary, Versions: versions[row.spec.Name] > 1})
 		}
 		var page bytes.Buffer
@@ -319,19 +319,23 @@ func (a App) refreshSiteListings(ctx context.Context, db *sql.DB, s *artifactSto
 		} else if err := s.client.Delete(ctx, s.spec.Site.Bucket, prefix+"index.html"); err != nil {
 			return storeFailure(err, "refresh the site listings")
 		}
+		// Aliases live under latest/ so a name such as index never replaces
+		// the listing.
 		aliases := map[string]bool{}
 		for name, row := range newest {
-			target := "../../" + row.spec.Site
+			target := "../../../" + row.spec.Site
 			redirect := fmt.Sprintf(`<meta http-equiv="refresh" content="0; url=%s"><p><a href="%s">%s</a></p>`,
 				template.HTMLEscapeString(target), template.HTMLEscapeString(target), template.HTMLEscapeString(name))
-			if err := s.sitePutData(ctx, prefix+name+".html", renderPage(name, template.HTML(redirect), ""), htmlType); err != nil {
+			if err := s.sitePutData(ctx, prefix+"latest/"+name+".html", renderPage(name, template.HTML(redirect), ""), htmlType); err != nil {
 				return err
 			}
-			aliases[prefix+name+".html"] = true
+			aliases[prefix+"latest/"+name+".html"] = true
 		}
 		// Remove aliases of names with no published version left.
 		err = s.client.List(ctx, s.spec.Site.Bucket, prefix, func(o objectInfo) error {
-			if o.Key != prefix+"index.html" && !aliases[o.Key] && !strings.Contains(strings.TrimPrefix(o.Key, prefix), "/") {
+			rest := strings.TrimPrefix(o.Key, prefix)
+			alias := !strings.Contains(strings.TrimPrefix(rest, "latest/"), "/")
+			if rest != "index.html" && !aliases[o.Key] && alias {
 				return s.client.Delete(ctx, s.spec.Site.Bucket, o.Key)
 			}
 			return nil

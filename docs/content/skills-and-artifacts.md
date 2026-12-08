@@ -232,7 +232,7 @@ diagrams render in the browser.
 
 Every version keeps its own URL. These pages always point to the newest:
 
-- `https://reports.example.com/p/<project>/<name>.html`: the newest version of a name.
+- `https://reports.example.com/p/<project>/latest/<name>.html`: the newest version of a name.
 - `https://reports.example.com/p/<project>/index.html`: the Project's published reports and results.
 - `https://reports.example.com/index.html`: all Projects.
 

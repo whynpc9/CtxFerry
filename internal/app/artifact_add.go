@@ -247,6 +247,17 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 		}
 	}
 	id := uuid.NewString()
+	registered := false
+	defer func() {
+		// Pins of a capture that never became a record would never be released.
+		if !registered {
+			cleanup := context.WithoutCancel(ctx)
+			_ = store.Write(cleanup, db, func(c *sql.Conn) error {
+				_, err := c.ExecContext(cleanup, "DELETE FROM artifact_pins WHERE artifact_id=?", id)
+				return err
+			})
+		}
+	}()
 	tree := artifactTree{Format: 1, Files: make([]artifactFile, 0, len(files))}
 	var total int64
 	for _, f := range files {
@@ -304,6 +315,7 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 	if err != nil {
 		return out, err
 	}
+	registered = true
 	if !in.Local && !in.NoWait {
 		warning, err := a.pushArtifactWarning(ctx, db, projectID, id)
 		if err != nil {

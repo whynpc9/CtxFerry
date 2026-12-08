@@ -496,11 +496,6 @@ func (a App) materialize(ctx context.Context, f *fetcher, row artifactRow, dest 
 		return tree, err
 	}
 	encrypted := row.spec.Encrypted && row.spec.Tree.Object != ""
-	for _, file := range tree.Files {
-		if err := f.file(ctx, file, encrypted); err != nil {
-			return tree, err
-		}
-	}
 	if _, err := os.Lstat(dest); err == nil {
 		return tree, Fail("output-exists", "the destination already exists: "+dest)
 	}
@@ -513,7 +508,12 @@ func (a App) materialize(ctx context.Context, f *fetcher, row artifactRow, dest 
 		return tree, err
 	}
 	defer os.RemoveAll(staging)
+	// Each file is copied right after it is fetched: a bundle larger than the
+	// cache evicts its earlier files while later ones download.
 	for _, file := range tree.Files {
+		if err := f.file(ctx, file, encrypted); err != nil {
+			return tree, err
+		}
 		target := filepath.Join(staging, filepath.FromSlash(file.Path))
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			return tree, err

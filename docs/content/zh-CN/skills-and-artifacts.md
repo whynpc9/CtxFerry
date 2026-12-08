@@ -161,7 +161,7 @@ ctxferry artifact add docs/reports/architecture-review.md --summary "模块深�
 
 每个版本都有自己的 URL。以下页面始终指向最新内容：
 
-- `https://reports.example.com/p/<project>/<name>.html`：某个名称的最新版本。
+- `https://reports.example.com/p/<project>/latest/<name>.html`：某个名称的最新版本。
 - `https://reports.example.com/p/<project>/index.html`：Project 已发布的报告和结果。
 - `https://reports.example.com/index.html`：所有 Project。
 

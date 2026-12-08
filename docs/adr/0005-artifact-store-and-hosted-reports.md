@@ -135,11 +135,11 @@ blobs/age/<aa>/<sha256>        encrypted objects, named by the hash of the ciphe
 Site bucket:
 
 ```text
-r/<artifact-id>/…              one immutable version: copied files plus rendered .md pages
-p/<project-slug>/index.html    the Project's published reports and results
-p/<project-slug>/<name>.html   redirect to the newest version of a name
-index.html                     the Workspace's Projects
-.ctxferry-canary               privacy probe
+r/<artifact-id>/…                    one immutable version: copied files plus rendered .md pages
+p/<project-slug>/index.html          the Project's published reports and results
+p/<project-slug>/latest/<name>.html  redirect to the newest version of a name
+index.html                           the Workspace's Projects
+.ctxferry-canary                     privacy probe
 ```
 
 - **Upload first, publish second.** `artifact add` writes the files and the tree manifest into the local content-addressed cache and saves the record as `local-only` with upload state `queued`. The uploader `HEAD`s each blob, uploads the missing ones, uploads the tree, publishes the site pages, and only then flips the record's policy to `shared` with a new revision, which puts it in the sync outbox. Another device therefore never sees a record whose bytes are missing, and the Git sync round knows nothing about blobs.
@@ -188,9 +188,9 @@ ctxferry exec --artifact samples=ofd-samples -- dotnet test
 **URLs name a file.** R2 custom domains do not serve index documents for directories, so every URL CtxFerry prints ends in a file name:
 
 ```text
-<site>/r/<artifact-id>/index.html    one immutable version
-<site>/p/<project-slug>/<name>.html  newest version of a name
-<site>/p/<project-slug>/index.html   the Project's reports and results
+<site>/r/<artifact-id>/index.html           one immutable version
+<site>/p/<project-slug>/latest/<name>.html  newest version of a name
+<site>/p/<project-slug>/index.html          the Project's reports and results
 ```
 
 **Cloudflare setup (documented, not managed by CtxFerry).** Two R2 buckets; an R2 API token with Object Read & Write on both; the site bucket connected to a custom domain; the `r2.dev` public URL disabled; a Cloudflare Access application covering the custom domain; and a Response Header Transform Rule on that hostname adding:
