@@ -18,6 +18,14 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
+// artifactTreeLimit bounds a tree manifest. artifact add refuses a bundle
+// whose manifest, with an encrypted object key per file, would exceed it.
+const artifactTreeLimit = 64 << 20
+
+// encryptedKeyBytes over-estimates what an encrypted object key adds to one
+// manifest entry.
+const encryptedKeyBytes = 128
+
 // cachedBlob reads and verifies a cached blob of unknown size.
 func (a App) cachedBlob(hash string) ([]byte, error) {
 	if !validArtifactHash(hash) {
@@ -28,8 +36,8 @@ func (a App) cachedBlob(hash string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if size > MetadataLimit*64 {
-		return nil, Fail("size-limit", "an artifact tree manifest exceeds 16 MiB")
+	if size > artifactTreeLimit {
+		return nil, Fail("size-limit", "an artifact tree manifest exceeds 64 MiB")
 	}
 	var b bytes.Buffer
 	if err := verifyArtifact(f, &b, size, hash); err != nil {
@@ -150,8 +158,11 @@ func (a App) uploadArtifact(ctx context.Context, db *sql.DB, projectID string, r
 	}
 	spec := row.spec
 	manifest, err := a.cachedBlob(spec.Tree.SHA256)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return "", Fail("artifact-unavailable", "the artifact's files are missing from this device's cache")
+	}
+	if err != nil {
+		return "", err
 	}
 	tree, err := decodeTree(manifest, spec.Tree, false)
 	if err != nil {
@@ -456,7 +467,7 @@ func (f *fetcher) tree(ctx context.Context, row artifactRow) (artifactTree, erro
 		return artifactTree{}, err
 	}
 	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, MetadataLimit*64+1))
+	data, err := io.ReadAll(io.LimitReader(body, artifactTreeLimit+1))
 	if err != nil {
 		return artifactTree{}, storeFailure(err, "download the tree manifest")
 	}

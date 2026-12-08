@@ -238,7 +238,7 @@ ctxferry artifact gc --dry-run
 ctxferry artifact gc
 ```
 
-`delete` 删除一个版本及其页面。`prune` 只删除其预览中列出的集合。已删除 Artifact 的字节会留在 R2 中，直到 `gc` 删除不再被任何 Artifact 引用且超过 7 天的 blob——另一台设备可能刚为尚未发布的 Artifact 上传了它们。
+`delete` 删除一个版本及其页面。`prune` 只删除其预览中列出的集合。已删除 Artifact 的字节会留在 R2 中，直到 `gc` 删除不再被任何 Artifact 引用且超过 7 天的 blob——另一台设备可能刚为尚未发布的 Artifact 上传了它们。`gc` 会先同步一次，以获知其他设备发布的所有 Artifact；同步失败时它会停止。
 
 ### 从早期版本升级
 

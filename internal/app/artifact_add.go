@@ -287,6 +287,9 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 	if err != nil {
 		return out, err
 	}
+	if int64(len(manifest))+int64(len(tree.Files))*encryptedKeyBytes > artifactTreeLimit {
+		return out, Fail("size-limit", "the bundle's file list is too large to store; split it into smaller artifacts")
+	}
 	treeHash, err := a.cacheData(ctx, db, manifest, id)
 	if err != nil {
 		return out, err

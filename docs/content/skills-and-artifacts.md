@@ -345,6 +345,8 @@ ctxferry artifact gc
 preview showed. Deleted artifacts' bytes stay in R2 until `gc`, which removes
 blobs that no artifact references and that are older than 7 days, since
 another device may have uploaded them for an artifact it has not published yet.
+`gc` syncs first, so it knows every artifact other devices published, and stops
+if that sync fails.
 
 ### Upgrade from earlier versions
 

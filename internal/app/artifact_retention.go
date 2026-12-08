@@ -185,6 +185,13 @@ const gcGrace = 7 * 24 * time.Hour
 // in the Workspace references.
 func (a App) CollectArtifactGarbage(ctx context.Context, dryRun bool) (ArtifactGCResult, error) {
 	out := ArtifactGCResult{DryRun: dryRun}
+	// The reference set must include every artifact other devices published:
+	// a stale catalog would make their blobs look unreferenced. Without sync,
+	// no other device can publish into this Workspace.
+	if _, err := a.Sync(ctx); err != nil && Classify(err).Code != "sync-disabled" {
+		e := Classify(err)
+		return out, &Error{Code: e.Code, Message: "artifact gc needs a successful sync round first; " + e.Message}
+	}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err

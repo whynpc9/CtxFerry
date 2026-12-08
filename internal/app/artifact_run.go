@@ -28,6 +28,21 @@ type RunInput struct {
 	FinishedAt time.Time
 	// Dir is the checkout whose revision the run used.
 	Dir string
+	// Source is the checkout's state when the run started; without it,
+	// RecordRun reads Dir's current state.
+	Source *RunSource
+}
+
+// RunSource is a checkout's Git state.
+type RunSource struct {
+	Revision, Branch string
+	Dirty            bool
+}
+
+// SnapshotRunSource reads a checkout's Git state before a run changes it.
+func SnapshotRunSource(ctx context.Context, dir string) *RunSource {
+	revision, branch, dirty := gitState(ctx, dir)
+	return &RunSource{revision, branch, dirty}
 }
 
 // gitState reads the revision, branch and dirty state of a checkout without
@@ -55,9 +70,12 @@ func (a App) RecordRun(ctx context.Context, in RunInput) (Run, error) {
 		return Run{}, err
 	}
 	defer db.Close()
-	revision, branch, dirty := gitState(ctx, in.Dir)
+	source := in.Source
+	if source == nil {
+		source = SnapshotRunSource(ctx, in.Dir)
+	}
 	spec := RunSpec{Label: in.Label, Command: in.Command, ExitCode: in.ExitCode, Variant: in.Variant, Uses: in.Uses, Inputs: in.Inputs,
-		Revision: revision, Branch: branch, Dirty: dirty, StartedAt: in.StartedAt.UTC().Format(time.RFC3339Nano), FinishedAt: in.FinishedAt.UTC().Format(time.RFC3339Nano),
+		Revision: source.Revision, Branch: source.Branch, Dirty: source.Dirty, StartedAt: in.StartedAt.UTC().Format(time.RFC3339Nano), FinishedAt: in.FinishedAt.UTC().Format(time.RFC3339Nano),
 		OS: runtime.GOOS, Arch: runtime.GOARCH}
 	var out Run
 	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
@@ -359,7 +377,7 @@ func (a App) CaptureRun(ctx context.Context, c RunCapture) ([]Artifact, []string
 		return nil
 	}
 	if c.Output != "" {
-		if err := add([]bundleFile{{"output.log", c.Output}}, ArtifactTrace, c.Name+"-output"); err != nil {
+		if err := add([]bundleFile{{"output.log", c.Output}}, ArtifactTrace, suffixedName(c.Name, "-output")); err != nil {
 			return out, warnings, err
 		}
 	}
@@ -370,11 +388,22 @@ func (a App) CaptureRun(ctx context.Context, c RunCapture) ([]Artifact, []string
 		}
 		if len(files) == 0 {
 			warnings = append(warnings, "--collect matched no files")
-		} else if err := add(files, ArtifactResult, c.Name+"-results"); err != nil {
+		} else if err := add(files, ArtifactResult, suffixedName(c.Name, "-results")); err != nil {
 			return out, warnings, err
 		}
 	}
 	return out, warnings, nil
+}
+
+// suffixedName shortens name so that name+suffix is still an artifact name.
+func suffixedName(name, suffix string) string {
+	if max := 63 - len(suffix); len(name) > max {
+		name = strings.TrimRight(name[:max], "-._")
+	}
+	if name == "" {
+		name = "run"
+	}
+	return name + suffix
 }
 
 // ExecArtifact materializes a fixture for one exec run.

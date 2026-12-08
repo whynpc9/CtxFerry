@@ -119,4 +119,10 @@ func TestArtifactsFollowTheWorkspaceToAnotherDevice(t *testing.T) {
 	if got := readFile(t, filepath.Join(bench, "bench.json")); got != `{"p50":12}` {
 		t.Fatalf("pulled on A: %q", got)
 	}
+
+	// gc syncs before it builds the reference set.
+	gc := b.Run(t, "artifact", "gc", "--dry-run", "--json").Success(t)
+	if decode[int](t, gc, "blobs") != 0 {
+		t.Fatalf("gc found garbage in live artifacts: %+v", gc.Data)
+	}
 }

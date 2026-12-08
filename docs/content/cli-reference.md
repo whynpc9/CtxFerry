@@ -182,7 +182,7 @@ A `<ref>` is a name (its newest version), `<name>@<id-prefix>` or a full ID.
 | `ctxferry artifact push [<ref>...]` | `--all-local` | Upload queued artifacts now, or the named local ones. |
 | `ctxferry artifact delete <ref>` | — | Delete one version and its site pages. |
 | `ctxferry artifact prune` | `--kind <kind>` (default `trace`), `--older-than <age>` (default `30d`), `--preview <token>` | Preview, then delete exactly the previewed set. |
-| `ctxferry artifact gc` | `--dry-run` | Delete unreferenced blobs older than 7 days and stale site pages. |
+| `ctxferry artifact gc` | `--dry-run` | Sync, then delete unreferenced blobs older than 7 days and stale site pages. |
 | `ctxferry run list` · `run inspect <id>` | — | List runs recorded by `exec --run`; show one with its artifacts. |
 | `ctxferry run note <id>` | `--summary <text>` | Record a run's conclusion. |
 

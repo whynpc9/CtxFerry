@@ -378,3 +378,26 @@ func TestArtifactCacheLimitsHoldForLargeBundles(t *testing.T) {
 		t.Fatalf("pins left by a failed capture: %d %v", pins, err)
 	}
 }
+
+// TestExecRunKeepsStartingSourceAndLongLabels records the checkout the run
+// started from, and fits suffixed artifact names under 63 characters.
+func TestExecRunKeepsStartingSourceAndLongLabels(t *testing.T) {
+	w := newArtifactWorld(t)
+	w.setStore(t)
+	writeFiles(t, w.h.Dir, map[string]string{"tracked.txt": "before"})
+	git(t, w.h, "add", "tracked.txt")
+	git(t, w.h, "commit", "-m", "tracked")
+	head := git(t, w.h, "rev-parse", "HEAD")
+	label := strings.Repeat("l", 70)
+	r := w.do(t, "exec", "--json", "--run", "--label", label, "--capture-output", "--collect", "tracked.txt", "--", w.program, "write", "tracked.txt", "after", "0")
+	events := execEvents(t, r)
+	result := events[len(events)-1]
+	if r.ExitCode != 0 || len(result.Warnings) != 0 || len(result.Artifacts) != 2 ||
+		result.Artifacts[0].Name != strings.Repeat("l", 56)+"-output" || result.Artifacts[1].Name != strings.Repeat("l", 55)+"-results" {
+		t.Fatalf("exec result: %+v", result)
+	}
+	runs := decode[[]app.Run](t, w.do(t, "run", "list", "--json").Success(t), "runs")
+	if len(runs) != 1 || runs[0].Revision != head || runs[0].Dirty {
+		t.Fatalf("the run should describe the clean checkout it started from: %+v", runs)
+	}
+}

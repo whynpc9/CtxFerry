@@ -36,6 +36,7 @@ type execCapture struct {
 	output  *os.File
 	mu      sync.Mutex
 	start   time.Time
+	source  *app.RunSource
 
 	artifacts []execArtifact
 	warnings  []string
@@ -85,6 +86,9 @@ func (c *execCapture) prepare(ctx context.Context, a app.App, plan *app.ExecPlan
 		return cleanup, nil
 	}
 	c.id = uuid.NewString()
+	// Provenance describes the source the run started from, before the
+	// child can commit, switch branches or edit tracked files.
+	c.source = app.SnapshotRunSource(ctx, plan.Checkout.Root)
 	plan.Extra = append(plan.Extra, "CTXFERRY_RUN_ID="+c.id, "CTXFERRY_DATA_DIR="+a.DataDir)
 	if captureOutput {
 		f, err := os.CreateTemp("", "ctxferry-output-*.log")
@@ -137,7 +141,7 @@ func (c *execCapture) finish(ctx context.Context, a app.App, plan app.ExecPlan, 
 	}
 	exit := code
 	run, err := a.RecordRun(ctx, app.RunInput{ID: c.id, ProjectID: plan.Project.ID, Label: c.label, Command: plan.Command(), ExitCode: &exit,
-		Variant: variant, Uses: plan.Uses, Inputs: c.inputs, StartedAt: c.start, FinishedAt: finished, Dir: plan.Checkout.Root})
+		Variant: variant, Uses: plan.Uses, Inputs: c.inputs, StartedAt: c.start, FinishedAt: finished, Dir: plan.Checkout.Root, Source: c.source})
 	if err != nil {
 		c.warnings = append(c.warnings, "the run was not recorded: "+app.Classify(err).Message)
 		return

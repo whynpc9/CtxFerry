@@ -152,7 +152,7 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | `ctxferry artifact push [<ref>...]` | `--all-local` | 立即上传排队的 Artifact，或指定的本地 Artifact。 |
 | `ctxferry artifact delete <ref>` | — | 删除一个版本及其站点页面。 |
 | `ctxferry artifact prune` | `--kind <kind>`（默认 `trace`）、`--older-than <age>`（默认 `30d`）、`--preview <token>` | 先预览，再只删除预览中的集合。 |
-| `ctxferry artifact gc` | `--dry-run` | 删除超过 7 天且未被引用的 blob 和过期站点页面。 |
+| `ctxferry artifact gc` | `--dry-run` | 先同步，再删除超过 7 天且未被引用的 blob 和过期站点页面。 |
 | `ctxferry run list` · `run inspect <id>` | — | 列出 `exec --run` 记录的运行；显示单个运行及其 Artifact。 |
 | `ctxferry run note <id>` | `--summary <text>` | 记录运行的结论。 |
 

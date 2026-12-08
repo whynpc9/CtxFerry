@@ -146,7 +146,7 @@ index.html                           the Workspace's Projects
 - **When uploads run:** synchronously in `artifact add` and `exec --run`, so the URL is live when the command returns; `--no-wait` only enqueues. `ctxferry sync` and `sync serve` drain the queue before each round, and `artifact push` drains it on request. An unreachable or unconfigured store does not fail the capture: the command succeeds, reports `queued` and a warning, and records the error for `artifact list`.
 - **Downloads are lazy.** `artifact pull <ref> [--to <dir>]` fetches the tree into the cache, verifies every hash, writes the bundle into a temporary directory and renames it into a new destination; it never overwrites and refuses destinations inside the data directory.
 - **Local cache.** Blobs live at `<data>/workspaces/default/artifacts/objects/sha256/<hash>`, up to 5 GiB by default (`CTXFERRY_ARTIFACT_CACHE_BYTES`). Least recently used blobs are evicted. Blobs of artifacts that have not reached the store are pinned (`artifact_pins`) and never evicted; a capture that cannot fit fails with `artifact-cache-full` instead.
-- A bundle over 1 GiB requires `--yes`. There is no other size cap.
+- A bundle over 1 GiB requires `--yes`. A bundle holds at most 100000 files, and its tree manifest, allowing for an encrypted object key per file, must stay under 64 MiB.
 
 ### 3. Optional encryption
 
@@ -213,7 +213,7 @@ Bytes are outside Git, so deletion frees storage.
 
 - **`artifact delete <ref>`** deletes one version. A version that never left this device is removed outright; a stored one gets a tombstone record, its `r/<id>/` pages are removed and the listings refreshed. Its blobs become garbage.
 - **`artifact prune [--kind trace] [--older-than 30d]`** previews the versions it would delete, and deletes exactly that set when given the preview's token with `--preview`. Retention never runs implicitly.
-- **`artifact gc [--dry-run]`** lists the blob bucket and deletes blobs that no live record and no local pin references and that are older than 7 days, plus site pages of deleted artifacts. The grace period covers a blob another device has uploaded but not yet published.
+- **`artifact gc [--dry-run]`** first runs a sync round so that the catalog holds every artifact other devices published, and stops if the round fails (a Workspace without sync skips it). It then lists the blob bucket and deletes blobs that no live record and no local pin references and that are older than 7 days, plus site pages of deleted artifacts. The grace period covers a blob another device has uploaded but not yet published.
 
 ### 7. Agent and Desktop surface
 

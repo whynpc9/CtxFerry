@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -378,7 +377,7 @@ func (d *desktop) openArtifact(item app.Artifact, local bool) {
 	}, func(result app.ArtifactOpenResult, err error) {
 		a.busy, a.actionErr = false, err
 		if err == nil && d.window != nil {
-			a.actionErr = mygo.Shell.OpenExternal((&url.URL{Scheme: "file", Path: filepath.ToSlash(result.Path)}).String())
+			a.actionErr = mygo.Shell.OpenPath(result.Path)
 		}
 		if a.actionErr == nil {
 			a.done = "Opened " + result.Path
