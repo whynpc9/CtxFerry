@@ -10,26 +10,26 @@ import (
 // overlayEditor writes one overlay document: a private AGENTS.md fragment
 // that context inject prints whole at session start (ADR 0003).
 type overlayEditor struct {
-	open, review, isNew, local bool
-	// scope is project, global or tag:<name>.
+	open, review, isNew bool
+	// local is a document kept local-only: the device scope, or one marked
+	// local-only before that scope existed, which an edit keeps local-only.
+	local bool
+	// scope is project, global, device or tag:<name>.
 	name, scope, scopeChoice string
 	body, revision           string
 	original                 string
 	err                      error
 }
 
-// overlayRef is how context inject names a document: <scope>/<name>, with
-// " (local)" for a device-local one.
-func overlayRef(scope, name string, local bool) string {
-	ref := scope + "/" + name
-	if local {
-		ref += " (local)"
-	}
-	return ref
+// overlayRef is how context inject names a document: <scope>/<name>.
+func overlayRef(scope, name string) string {
+	return scope + "/" + name
 }
 
 func overlayScopeText(scope string) string {
 	switch {
+	case scope == "device":
+		return "This device only (never synced)"
 	case scope == "global":
 		return "Every Project, and directories outside a bound Project"
 	case strings.HasPrefix(scope, "tag:"):
@@ -45,7 +45,7 @@ func (p *projectPage) overlayScopes() []string {
 	for _, tag := range p.env.Project.Tags {
 		scopes = append(scopes, "tag:"+tag)
 	}
-	return append(scopes, "global")
+	return append(scopes, "global", "device")
 }
 
 func (p *projectPage) overlayBusy() bool { return p.busy || p.editor.open || p.overlay.open }
@@ -67,12 +67,12 @@ func (p *projectPage) overlayList(c *ui.Context) {
 
 func (p *projectPage) openOverlay(ref string) {
 	scope, rest, _ := strings.Cut(ref, "/")
-	name, local := strings.CutSuffix(rest, " (local)")
+	name, _ := strings.CutSuffix(rest, " (local)")
 	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
 	p.work(func() func() {
 		result, err := p.core.GetContext(p.ctx, project, cwd, name, scope)
 		return func() {
-			p.overlay = overlayEditor{open: true, name: name, scope: scope, local: local, err: err}
+			p.overlay = overlayEditor{open: true, name: name, scope: scope, err: err}
 			if doc := result.Document; err == nil && doc != nil {
 				p.overlay.revision, p.overlay.local = doc.Revision, doc.Policy.Storage == "local-only"
 				if doc.Body != nil {
@@ -85,14 +85,15 @@ func (p *projectPage) openOverlay(ref string) {
 
 func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProject) {
 	e := &p.overlay
-	ref := overlayRef(e.scope, strings.TrimSpace(e.name), e.local)
+	local := e.local || e.scope == "device"
+	ref := overlayRef(e.scope, strings.TrimSpace(e.name))
 	if e.review {
 		effects := []effect{{toneAccent, ref, "New overlay document"}}
 		if !e.isNew {
 			effects[0].detail = "Body replaced · " + plural(lineCount(e.original), "line", "lines") + " → " + plural(lineCount(e.body), "line", "lines")
 		}
 		effects = append(effects, effect{toneNeutral, "Agents receive it", overlayScopeText(e.scope) + " · the whole body at every session start"})
-		if e.local {
+		if local {
 			effects = append(effects, effect{toneNeutral, "Local only", "Stays on this device and never syncs."})
 		} else {
 			effects = append(effects, effect{tonePending, "Other devices", "Receive it after the next confirmed sync. The body is published in plaintext to the sync repository."})
@@ -125,7 +126,6 @@ func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProjec
 					}
 				}
 			}
-			ui.Checkbox(c, &e.local, "Keep on this device only").Label("Keep the overlay on this device only").Disabled(p.busy)
 		}
 		ui.TextArea(c, &e.body).Label("Overlay Markdown").Placeholder("- Run the tests before proposing a change.").FillWidth().Height(220).Disabled(p.busy)
 		muted(c, "Everything here is agent-visible and, unless kept on this device, synced in plaintext. Keep secrets in SecretBindings.")
@@ -156,7 +156,7 @@ func (p *projectPage) saveOverlay() {
 		return
 	}
 	overlay := true
-	in := app.ContextInput{Name: strings.TrimSpace(e.name), Scope: scope, Local: e.local, Overlay: &overlay, Body: e.body, IfRevision: e.revision, CreateOnly: e.isNew}
+	in := app.ContextInput{Name: strings.TrimSpace(e.name), Scope: scope, Overlay: &overlay, Body: e.body, IfRevision: e.revision, CreateOnly: e.isNew}
 	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
 	p.work(func() func() {
 		_, err := p.core.PutContext(p.ctx, project, cwd, in)
@@ -166,11 +166,11 @@ func (p *projectPage) saveOverlay() {
 				return
 			}
 			storage := "queued for publication"
-			if e.local {
+			if e.local || e.scope == "device" {
 				storage = "local only"
 			}
 			p.receipt = nil
-			p.notice = "Saved overlay " + overlayRef(e.scope, in.Name, e.local) + " · " + storage
+			p.notice = "Saved overlay " + overlayRef(e.scope, in.Name) + " · " + storage
 			p.readSelection()
 		}
 	})

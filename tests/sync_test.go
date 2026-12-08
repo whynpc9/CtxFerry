@@ -63,7 +63,7 @@ func TestFirstPrivatePublish(t *testing.T) {
 	metadata.Store(privateMetadata)
 	h, remote := syncHarness(t, &metadata)
 	shared := obj(t, putDoc(t, h, "shared-notes", "approvedbody").Success(t), "document")
-	local := obj(t, putDoc(t, h, "localsentinel", "localbodysecret", "--local").Success(t), "document")
+	local := obj(t, putDoc(t, h, "localsentinel", "localbodysecret", "--scope", "device").Success(t), "document")
 	const artifactName = "local-artifact-sentinel.json"
 	const artifactContent = "local-artifact-payload-sentinel"
 	writeArtifactFile(t, filepath.Join(h.Dir, artifactName), artifactContent)
@@ -170,7 +170,7 @@ func TestPrivacyFailsClosed(t *testing.T) {
 			if remoteRefs(t, h, remote) != "" {
 				t.Fatal("upload before privacy proof")
 			}
-			putDoc(t, h, "offline", "local still works", "--local").Success(t)
+			putDoc(t, h, "offline", "local still works", "--scope", "device").Success(t)
 		})
 	}
 }
@@ -186,7 +186,7 @@ func TestPrivacyRecheckedAndPreviewStale(t *testing.T) {
 	metadata.Store(`{"id":43,"full_name":"example/context","private":true}`)
 	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "privacy-unconfirmed")
 	metadata.Store(privateMetadata)
-	putDoc(t, h, "shared", "withdrawn", "--local", "--if-revision", d["revision"].(string)).Success(t)
+	h.Run(t, "context", "delete", "shared", "--if-revision", d["revision"].(string), "--json").Success(t)
 	failure(t, h.Run(t, "sync", "init", "--preview", preview, "--json"), "stale-preview")
 	if remoteRefs(t, h, remote) != "" {
 		t.Fatal("stale preview published")
@@ -305,10 +305,11 @@ func TestPendingBeforeRejectedPushAndRestart(t *testing.T) {
 	if string(status.Data["state"]) != `"pending"` {
 		t.Fatal("lost pending")
 	}
-	// Local-only notes stay writable; shared edits wait for reconciliation.
-	local := obj(t, putDoc(t, h, "local", "private note", "--local").Success(t), "document")
-	edited := obj(t, putDoc(t, h, "local", "edited note", "--local", "--if-revision", local["revision"].(string)).Success(t), "document")
-	failure(t, putDoc(t, h, "local", "now shared", "--if-revision", edited["revision"].(string)), "push-pending")
+	// Local-only device notes stay writable; shared edits wait for reconciliation.
+	local := obj(t, putDoc(t, h, "local", "private note", "--scope", "device").Success(t), "document")
+	edited := obj(t, putDoc(t, h, "local", "edited note", "--scope", "device", "--if-revision", local["revision"].(string)).Success(t), "document")
+	_ = edited
+	failure(t, putDoc(t, h, "local", "now shared"), "push-pending")
 	failure(t, putDoc(t, h, "another", "shared body"), "push-pending")
 	// The candidate exists durably even though the remote rejected it.
 	db, err := sql.Open("sqlite", filepath.Join(h.DataDir, "workspaces/default/catalog.sqlite"))

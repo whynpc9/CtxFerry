@@ -332,9 +332,9 @@ func TestContextSearchAcceptsCursor(t *testing.T) {
 	if names := documentNames(t, all); len(names) != 2 || names[0] != "first" {
 		t.Fatal(names)
 	}
-	// The cursor is the page key of the last entry seen; a key past "first"
-	// sorts between the two documents.
-	if names := documentNames(t, h.Run(t, "context", "search", "needle", "--cursor", "d/00/first/~", "--json").Success(t)); len(names) != 1 || names[0] != "second" {
+	// The cursor is the page key of the last entry seen; project is rank 01
+	// (after device rank 00), so a key past "first" sorts between the two.
+	if names := documentNames(t, h.Run(t, "context", "search", "needle", "--cursor", "d/01/first/~", "--json").Success(t)); len(names) != 1 || names[0] != "second" {
 		t.Fatal("search ignored its cursor", names)
 	}
 }

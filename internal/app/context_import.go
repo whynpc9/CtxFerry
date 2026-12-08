@@ -93,7 +93,6 @@ func readOnboardingNote(path string) (string, string, error) {
 type ContextImport struct {
 	Name     string
 	Scope    ContextScope
-	Local    bool
 	Title    string
 	ScanOnly bool
 	// AcceptFields acknowledges credential-like field names whose values the
@@ -143,7 +142,7 @@ func (a App) ImportContext(ctx context.Context, selector, cwd, path string, in C
 			}
 		}
 	}
-	receipt, err := a.PutContext(ctx, selector, cwd, ContextInput{Name: name, Scope: in.Scope, Local: in.Local, Title: &title, Body: body})
+	receipt, err := a.PutContext(ctx, selector, cwd, ContextInput{Name: name, Scope: in.Scope, Title: &title, Body: body})
 	if err != nil {
 		return out, err
 	}

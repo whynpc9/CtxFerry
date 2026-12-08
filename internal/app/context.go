@@ -55,14 +55,17 @@ type ContextDoc struct {
 	Body    *string `json:"body,omitempty"`
 }
 
-// Context scopes: the workspace (global), a Project tag, or the Project.
+// Context scopes: the workspace (global), a Project tag, the Project, or this
+// device (local-only, never synchronized).
 const (
 	scopeGlobal  = "global"
 	scopeTag     = "tag"
 	scopeProject = "project"
+	scopeDevice  = "device"
 )
 
-// ScopeName is the user-facing name of a record scope: global, tag:<name> or project.
+// ScopeName is the user-facing name of a record scope: global, tag:<name>,
+// project or device.
 func ScopeName(s Scope) string {
 	switch s.Kind {
 	case "workspace":
@@ -149,19 +152,19 @@ func (s ContextScope) String() string {
 	return s.Kind
 }
 
-// ParseContextScope reads a context --scope: global, tag:<name> or project.
+// ParseContextScope reads a context --scope: project, tag:<name>, global or device.
 func ParseContextScope(raw string) (ContextScope, error) {
 	if raw == "" {
 		return ContextScope{Kind: scopeProject}, nil
 	}
 	kind, name, named := strings.Cut(raw, ":")
 	switch {
-	case (kind == scopeGlobal || kind == scopeProject) && !named:
+	case (kind == scopeGlobal || kind == scopeProject || kind == scopeDevice) && !named:
 		return ContextScope{Kind: kind}, nil
 	case kind == scopeTag && named && tagToken.MatchString(name) && len(name) <= 63:
 		return ContextScope{kind, name}, nil
 	}
-	return ContextScope{}, Fail("usage", "choose --scope global, tag:<name> or project")
+	return ContextScope{}, Fail("usage", "choose --scope project, tag:<name>, global or device")
 }
 
 // contextScope resolves a parsed scope to a record scope. Only the project
@@ -179,6 +182,12 @@ func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, 
 		return Scope{"workspace", workspace}, Project{}, workspace, nil
 	case scopeTag:
 		return Scope{"tag", s.Name}, Project{}, workspace, nil
+	case scopeDevice:
+		dev, err := readDevice(ctx, db)
+		if err != nil {
+			return Scope{}, Project{}, workspace, err
+		}
+		return Scope{"device", dev.ID}, Project{}, workspace, nil
 	}
 	r, err := resolveProject(ctx, db, selector, cwd)
 	if err != nil {
@@ -192,10 +201,10 @@ func contextScope(ctx context.Context, db *sql.DB, a App, selector, cwd string, 
 
 // ContextInput is context put: an upsert by name within one scope. Nil Title
 // or Summary keeps the current value (the name and no summary on creation).
+// Documents in the device scope stay on this device and never sync.
 type ContextInput struct {
 	Name  string
 	Scope ContextScope
-	Local bool
 	// Overlay sets whether the document is a private AGENTS.md overlay; nil
 	// keeps the current value (false on creation).
 	Overlay    *bool
@@ -249,8 +258,9 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 		return out, err
 	}
 	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
+		local := in.Scope.Kind == scopeDevice
 		storage := "shared"
-		if in.Local {
+		if local {
 			storage = "local-only"
 		}
 		existing, body, err := findContext(ctx, c, scope, in.Name)
@@ -265,7 +275,7 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 		if in.Overlay != nil {
 			d.Overlay = *in.Overlay
 		}
-		shared := !in.Local
+		shared := !local
 		if existing != nil && in.CreateOnly {
 			return false, &Error{Code: "document-exists", Message: "a document named " + in.Name + " already exists in this scope; open it to edit",
 				Details: map[string]any{"revision": existing.Revision, "overlay": existing.Overlay}}
@@ -286,6 +296,13 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 			}
 			if in.Overlay == nil {
 				d.Overlay = existing.Overlay
+			}
+			// A document kept local-only before the device scope existed
+			// (--local in another scope) stays local-only: an edit must never
+			// publish its body.
+			if existing.Policy.Storage == "local-only" {
+				storage = "local-only"
+				d.Policy.Storage, shared = storage, false
 			}
 			same := d.Title == existing.Title && body == in.Body && existing.Policy.Storage == storage && d.Overlay == existing.Overlay &&
 				(d.Summary == nil) == (existing.Summary == nil) && (d.Summary == nil || *d.Summary == *existing.Summary)
@@ -372,8 +389,11 @@ func findContext(ctx context.Context, q projectReader, scope Scope, name string)
 }
 
 // visibleScopes are the scopes a Project's agent reads, most specific first.
-func visibleScopes(workspace string, p Project) []Scope {
+func visibleScopes(workspace, device string, p Project) []Scope {
 	scopes := []Scope{}
+	if device != "" {
+		scopes = append(scopes, Scope{"device", device})
+	}
 	if p.ID != "" {
 		scopes = append(scopes, Scope{"project", p.ID})
 	}
@@ -386,9 +406,10 @@ func visibleScopes(workspace string, p Project) []Scope {
 func scopeKey(s Scope) string { return s.Kind + ":" + s.ID }
 
 // contextLocation resolves the Project whose context an agent reads. Outside
-// any Project only global documents are visible.
+// any Project only global and device documents are visible.
 type contextLocation struct {
 	workspace  string
+	device     string
 	project    Project
 	resolution *Resolution
 }
@@ -411,6 +432,7 @@ func (a App) openContext(ctx context.Context, selector, cwd string) (*sql.DB, co
 	}
 	r, err := resolveProject(ctx, db, selector, cwd)
 	loc.resolution = &r
+	loc.device = r.Device.ID
 	if err != nil {
 		return fail(err)
 	}
@@ -432,8 +454,8 @@ func (a App) GetContext(ctx context.Context, selector, cwd, name, scope string) 
 	var db *sql.DB
 	var scopes []Scope
 	if scope != "" && parsed.Kind != scopeProject {
-		// An explicit global or tag scope is read from the Workspace and
-		// needs no Project; one is reported when it resolves.
+		// An explicit global, tag or device scope is read from the Workspace
+		// and needs no Project; one is reported when it resolves.
 		if db, err = store.Open(ctx, a.DataDir, false); err != nil {
 			return out, err
 		}
@@ -453,9 +475,10 @@ func (a App) GetContext(ctx context.Context, selector, cwd, name, scope string) 
 		}
 		defer db.Close()
 		out.Project = loc.project
-		scopes = visibleScopes(loc.workspace, loc.project)
 		if scope != "" {
-			scopes = scopes[:1]
+			scopes = []Scope{{"project", loc.project.ID}}
+		} else {
+			scopes = visibleScopes(loc.workspace, loc.device, loc.project)
 		}
 	}
 	lookup := func(sc Scope) (*ContextDoc, error) {
@@ -518,7 +541,7 @@ func (a App) SearchContext(ctx context.Context, selector, cwd, query, cursor str
 	for _, term := range terms {
 		fts = append(fts, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 	}
-	scopes := visibleScopes(loc.workspace, loc.project)
+	scopes := visibleScopes(loc.workspace, loc.device, loc.project)
 	keys := make([]any, 0, len(scopes)+1)
 	keys = append(keys, strings.Join(fts, " AND "))
 	for _, s := range scopes {
@@ -847,11 +870,15 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, variant, cursor str
 			return out, err
 		}
 	}
-	entries, err := contextEntries(ctx, db, visibleScopes(loc.workspace, loc.project), nil)
+	entries, err := contextEntries(ctx, db, visibleScopes(loc.workspace, loc.device, loc.project), nil)
 	if err != nil {
 		return out, err
 	}
 	resources, err := projectResources(ctx, db, loc.project.ID)
+	if err != nil {
+		return out, err
+	}
+	bindings, err := projectBindings(ctx, db, loc.project.ID)
 	if err != nil {
 		return out, err
 	}
@@ -884,7 +911,7 @@ func (a App) ShowContext(ctx context.Context, selector, cwd, variant, cursor str
 		if err != nil {
 			return out, err
 		}
-		entry := ResourceEntry{Identity: r.Identity, Endpoint: shortText(v.endpoint.URI, 256), Purpose: shortText(r.Purpose, 160)}
+		entry := ResourceEntry{Identity: r.Identity, Endpoint: shortText(v.endpoint.URI, 256), Secrets: resourceSecrets(bindings, r), Purpose: shortText(r.Purpose, 160)}
 		if v.parent != nil {
 			entry.Parent = v.parent.Identity
 		}

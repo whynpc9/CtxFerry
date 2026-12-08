@@ -41,17 +41,18 @@ working directory is the current directory when it is inside the checkout,
 else the Project root. With --json, exec writes a JSONL stream of start,
 stdout, stderr and result events.`
 
-const execUsage = "use ctxferry exec [--variant <name>] [--use <k>=<resource>[:<binding>]]... -- <program> [args...]"
+const execUsage = "use ctxferry exec [--variant <name>] [--use <k>=<resource>[:<binding>]]... [--] <program> [args...]"
 
 func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutput *bool, confirm func(app.ExecConfirmation) bool, onExit func(int)) *cobra.Command {
 	var variants, uses []string
-	cmd := &cobra.Command{Use: "exec [--variant <v>] [--use <k>=<res>[:<binding>]]... -- <program> [args...]", Short: "Run a command with the Project's env, Resources and secrets", Long: execHelp,
+	cmd := &cobra.Command{Use: "exec [--variant <v>] [--use <k>=<res>[:<binding>]]... [--] <program> [args...]", Short: "Run a command with the Project's env, Resources and secrets", Long: execHelp,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if cmd.ArgsLenAtDash() != 0 || len(args) == 0 {
+			if len(args) == 0 || cmd.ArgsLenAtDash() > 0 {
 				return app.Fail("usage", execUsage)
 			}
 			return nil
 		}}
+	cmd.Flags().SetInterspersed(false)
 	cmd.Flags().StringArrayVar(&variants, "variant", nil, "Env variant for this invocation")
 	cmd.Flags().StringArrayVar(&uses, "use", nil, "Export a Resource (and binding) as CTXFERRY_USE_<K>_* (repeatable)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

@@ -28,10 +28,11 @@ Retrieve only what the work needs. Add `--sync` to a query when the context may 
 
 ## Run commands with endpoints and credentials
 
-- `ctxferry exec --json -- <program> [args...]` runs your command in the current checkout with the Project's env (`ctxferry env list`). Templates such as `{{res.db.url}}` and `{{secret.db:password}}` are rendered with Resource endpoints and this device's provider logins.
+- `ctxferry exec --json <program> [args...]` (or `ctxferry exec --json -- <program> [args...]`) runs your command in the current checkout with the Project's env (`ctxferry env list`). Templates such as `{{res.db.url}}` and `{{secret.db:password}}` are rendered with Resource endpoints and this device's provider logins.
   - A variant overlays the env for some branches. The one matching the branch applies; add `--variant <name>` to choose another from `context show`.
-  - Add `--use db=<resource>` to receive `CTXFERRY_USE_DB_URL`, `_SCHEME`, `_USER`, `_HOST`, `_PORT`, `_PATH` and similar variables for a Resource. Use `--use db=<resource>:<alias>` to also receive `CTXFERRY_USE_DB_SECRET`.
+  - Add `--use db=<resource>` to receive `CTXFERRY_USE_DB_URL`, `_SCHEME`, `_USER`, `_HOST`, `_PORT`, `_PATH` and similar variables for a Resource. Use `--use db=<resource>:<alias>` to also receive `CTXFERRY_USE_DB_SECRET`; available aliases on each Resource appear in `context inject` and `context show`, or run `ctxferry secret list --json`.
   - In the final `result` event, read `exitCode` when `origin` is `child`. When `origin` is `control-plane`, read `error.code` and `error.message` instead.
+- `ctxferry secret list --json` lists all SecretBinding aliases (standalone and Resource-attached, with `trustMode`) without contacting a provider.
 - `ctxferry secret status --json` checks every secret `exec` would deliver here on this device without revealing it. Pass an alias to check a single secret.
   - Read `binding` (null when unbound), `authenticated` and `entryRetrievable` separately for each entry in `secrets`; `ready` summarizes them.
   - Secret availability and device trust are separate checks: a ready secret can still need `trust enable`.

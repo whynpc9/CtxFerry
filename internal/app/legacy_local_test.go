@@ -55,7 +55,7 @@ func TestV16KeepsLocalPreferencesAsALocalOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	d, body, err := findContext(t.Context(), db, Scope{"workspace", "8b2a1c3e-0000-4000-8000-0000000000ff"}, "local-preferences")
+	d, body, err := findContext(t.Context(), db, Scope{"device", v14Device}, "local-preferences")
 	if err != nil {
 		t.Fatal(err)
 	}

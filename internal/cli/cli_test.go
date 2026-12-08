@@ -12,6 +12,11 @@ func TestValidateChecksGrammarWithoutRunning(t *testing.T) {
 		{"sync", "init", "--preview", "abc", "--data-dir", "/nonexistent/data"},
 		{"doctor", "--json"},
 		{"project", "list", "--all"},
+		{"exec", "dotnet", "test", "--filter", "Foo", "--json"},
+		{"exec", "--variant", "dameng", "--use", "src=db:app", "go", "test", "./..."},
+		{"exec", "--json", "go", "test", "--", "-v"},
+		{"exec", "--", "dotnet", "test"},
+		{"context", "put", "note", "--scope", "device", "--body", "only here"},
 	} {
 		if err := Validate(args); err != nil {
 			t.Errorf("%v: %v", args, err)
@@ -22,9 +27,32 @@ func TestValidateChecksGrammarWithoutRunning(t *testing.T) {
 		{"project", "bind", "a", "b"},
 		{"no-such-command"},
 		{"doctor", "--format", "json"},
+		{"exec"},
+		{"exec", "--"},
+		{"context", "put", "note", "--local", "--body", "removed"},
 	} {
 		if err := Validate(args); err == nil {
 			t.Errorf("%v: accepted", args)
+		}
+	}
+}
+
+func TestDetectRequestedJSONIgnoresChildFlagsAfterExec(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"exec", "mytool", "--json"}, false},
+		{[]string{"exec", "--variant", "dameng", "mytool", "--json"}, false},
+		{[]string{"exec", "--use", "db=pg:app", "mytool", "--json"}, false},
+		{[]string{"exec", "--", "mytool", "--json"}, false},
+		{[]string{"exec", "--json", "mytool"}, true},
+		{[]string{"--json", "exec", "mytool"}, true},
+		{[]string{"exec", "--variant", "dameng", "--json", "mytool"}, true},
+		{[]string{"context", "show", "--json"}, true},
+	} {
+		if got := detectRequestedJSON(tc.args); got != tc.want {
+			t.Errorf("detectRequestedJSON(%v) = %v, want %v", tc.args, got, tc.want)
 		}
 	}
 }
