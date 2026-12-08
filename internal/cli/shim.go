@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -85,6 +86,38 @@ func shimCommand(ctx context.Context, invoke invoker) *cobra.Command {
 	return group
 }
 
+// shimDataDir is the data root whose shim directory holds this shim, so a
+// shim installed with --data-dir reads that root's catalog without
+// CTXFERRY_DATA_DIR. A shim is a Windows copy (the executable itself) or a
+// Unix symlink (found from argv[0], or on PATH as the shell found it). Any
+// other start falls back to the usual data root.
+func shimDataDir(arg0, name string) string {
+	self, err := os.Executable()
+	if err == nil {
+		selfInfo, statErr := os.Stat(self)
+		candidates := []string{self}
+		if strings.ContainsRune(arg0, os.PathSeparator) || strings.ContainsRune(arg0, '/') {
+			candidates = append(candidates, arg0)
+		} else if found, err := exec.LookPath(name); err == nil {
+			candidates = append(candidates, found)
+		}
+		for _, c := range candidates {
+			c, err := filepath.Abs(c)
+			if err != nil || filepath.Base(filepath.Dir(c)) != "shims" {
+				continue
+			}
+			if info, err := os.Stat(c); err == nil && statErr == nil && os.SameFile(info, selfInfo) {
+				return filepath.Dir(filepath.Dir(c))
+			}
+		}
+	}
+	dir, err := platform.DataDir("", false)
+	if err != nil {
+		return "" // Without a data directory nothing can match.
+	}
+	return dir
+}
+
 // RunShim runs this binary as the shim for name (ADR 0004): the real
 // program, with the Project's env when an auto-exec rule matches. A
 // failure after a match is reported and never falls back to running the
@@ -98,11 +131,7 @@ func RunShim(ctx context.Context, name string, args []string, stdin io.Reader, s
 		}
 		return 1
 	}
-	dir, err := platform.DataDir("", false)
-	if err != nil {
-		dir = "" // Without a data directory nothing can match.
-	}
-	a := app.App{DataDir: dir, Providers: services.Providers}
+	a := app.App{DataDir: shimDataDir(services.Arg0, name), Providers: services.Providers}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fail(err)

@@ -232,6 +232,15 @@ func TestShimLifecycle(t *testing.T) {
 	if code != 0 || !strings.Contains(out, sha("debug")) {
 		t.Fatalf("delivering shim: %d %s", code, out)
 	}
+	// A shim reads the catalog of the data root it is installed in, without
+	// CTXFERRY_DATA_DIR: started by path, and by bare name as a shell does.
+	for _, arg0 := range []string{filepath.Join(shims, fixtureName), fixtureName} {
+		cmd := &exec.Cmd{Path: filepath.Join(shims, fixtureName), Args: []string{arg0, "credentials", "LOG_LEVEL"},
+			Dir: h.Dir, Env: []string{"HOME=" + h.Home, "PATH=" + path}}
+		if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), sha("debug")) {
+			t.Fatalf("shim started as %s without CTXFERRY_DATA_DIR: %q %v", arg0, out, err)
+		}
+	}
 	// An unmatched invocation is the real program, in place of the shim.
 	if _, code := run("marker"); code != 0 {
 		t.Fatalf("passthrough exit %d", code)

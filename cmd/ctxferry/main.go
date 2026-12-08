@@ -17,7 +17,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if name, ok := shimName(os.Args[0]); ok {
-		services := cli.Services{Providers: platform.ProviderServices(), Replace: replaceProcess}
+		services := cli.Services{Providers: platform.ProviderServices(), Replace: replaceProcess, Arg0: os.Args[0]}
 		os.Exit(cli.RunShim(ctx, name, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, services))
 	}
 	os.Exit(cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr))

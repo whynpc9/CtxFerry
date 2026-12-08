@@ -36,6 +36,9 @@ type Services struct {
 	// Replace runs a shim's real program in place of this process (execve on
 	// Unix). Nil runs it as a child and waits.
 	Replace func(program string, argv, env []string) error
+	// Arg0 is the name a shim was started under, which locates its data
+	// root when it is a Unix symlink.
+	Arg0 string
 	// parseOnly checks arguments and flags without running the command.
 	parseOnly bool
 }

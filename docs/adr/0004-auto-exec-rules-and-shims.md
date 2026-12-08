@@ -77,6 +77,7 @@ Shims need no harness hook. An agent's shell inherits the user's PATH, so every 
 - Schema v17 adds `projects.auto_exec` (JSON array, default `[]`).
 - A catalog upgraded from before v16 gets the column during the v16 step, because that step's data migration reads Projects the way this build stores them. A v16 catalog gets it from v17.
 - Shim dispatch is in `cmd/ctxferry/main.go`. `cli.RunShim` holds the logic, and `app.PrepareShim` (`internal/app/auto_exec.go`) decides between passthrough and delivery. Passthrough uses `execve` on Unix (`replace_unix.go`) and otherwise runs the program as a child.
+- A shim reads the catalog of the data root whose `shims` directory holds it, found from the executable (a Windows copy) or from argv[0] or PATH (a Unix symlink), so shims enabled with `--data-dir` work without `CTXFERRY_DATA_DIR`. Any other start uses the usual data root.
 - `ctxferry exec` also sets `CTXFERRY_EXEC=1` in its child. So does every tool CtxFerry runs for itself (Git discovery and sync, `gh`, provider CLIs), so a shim for that tool passes straight through: it never re-enters checkout discovery and never receives a Project's env.
 - A rule is stored exactly as typed, so a rule synced from one platform validates on every other. Windows folding (case, `.exe`) applies only when matching an invocation and naming the shim file.
 - `shim enable --profile` writes POSIX `export PATH=…` by default, `fish_add_path` for a `.fish` profile and `$env:PATH = …` for a `.ps1` profile.
