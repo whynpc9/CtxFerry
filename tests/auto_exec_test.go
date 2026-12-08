@@ -247,6 +247,20 @@ func TestShimLifecycle(t *testing.T) {
 		t.Fatalf("context inject: %s", out)
 	}
 
+	// CtxFerry's own Git passes through a git shim: resolving the checkout
+	// must not re-enter discovery through it.
+	h.Run(t, "env", "auto", "add", "git", "status", "--json").Success(t)
+	if found, err := lookPathIn("git", path); err != nil || filepath.Dir(found) != shims {
+		t.Fatalf("PATH resolves git to %s (%v)", found, err)
+	}
+	h.Run(t, "project", "inspect", "--json").Success(t)
+	gitShim := exec.Command(filepath.Join(shims, "git"), "rev-parse", "--is-inside-work-tree")
+	gitShim.Dir, gitShim.Env = h.Dir, []string{"HOME=" + h.Home, "PATH=" + path, "CTXFERRY_DATA_DIR=" + h.DataDir}
+	if out, err := gitShim.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		t.Fatalf("git through its shim: %q %v", out, err)
+	}
+	h.Run(t, "env", "auto", "remove", "git", "status", "--json").Success(t)
+
 	// Removing the last rule for a program removes its shim.
 	h.Run(t, "env", "auto", "remove", fixtureName, "credentials", "--json").Success(t)
 	if _, err := os.Lstat(filepath.Join(shims, fixtureName)); !os.IsNotExist(err) {

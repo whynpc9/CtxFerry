@@ -51,5 +51,7 @@ func CLIEnvironment() []string {
 			env = append(env, entry)
 		}
 	}
-	return env
+	// CTXFERRY_EXEC makes a CtxFerry shim on PATH pass straight through to
+	// the real CLI (ADR 0004), so no auto-exec rule applies to it.
+	return append(env, "CTXFERRY_EXEC=1")
 }

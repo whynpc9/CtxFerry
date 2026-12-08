@@ -44,12 +44,12 @@ func parseAutoExecRule(words []string) ([]string, error) {
 			return nil, invalid
 		}
 	}
-	if !shimProgram.MatchString(words[0]) || strings.EqualFold(programName(words[0]), "ctxferry") {
+	if !shimProgram.MatchString(words[0]) || strings.EqualFold(strings.TrimSuffix(strings.ToLower(words[0]), ".exe"), "ctxferry") {
 		return nil, Fail("invalid-auto-exec", "an auto-exec rule starts with a program name (not a path, and not ctxferry)")
 	}
-	words = slices.Clone(words)
-	words[0] = programName(words[0])
-	return words, nil
+	// Rules sync to every platform, so their stored form never depends on
+	// this one: Windows folding applies when matching and naming shims.
+	return slices.Clone(words), nil
 }
 
 func validateAutoExec(rules []string) error {
@@ -84,7 +84,7 @@ func matchAutoExec(rules []string, program string, args []string) (string, bool)
 	name := programName(program)
 	for _, rule := range rules {
 		words := strings.Split(rule, " ")
-		if words[0] != name || len(args) < len(words)-1 {
+		if programName(words[0]) != name || len(args) < len(words)-1 {
 			continue
 		}
 		if slices.Equal(words[1:], args[:len(words)-1]) {
@@ -365,6 +365,7 @@ func ruleOwners(ctx context.Context, q projectReader) (map[string][]string, erro
 		}
 		for _, rule := range rules {
 			program, _, _ := strings.Cut(rule, " ")
+			program = programName(program)
 			out[program] = append(out[program], slug+": "+rule)
 		}
 	}
@@ -586,7 +587,7 @@ func routedRules(shimDir string, p Project) []string {
 	}
 	for _, rule := range p.AutoExec {
 		program, _, _ := strings.Cut(rule, " ")
-		if routedThroughShim(program, shimDir) {
+		if routedThroughShim(programName(program), shimDir) {
 			out = append(out, rule)
 		}
 	}
