@@ -12,7 +12,7 @@ func TestAutoExecRulesKeepTheirTypedForm(t *testing.T) {
 			t.Fatalf("%q: %v", rule, err)
 		}
 	}
-	for _, rule := range []string{"ctxferry", "CtxFerry.EXE exec", "tools/x", ""} {
+	for _, rule := range []string{"ctxferry", "CtxFerry.EXE exec", "ctxferry-desktop", "tools/x", ""} {
 		if err := validateAutoExec([]string{rule}); err == nil {
 			t.Fatalf("%q accepted", rule)
 		}

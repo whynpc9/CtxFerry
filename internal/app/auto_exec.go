@@ -44,8 +44,10 @@ func parseAutoExecRule(words []string) ([]string, error) {
 			return nil, invalid
 		}
 	}
-	if !shimProgram.MatchString(words[0]) || strings.EqualFold(strings.TrimSuffix(strings.ToLower(words[0]), ".exe"), "ctxferry") {
-		return nil, Fail("invalid-auto-exec", "an auto-exec rule starts with a program name (not a path, and not ctxferry)")
+	// The binary runs as the CLI under any name starting with ctxferry
+	// (cmd/ctxferry/main.go), so a shim can never stand in for one.
+	if !shimProgram.MatchString(words[0]) || strings.HasPrefix(strings.ToLower(words[0]), "ctxferry") {
+		return nil, Fail("invalid-auto-exec", "an auto-exec rule starts with a program name (not a path, and not one starting with ctxferry)")
 	}
 	// Rules sync to every platform, so their stored form never depends on
 	// this one: Windows folding applies when matching and naming shims.

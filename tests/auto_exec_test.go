@@ -247,6 +247,16 @@ func TestShimLifecycle(t *testing.T) {
 		t.Fatalf("context inject: %s", out)
 	}
 
+	// Shims follow subscriptions: only subscribed Projects' rules have one.
+	h.Run(t, "project", "unsubscribe", "core", "--json").Success(t)
+	if _, err := os.Lstat(filepath.Join(shims, fixtureName)); !os.IsNotExist(err) {
+		t.Fatal("unsubscribing kept the shim", err)
+	}
+	h.Run(t, "project", "subscribe", "core", "--json").Success(t)
+	if _, err := os.Lstat(filepath.Join(shims, fixtureName)); err != nil {
+		t.Fatal("subscribing did not restore the shim", err)
+	}
+
 	// CtxFerry's own Git passes through a git shim: resolving the checkout
 	// must not re-enter discovery through it.
 	h.Run(t, "env", "auto", "add", "git", "status", "--json").Success(t)
