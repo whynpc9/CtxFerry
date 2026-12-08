@@ -123,7 +123,7 @@ not synchronized.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry exec [--] <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Put CtxFerry flags before the program. All arguments after the program go to the child. |
+| `ctxferry exec [--] <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable), `--run`, `--label <name>`, `--capture-output`, `--collect <glob>` (repeatable), `--artifact <k>=<ref>` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Put CtxFerry flags before the program. All arguments after the program go to the child. `--run` records the run; `--capture-output` and `--collect` store its redacted output and matching files as artifacts; `--artifact` exports a pulled artifact's directory as `CTXFERRY_ARTIFACT_<K>`. |
 | `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
 | `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
 | `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. |
@@ -132,7 +132,8 @@ not synchronized.
 | `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |
 
 Text output streams child output; `--json` emits `start`, `stdout`, `stderr`,
-and a final `result` event. Delivered values are replaced with `[REDACTED]` in
+and a final `result` event, which carries `runId`, `artifacts` and `warnings`
+with `--run`. Delivered values are replaced with `[REDACTED]` in
 forwarded output, but the program can still read, print, encode, or exfiltrate
 them. See [Credentials](credentials.md#execution-trust) before enabling trust.
 
@@ -165,19 +166,27 @@ be a full commit hash or `refs/tags/<release>`. The default Git subdirectory is
 the repository root. See [Skills and artifacts](skills-and-artifacts.md) for
 projection and confirmation examples.
 
-### `artifact`
+### `artifact` and `run`
+
+A `<ref>` is a name (its newest version), `<name>@<id-prefix>` or a full ID.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry artifact add <file>` | `--run <uuid>`, `--command <argv-element>` (repeatable), `--source-revision <revision>`, `--diff-id <id>`, `--dirty=<true\|false>`, `--exit-code <code>`, `--variant <name\|none>`, `--input <identity>` (repeatable), `--tool <tool-and-version>` (repeatable), `--completed <scope>` (repeatable), `--uncompleted <scope>` (repeatable), `--summary <text>`, `--sensitivity <public\|internal\|sensitive>`, `--type <media-type>` | Register one file for a new run or an existing run, including its provenance and payload metadata. |
-| `ctxferry artifact list` | `--run <uuid>` | List artifacts for the Project, optionally restricted to one run. |
-| `ctxferry artifact inspect <artifact-uuid>` | — | Show the artifact manifest. |
-| `ctxferry artifact fetch <artifact-uuid>` | `-o <path>`, `--output <path>` | Verify the payload and copy it to a new destination file. The output flag is required. |
-| `ctxferry artifact share <artifact-uuid>` | `--mode <automatic\|explicit\|metadata>`, `--preview <id>` | Preview an artifact publication, or approve the inspected preview ID. The default mode is `automatic`. |
+| `ctxferry artifact store set` | `--account <id>`, `--bucket <name>`, `--access-key-id-from <source>`, `--secret-access-key-from <source>`, `--site-bucket <name>`, `--site-url <https-url>`, `--encryption-recipient <age1…>`, `--encryption-identity-from <source>`, `--encrypt-by-default` | Replace the Workspace's Cloudflare R2 store configuration. Sources take the same form as `secret bind --from`. |
+| `ctxferry artifact store show` · `check` | — | Show the configuration; probe the bucket and confirm the site refuses anonymous requests. |
+| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`, `--name <name>`, `--summary <text>`, `--run <id>`, `--local`, `--no-wait`, `--encrypt`, `--no-encrypt`, `--yes` | Capture files and directories as one bundle and upload it; a report is published to the site. |
+| `ctxferry artifact list` | `--kind`, `--name`, `--run <id>`, `--latest` | List the Project's artifacts, newest first. |
+| `ctxferry artifact inspect <ref>` | — | Show an artifact, its run and its files. |
+| `ctxferry artifact pull <ref>` | `--to <directory>` | Download, verify and write the bundle into a new directory. |
+| `ctxferry artifact open <ref>` | `--local` | Print the report's URL, or render a local copy and print its path. |
+| `ctxferry artifact push [<ref>...]` | `--all-local` | Upload queued artifacts now, or the named local ones. |
+| `ctxferry artifact delete <ref>` | — | Delete one version and its site pages. |
+| `ctxferry artifact prune` | `--kind <kind>` (default `trace`), `--older-than <age>` (default `30d`), `--preview <token>` | Preview, then delete exactly the previewed set. |
+| `ctxferry artifact gc` | `--dry-run` | Sync, then delete unreferenced blobs older than 7 days and stale site pages. |
+| `ctxferry run list` · `run inspect <id>` | — | List runs recorded by `exec --run`; show one with its artifacts. |
+| `ctxferry run note <id>` | `--summary <text>` | Record a run's conclusion. |
 
-Artifact sharing is explicit even when the containing Project is shared. Inspect
-the original payload before approving publication; sensitivity labels do not
-remove secrets automatically.
+Artifact bytes are stored as written: do not add files that contain secrets.
 
 ## Synchronization and recovery
 

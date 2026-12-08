@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -20,6 +21,10 @@ REMOTE = "https://github.com/example/redesign.git"
 SENTINEL = "synthetic-provider-session-not-a-secret"
 DEVICE_OVERLAY = "workstation-rules"
 DEVICE_BODY = "# Workstation rules\n\n- Use the local preview database on this workstation."
+# The bw fixture (tests/testdata/bw) serves one synthetic entry for this item.
+BW_ITEM = "32f7cf3b-cb32-4944-8eeb-17d088b5a588"
+BW_VALUE = "ctxferry-synthetic-entry-value"
+BW_SESSION = "ctxferry-synthetic-provider-session"
 
 
 def run(*args, **kwargs):
@@ -123,7 +128,7 @@ class Window:
                              "width": frame["width"], "height": frame["height"], "state": state}
 
 
-def cli_fixture(root, server_port, binary, home):
+def cli_fixture(root, server_port, binary, home, store):
     origin = root / "remote.git"
     run("git", "init", "--bare", "--quiet", origin)
     env = {"PATH": os.environ["PATH"], "HOME": str(home), "GH_TOKEN": "synthetic-git",
@@ -138,12 +143,21 @@ def cli_fixture(root, server_port, binary, home):
         run("git", "-C", directory, "-c", "user.email=synthetic@example.invalid", "-c", "user.name=Synthetic",
             "commit", "-q", "--allow-empty", "-m", "Synthetic fixture")
 
+    envs = {"a": env, "b": env}
+
     def call(side, *args, cwd=None):
         proc = subprocess.run([binary, "--data-dir", data[side], "--json", *args],
-                              cwd=cwd or checkout[side], env=env, capture_output=True)
+                              cwd=cwd or checkout[side], env=envs[side], capture_output=True)
         wire = json.loads(proc.stdout or proc.stderr)
         assert wire["ok"] and proc.returncode == 0, (args, wire)
         return wire.get("data")
+
+    def exec_result(side, *args):
+        proc = subprocess.run([binary, "--data-dir", data[side], "--json", "exec", *args],
+                              cwd=checkout[side], env=envs[side], capture_output=True, text=True)
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        assert result["type"] == "result" and result["origin"] == "child", result
+        return result
 
     def document(side, name, title, body, prior=None):
         source = root / (side + "-document.md")
@@ -187,18 +201,41 @@ def cli_fixture(root, server_port, binary, home):
 
     call("b", "join", REMOTE, "--all-projects")
     call("b", "project", "bind", ".", "--project", "atlas-api")
+
+    # Artifacts: an R2 fake behind an Access-style login, with the R2 key in
+    # a synthetic Bitwarden entry scoped to device b.
+    with sqlite3.connect(f"file:{data['b'] / 'workspaces' / 'default' / 'catalog.sqlite'}?mode=ro", uri=True) as db:
+        workspace, device = db.execute("SELECT (SELECT id FROM workspace), (SELECT id FROM device)").fetchone()
+    appdata = root / "bw-appdata"
+    appdata.mkdir()
+    envs["b"] = {**env, "PATH": str(store["bw"]) + os.pathsep + env["PATH"], "BITWARDENCLI_APPDATA_DIR": str(appdata),
+                 "BW_SESSION": BW_SESSION, "BW_CLEANEXIT": "1", "CTXFERRY_BITWARDEN_PROFILE": "vault",
+                 "CTXFERRY_BITWARDEN_WORKSPACE_ID": workspace, "CTXFERRY_BITWARDEN_DEVICE_ID": device}
+    call("b", "provider", "add", "vault", "--provider", "bitwarden", "--method", "personal")
+    call("b", "artifact", "store", "set", "--endpoint", store["api"], "--bucket", "atlas-blobs",
+         "--access-key-id-from", "bitwarden://vault/" + BW_ITEM, "--secret-access-key-from", "bitwarden://vault/" + BW_ITEM,
+         "--site-bucket", "atlas-site", "--site-url", store["edge"])
+    check = call("b", "artifact", "store", "check")
+    assert check["ready"] and check["site"] == "protected", check
+    (checkout["b"] / "deploy.log").write_text("Synthetic deployment completed\n")
+    call("b", "artifact", "add", "deploy.log", "--kind", "trace", "--local", "--summary", "Preview deployment log")
+    bench = exec_result("b", "--run", "--label", "latency-bench", "--collect", "bench/**/*.json", "--", "python3", "-c",
+                        "import os; os.makedirs('bench/results', exist_ok=True); "
+                        "open('bench/results/p95.json', 'w').write('{\"p95_ms\": 212, \"budget_ms\": 180}\\n'); "
+                        "print('p95 212 ms exceeds the 180 ms budget'); raise SystemExit(1)")
+    assert bench["exitCode"] == 1 and [a["state"] for a in bench["artifacts"]] == ["stored"], bench
+    call("b", "run", "note", bench["runId"], "--summary", "p95 regressed after the connection pool change")
+    review = checkout["b"] / "reports" / "latency-review"
+    review.mkdir(parents=True)
+    (review / "index.md").write_text("# Latency review\n\nThe p95 regression comes from pool exhaustion. See [the evidence](evidence.md).\n")
+    (review / "evidence.md").write_text("# Evidence\n\n| Run | p95 |\n| --- | --- |\n| before | 164 ms |\n| after | 212 ms |\n")
+    report = call("b", "artifact", "add", "reports/latency-review", "--summary", "Why p95 latency regressed on preview")["artifact"]
+    assert report["state"] == "stored" and report["url"].startswith(store["edge"]), report
     run("git", "-C", checkout["b"], "checkout", "-q", "-b", "staging/preview")
     call("b", "resource", "override", "postgres-primary", "postgres://atlas@127.0.0.1:15432/atlas")
     call("b", "skill", "apply", "release-notes", "--target", "codex")
     installed = home / ".agents" / "skills" / "release-notes" / "SKILL.md"
     installed.write_text(installed.read_text() + "\nLocal drift for review.\n")
-
-    for name, summary in (("latency-report.json", "Latency report complete"), ("deployment.log", "Deployment log complete")):
-        payload = checkout["b"] / name
-        payload.write_text('{"status":"ok","synthetic":true}\n' if name.endswith("json") else "Synthetic deployment completed\n")
-        call("b", "artifact", "add", name, "--project", "atlas-api", "--type", "text/plain", "--sensitivity", "internal",
-             "--source-revision", "synthetic-revision", "--dirty=false", "--variant", "staging", "--tool", "deploy@synthetic",
-             "--command", "deploy", "--exit-code", "0", "--summary", summary, "--completed", "synthetic-run")
 
     (skill / "SKILL.md").write_text("---\nname: release-notes\nlicense: MIT\n---\n# Release notes\n\nApproved candidate version.\n")
     (skill / "template.md").write_text("# Approved candidate template\n")
@@ -212,7 +249,9 @@ def cli_fixture(root, server_port, binary, home):
     return data["b"], call, {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
                        "resource": resource, "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
                        "skill": "release-notes", "projects": ["atlas-api"], "branch": "staging/preview", "variant": "staging",
-                       "overlay": "project/house-rules", "artifactCount": 2}
+                       "overlay": "project/house-rules",
+                       "artifacts": {"count": 3, "report": report["url"], "run": bench["runId"], "runExit": 1,
+                                     "store": "R2 fake behind an Access-style login redirect"}}
 
 
 def native_env(data_dir, home, endpoint, compact):
@@ -303,9 +342,15 @@ def capture_wide(binary, data_dir, home, root, images, states):
         window.click("View installed → candidate")
         window.capture(root, "11-skill-candidate", "The same file showing installed-to-candidate changes")
         window.click("Catalog")
-        window.click("Open Run artifacts")
-        window.label("Run record")
-        window.capture(root, "12-artifacts", "Two real local run artifacts with provenance and full digests")
+        window.click("Open Artifacts")
+        window.label("Open in browser")
+        window.capture(root, "12-artifacts", "Newest artifact selected: a stored report with its hosted Access-protected URL")
+        window.click("latency-bench-results")
+        window.click("Show provenance")
+        window.capture(root, "12b-artifact-run", "Collected results of a failed exec --run with its note and provenance")
+        window.click("deploy")
+        window.label("Upload to the artifact store")
+        window.capture(root, "12c-artifact-local", "A trace kept on this device only, offering upload")
         window.click_prefix("Sync")
         window.click("Check remote")
         wait_for(lambda: any("private repository verified" in node.get("label", "") for node in window.nodes()))
@@ -408,11 +453,18 @@ def main():
     desktop = root / "desktop"
     run("go", "build", "-tags", "ctxferry_test", "-o", cli, "./cmd/ctxferry", cwd=REPO)
     run("go", "build", "-tags", "desktop_smoke,ctxferry_test", "-o", desktop, ".", cwd=DESKTOP)
+    bw = root / "bw-bin"
+    run("go", "build", "-o", bw / "bw", "./tests/testdata/bw", cwd=REPO)
+    objectserver = root / "objectserver"
+    run("go", "build", "-o", objectserver, "./internal/objectstore/objecttest/objectserver", cwd=REPO)
+    store_proc = subprocess.Popen([objectserver, "-credential", BW_VALUE, "atlas-blobs", "atlas-site"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    store = {**json.loads(store_proc.stdout.readline()), "bw": bw}
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Metadata) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            data_dir, call, fixture = cli_fixture(root, server.server_port, cli, home)
+            data_dir, call, fixture = cli_fixture(root, server.server_port, cli, home, store)
             os.environ.update(GH_TOKEN="synthetic-git", CTXFERRY_TEST_API=f"http://127.0.0.1:{server.server_port}",
                               CTXFERRY_TEST_REMOTE=str(root / "remote.git"))
             images, states = {}, {}
@@ -431,6 +483,8 @@ def main():
         finally:
             server.shutdown()
             thread.join()
+            store_proc.stdin.close()
+            store_proc.wait()
     manifest = {"implementationRevision": args.revision, "renderer": "Running MyGo native window via desktop_smoke automation",
                 "isolatedDataDir": str(data_dir), "fixture": fixture, "images": images}
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

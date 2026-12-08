@@ -14,22 +14,23 @@ import (
 )
 
 const (
-	allRuns    = "All runs"
-	allDevices = "All source devices"
-	allContent = "All content states"
+	allKinds  = "All kinds"
+	allRuns   = "All runs"
+	allStates = "All states"
+	noRun     = "Not attached to a run"
 )
 
 type artifactsState struct {
 	project               string
-	run, device, content  string
-	items, visible        []app.DesktopArtifact
+	kind, run, state      string
+	items, visible        []app.Artifact
 	row                   int
 	table                 ui.ListState
 	loading, loaded, busy bool
 	readID                uint64
 	err, actionErr        error
-	checked               map[string]string
-	exported              app.ArtifactFetch
+	done                  string // outcome of the last action
+	warning               string // a partial outcome, such as stored but not published to the site
 	showRun               bool
 	displayLimit          int
 }
@@ -39,9 +40,9 @@ func (d *desktop) setArtifactProject(project string) {
 	if a.busy || a.project == project && a.loaded {
 		return
 	}
-	a.project, a.run, a.device, a.content = project, allRuns, allDevices, allContent
+	a.project, a.kind, a.run, a.state = project, allKinds, allRuns, allStates
 	d.route.ProjectID = project
-	a.row, a.table, a.showRun, a.displayLimit = -1, ui.ListState{}, false, 5
+	a.row, a.table, a.showRun, a.displayLimit = -1, ui.ListState{}, false, 8
 	d.loadArtifacts()
 }
 
@@ -53,16 +54,16 @@ func (d *desktop) loadArtifacts() {
 	}
 	a.readID++
 	readID := a.readID
-	a.loading, a.err, a.actionErr = true, nil, nil
-	desktopJob(d, func(ctx context.Context) ([]app.DesktopArtifact, error) {
-		return d.core.ListDesktopArtifacts(ctx, project)
-	}, func(items []app.DesktopArtifact, err error) {
+	a.loading, a.err = true, nil
+	desktopJob(d, func(ctx context.Context) (app.ArtifactList, error) {
+		return d.core.ListArtifacts(ctx, project, "", app.ArtifactFilter{})
+	}, func(list app.ArtifactList, err error) {
 		if a.readID != readID {
 			return
 		}
-		a.loading, a.loaded, a.items, a.err, a.checked = false, true, items, err, nil
+		a.loading, a.loaded, a.items, a.err = false, true, list.Artifacts, err
 		if a.displayLimit == 0 {
-			a.displayLimit = 5
+			a.displayLimit = 8
 		}
 		a.filterArtifacts()
 	})
@@ -76,9 +77,9 @@ func (a *artifactsState) filterArtifacts() {
 	a.visible = nil
 	a.row = -1
 	for _, item := range a.items {
-		if a.run != allRuns && a.run != artifactRunLabel(item.Run) ||
-			a.device != allDevices && a.device != item.Run.DeviceID ||
-			a.content != allContent && a.content != artifactContentLabel(item.Content) {
+		if a.kind != allKinds && a.kind != artifactKindLabel(item.Kind) ||
+			a.run != allRuns && a.run != artifactRunLabel(item) ||
+			a.state != allStates && a.state != artifactStateLabel(item.State) {
 			continue
 		}
 		if item.ID == selected {
@@ -92,32 +93,33 @@ func (a *artifactsState) filterArtifacts() {
 	a.table = ui.ListState{}
 }
 
-func (a *artifactsState) shownArtifacts() []app.DesktopArtifact {
+func (a *artifactsState) shownArtifacts() []app.Artifact {
 	limit := a.displayLimit
 	if limit <= 0 {
-		limit = 5
+		limit = 8
 	}
 	return a.visible[:min(limit, len(a.visible))]
 }
 
 func (d *desktop) artifactsPage(c *ui.Context) {
 	a := &d.artifacts
-	runs, devices, contents := []string{allRuns}, []string{allDevices}, []string{allContent}
+	kinds, runs, states := []string{allKinds}, []string{allRuns}, []string{allStates}
 	for _, item := range a.items {
-		runs = append(runs, artifactRunLabel(item.Run))
-		devices = append(devices, item.Run.DeviceID)
-		contents = append(contents, artifactContentLabel(item.Content))
+		kinds = append(kinds, artifactKindLabel(item.Kind))
+		runs = append(runs, artifactRunLabel(item))
+		states = append(states, artifactStateLabel(item.State))
 	}
-	for _, list := range [][]string{runs, devices, contents} {
+	for _, list := range [][]string{kinds, runs, states} {
 		slices.Sort(list[1:])
 	}
-	runs, devices, contents = slices.Compact(runs), slices.Compact(devices), slices.Compact(contents)
+	kinds, runs, states = slices.Compact(kinds), slices.Compact(runs), slices.Compact(states)
+	idle := a.project == "" || a.loading || a.busy
 	card(c).Children(func() {
 		ui.Row(c).FillWidth().Gap(sp3).Wrap().Children(func() {
 			d.projectPicker(c, a.project, false, a.loading || a.busy, d.setArtifactProject)
-			workPicker(c, "Run", &a.run, runs, a.project == "" || a.loading || a.busy, a.filterArtifacts)
-			workPicker(c, "Source device", &a.device, devices, a.project == "" || a.loading || a.busy, a.filterArtifacts)
-			workPicker(c, "Content state", &a.content, contents, a.project == "" || a.loading || a.busy, a.filterArtifacts)
+			workPicker(c, "Kind", &a.kind, kinds, idle, a.filterArtifacts)
+			workPicker(c, "Run", &a.run, runs, idle, a.filterArtifacts)
+			workPicker(c, "Storage", &a.state, states, idle, a.filterArtifacts)
 		})
 	})
 	switch {
@@ -131,13 +133,16 @@ func (d *desktop) artifactsPage(c *ui.Context) {
 		muted(c, "No subscribed Project is available for this scope.")
 		return
 	case len(a.items) == 0:
-		card(c).Children(func() { muted(c, "This Project has no registered run artifacts.") })
+		card(c).Children(func() {
+			muted(c, "This Project has no artifacts. Agents add reports, results, traces and fixtures from the checkout:")
+			cmdBlock(c, "ctxferry artifact add <path> --kind report")
+		})
 		return
 	case len(a.visible) == 0:
 		card(c).Children(func() {
 			muted(c, "No artifacts match the current filters.")
 			ui.Button(c, "Clear filters").OnClick(func() {
-				a.run, a.device, a.content = allRuns, allDevices, allContent
+				a.kind, a.run, a.state = allKinds, allRuns, allStates
 				a.filterArtifacts()
 			})
 		})
@@ -165,225 +170,313 @@ func (d *desktop) artifactsPage(c *ui.Context) {
 }
 
 func (a *artifactsState) artifactTable(c *ui.Context) {
-	columns := []ui.TableColumn{{Title: "File"}, {Title: "Size", Width: 82}, {Title: "Content", Width: 150}}
+	columns := []ui.TableColumn{{Title: "Name"}, {Title: "Kind", Width: 76}, {Title: "Size", Width: 82}, {Title: "Storage", Width: 132}}
 	a.table.Selected = &a.row
 	shown := a.shownArtifacts()
 	a.table.Key = func(row int) any { return shown[row].ID }
-	a.table.Label = func(row int) string { return shown[row].Payload.Name }
+	a.table.Label = func(row int) string { return shown[row].Name }
 	ui.Table(c, &a.table, columns, len(shown), func(row, col int) {
 		item := shown[row]
-		content := artifactContentLabel(item.Content)
-		if mark := a.checked[item.ID]; mark != "" && mark != "Local content verified" {
-			content = mark
-		}
-		values := [3]string{item.Payload.Name, artifactSize(item.Payload.Size), content}
+		values := [4]string{item.Name, artifactKindLabel(item.Kind), artifactSize(item.Tree.Bytes), artifactStateLabel(item.State)}
 		ui.Text(c, values[col]).NoWrap().Ellipsis("…").Tooltip(values[col])
 	}).FillWidth().Height(float32(min(9, len(shown))+1)*31 + 10).Disabled(a.busy).OnChange(func() {
-		a.actionErr, a.showRun = nil, false
+		a.actionErr, a.done, a.warning, a.showRun = nil, "", "", false
 	})
 }
 
-func (d *desktop) artifactRun(c *ui.Context, a app.DesktopArtifact) {
-	run := a.Run
+func (d *desktop) artifactRun(c *ui.Context, item app.Artifact) {
+	run := item.Run
 	card(c).Children(func() {
-		cardHeader(c, icActivity, "Run record", run.Summary, func() {
-			if run.SourceRevision != "" {
-				label := "Show provenance"
-				if d.artifacts.showRun {
-					label = "Hide provenance"
-				}
-				ui.Button(c, label).OnClick(func() { d.artifacts.showRun = !d.artifacts.showRun })
+		if run == nil {
+			cardHeader(c, icActivity, "Run", "", nil)
+			if item.RunID != "" {
+				muted(c, "The run record has not reached this device yet · "+item.RunID)
+			} else {
+				muted(c, "Added outside a recorded run.")
 			}
+			return
+		}
+		heading := run.Label
+		if heading == "" {
+			heading = strings.Join(run.Command, " ")
+		}
+		cardHeader(c, icActivity, "Run", heading, func() {
+			if tone, label := runOutcome(*run); label != "" {
+				pill(c, tone, label)
+			}
+			label := "Show provenance"
+			if d.artifacts.showRun {
+				label = "Hide provenance"
+			}
+			ui.Button(c, label).OnClick(func() { d.artifacts.showRun = !d.artifacts.showRun })
 		})
-		device := run.DeviceID
-		if device == d.data.Device.ID {
-			device = d.data.Device.Name + " · current device"
+		exit := "Unknown"
+		if run.ExitCode != nil {
+			exit = fmt.Sprint(*run.ExitCode)
 		}
 		kvGrid(c, []kvRow{
-			{k: "Source device", v: device + " · " + run.OS + "/" + run.Arch},
-			{k: "Run time", v: workTime(run.CreatedAt)},
-			{k: "Run ID", v: run.ID, mono: true},
+			{k: "Exit code", v: exit},
+			{k: "Started", v: workTime(run.StartedAt)},
+			{k: "Finished", v: workTime(run.FinishedAt) + runDuration(*run)},
+			{k: "Device", v: d.deviceLabel(run.DeviceID, run.Device) + " · " + run.OS + "/" + run.Arch},
 		})
+		if run.Summary != "" {
+			workDetail(c, "Summary", run.Summary)
+		}
 		if !d.artifacts.showRun {
 			return
 		}
-		workDetail(c, "Source revision", run.SourceRevision)
-		if run.Dirty {
-			workDetail(c, "Source state", "Local modifications · "+run.DiffID)
+		workDetail(c, "Command", strings.Join(run.Command, " "))
+		revision := run.Revision
+		if revision == "" {
+			revision = "Not recorded"
 		}
-		workDetail(c, "Variant", runVariant(run.Profile))
-		workDetail(c, "Exit code", fmt.Sprint(run.ExitCode))
-		if len(run.ToolVersions) > 0 {
-			workDetail(c, "Tool versions", strings.Join(run.ToolVersions, " · "))
+		if run.Branch != "" {
+			revision += " on " + run.Branch
+		}
+		if run.Dirty {
+			revision += " · uncommitted changes"
+		}
+		workDetail(c, "Source revision", revision)
+		workDetail(c, "Variant", runVariant(run.Variant))
+		if len(run.Uses) > 0 {
+			workDetail(c, "Resources", strings.Join(run.Uses, " · "))
 		}
 		if len(run.Inputs) > 0 {
-			workDetail(c, "Inputs", strings.Join(run.Inputs, " · "))
+			workDetail(c, "Input artifacts", strings.Join(run.Inputs, " · "))
 		}
-		if len(run.Uncompleted) > 0 {
-			workDetail(c, "Uncompleted scope", strings.Join(run.Uncompleted, " · "))
-		}
+		workDetail(c, "Run ID", run.ID)
 	})
 }
 
-func (d *desktop) artifactInspector(c *ui.Context, item app.DesktopArtifact) {
+func (d *desktop) deviceLabel(id, name string) string {
+	if id == d.data.Device.ID {
+		return d.data.Device.Name + " · current device"
+	}
+	if name != "" {
+		return name
+	}
+	return shortID(id)
+}
+
+func (d *desktop) artifactInspector(c *ui.Context, item app.Artifact) {
 	a := &d.artifacts
 	card(c).Children(func() {
-		cardHeader(c, icPackage, item.Payload.Name, "Artifact metadata and content evidence", nil)
-		label := artifactContentLabel(item.Content)
-		if mark := a.checked[item.ID]; mark != "" {
-			label = mark
-		}
-		pill(c, toneUnknown, label)
-		completed := strings.Join(item.Run.Completed, " · ")
-		if completed == "" {
-			completed = "Run record does not state a completion scope"
-			if item.Run.SourceRevision == "" {
-				completed = "Synchronized record contains only a run summary"
+		cardHeader(c, icPackage, item.Name, artifactKindLabel(item.Kind), nil)
+		ui.Row(c).Gap(sp2).Wrap().Children(func() {
+			pill(c, artifactStateTone(item), artifactStateLabel(item.State))
+			if item.Encrypted {
+				pill(c, toneNeutral, "Encrypted")
 			}
-		}
-		workDetail(c, "Completion scope", completed)
-		size := artifactSize(item.Payload.Size)
-		if item.Payload.Size >= 1024 {
-			size += fmt.Sprintf(" · %d B", item.Payload.Size)
-		}
-		workDetail(c, "Original size", size)
-		if s := item.Sync; s != nil {
-			workDetail(c, "Synchronized content", artifactSyncLabel(s))
-		}
-		workDetail(c, "SHA-256", item.Payload.SHA256)
-		if item.Location != "" {
-			kind := "Local cache location"
-			if item.Payload.Storage == "shared" {
-				kind = "Synchronized snapshot object"
+			if item.Run != nil {
+				if tone, label := runOutcome(*item.Run); label != "" {
+					pill(c, tone, label)
+				}
 			}
-			workDetail(c, kind, item.Location)
-		} else if item.Content == "metadata-only" {
-			workDetail(c, "Local content location", "Metadata only · locate the original bytes on the source device")
+		})
+		if item.Summary != "" {
+			body(c, item.Summary)
 		}
-		for _, obs := range item.Observations {
-			if obs.DeviceID == d.data.Device.ID {
-				workDetail(c, "Local sync verification", workTime(obs.ObservedAt))
-				break
-			}
+		if note := artifactSiteNote(item); note != "" {
+			muted(c, note)
 		}
+		// Actions come before the details so they stay in the first view.
 		if a.actionErr != nil {
-			workMessage(c, "Content operation did not complete", a.actionErr)
+			workMessage(c, "The artifact operation did not complete", a.actionErr)
 		}
-		if a.exported.ID == item.ID {
-			banner(c, toneOk, "Bytes verified and exported", a.exported.Output, nil)
+		if a.warning != "" {
+			banner(c, toneAttention, "Uploaded with a warning", a.warning, nil)
 		}
-		if item.Content == "cache" || item.Content == "snapshot" {
-			ui.Button(c, "Verify local content").FillWidth().Disabled(a.busy).OnClick(func() { d.checkArtifact(item) })
-			ui.PrimaryButton(c, "Verify and export…").FillWidth().Disabled(a.busy || d.window == nil).OnClick(func() { d.exportArtifact(item) })
+		if a.done != "" {
+			banner(c, toneOk, "Done", a.done, nil)
+		}
+		if item.URL != "" {
+			ui.PrimaryButton(c, "Open in browser").FillWidth().Disabled(a.busy).OnClick(func() { d.openArtifact(item, false) })
+		}
+		if item.Entry != "" || item.Kind == "result" {
+			ui.Button(c, "Open local copy").FillWidth().Disabled(a.busy).OnClick(func() { d.openArtifact(item, true) })
+		}
+		ui.Button(c, "Download to folder…").FillWidth().Disabled(a.busy || d.window == nil).OnClick(func() { d.pullArtifact(item) })
+		if item.State == "local" || item.State == "queued" {
+			ui.Button(c, "Upload to the artifact store").FillWidth().Disabled(a.busy).OnClick(func() { d.pushArtifact(item) })
 		}
 		if a.busy {
-			muted(c, "Verifying local content…")
+			muted(c, "Working…")
+		}
+		rows := []kvRow{
+			{k: "Contents", v: fmt.Sprintf("%s · %s", plural(item.Tree.Files, "file", "files"), artifactSize(item.Tree.Bytes))},
+			{k: "Created", v: workTime(item.CreatedAt) + " on " + d.deviceLabel(item.DeviceID, item.Device)},
+			{k: "Reference", v: item.Name + "@" + item.ID[:8], mono: true},
+		}
+		if item.Entry != "" {
+			rows = append(rows[:1], append([]kvRow{{k: "Entry page", v: item.Entry}}, rows[1:]...)...)
+		}
+		kvGrid(c, rows)
+		if item.URL != "" {
+			workDetail(c, "Hosted page", item.URL)
+		}
+		if item.Error != "" {
+			workDetail(c, "Last upload error", item.Error)
 		}
 	})
 }
 
-func (d *desktop) checkArtifact(item app.DesktopArtifact) {
+// artifactSiteNote explains why a stored report or result has no hosted page.
+func artifactSiteNote(item app.Artifact) string {
+	switch {
+	case item.URL != "" || item.Kind != "report" && item.Kind != "result":
+		return ""
+	case item.Encrypted:
+		return "Encrypted artifacts are never published to the report site. Open a local copy instead."
+	case item.State == "local":
+		return "Kept on this device; other devices and the report site do not have it."
+	case item.State == "queued":
+		return "Waiting to upload. It is published to the report site afterwards if the store has a site confirmed private."
+	}
+	return "Not on the report site: the store has no site, or the site was not confirmed private when this was uploaded (ctxferry artifact store check)."
+}
+
+// runOutcome marks a run that failed or has no recorded exit code.
+func runOutcome(run app.Run) (tone, string) {
+	switch {
+	case run.ExitCode == nil:
+		return toneUnknown, "Exit code unknown"
+	case *run.ExitCode != 0:
+		return toneBlocked, fmt.Sprintf("Run failed · exit %d", *run.ExitCode)
+	}
+	return toneOk, "Run passed"
+}
+
+func runDuration(run app.Run) string {
+	start, err1 := time.Parse(time.RFC3339Nano, run.StartedAt)
+	end, err2 := time.Parse(time.RFC3339Nano, run.FinishedAt)
+	if err1 != nil || err2 != nil || end.Before(start) {
+		return ""
+	}
+	if end.Sub(start) < time.Second {
+		return " · took under 1s"
+	}
+	return " · took " + end.Sub(start).Round(time.Second).String()
+}
+
+func artifactRef(item app.Artifact) string { return item.ID }
+
+func (d *desktop) openArtifact(item app.Artifact, local bool) {
 	a := &d.artifacts
 	project := a.project
-	a.busy, a.actionErr = true, nil
-	desktopJob(d, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, d.core.CheckDesktopArtifact(ctx, project, item.ID)
-	}, func(_ struct{}, err error) {
-		a.busy, a.actionErr = false, err
-		a.recordArtifactCheck(item.ID, err)
-		d.enterWorkPage(false)
-	})
-}
-
-func (d *desktop) exportArtifact(item app.DesktopArtifact) {
-	a := &d.artifacts
-	project, dir, window := a.project, d.core.DataDir, d.window
-	a.busy, a.actionErr = true, nil
-	desktopJob(d, func(ctx context.Context) (app.ArtifactFetch, error) {
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent: window, Title: "Verify and export artifact", DefaultPath: item.Payload.Name, CreateDirectories: true,
-		})
-		if err != nil || path == "" {
-			return app.ArtifactFetch{}, err
+	if !local && item.URL != "" {
+		a.actionErr, a.done, a.warning = nil, "", ""
+		if d.window != nil {
+			a.actionErr = mygo.Shell.OpenExternal(item.URL)
 		}
-		if !filepath.IsAbs(path) {
-			return app.ArtifactFetch{}, app.Fail("invalid-path", "select an absolute output path")
-		}
-		return d.core.FetchArtifact(ctx, project, dir, item.ID, path)
-	}, func(result app.ArtifactFetch, err error) {
-		a.busy, a.actionErr = false, err
-		if result.ID != "" {
-			a.exported = result
-			a.recordArtifactCheck(item.ID, nil)
-		} else if err != nil {
-			a.recordArtifactCheck(item.ID, err)
-		}
-		d.enterWorkPage(false)
-	})
-}
-
-func (a *artifactsState) recordArtifactCheck(id string, err error) {
-	if a.checked == nil {
-		a.checked = map[string]string{}
-	}
-	if err == nil {
-		a.checked[id] = "Local content verified"
 		return
 	}
-	switch app.Classify(err).Code {
-	case "artifact-hash-mismatch", "artifact-invalid", "artifact-changed":
-		a.checked[id] = "Integrity check failed"
-	case "artifact-unavailable":
-		a.checked[id] = "Local content is missing"
-	}
-}
-
-func artifactRunLabel(run app.ArtifactRun) string {
-	return run.Summary + " · " + run.ID
-}
-
-func artifactContentLabel(content string) string {
-	switch content {
-	case "cache":
-		return "Local cache"
-	case "snapshot":
-		return "Snapshot exportable"
-	case "missing":
-		return "Local content missing"
-	case "invalid":
-		return "Content invalid"
-	case "unavailable":
-		return "Local content unreadable"
-	default:
-		return "Metadata only"
-	}
-}
-
-func artifactSyncLabel(s *app.ArtifactSyncStatus) string {
-	if s.Reason != "" {
-		reason := map[string]string{
-			"metadata-selected": "Metadata-only selected", "payload-size": "Payload exceeds sync size limit",
-			"sensitive": "Sensitive content", "excluded-format": "Format excluded from sync", "history-pause": "Git history size limit",
-			"payload-unavailable": "Payload unavailable at publication", "publication-budget": "Publication budget limit", "staging-budget": "Staging budget limit",
-		}[s.Reason]
-		if reason == "" {
-			reason = s.Reason
+	a.busy, a.actionErr, a.done, a.warning = true, nil, "", ""
+	desktopJob(d, func(ctx context.Context) (app.ArtifactOpenResult, error) {
+		return d.core.OpenArtifact(ctx, project, "", artifactRef(item), true)
+	}, func(result app.ArtifactOpenResult, err error) {
+		a.busy, a.actionErr = false, err
+		if err == nil && d.window != nil {
+			a.actionErr = mygo.Shell.OpenPath(result.Path)
 		}
-		if s.State == "pending" {
-			return "Waiting · metadata only · " + reason
+		if a.actionErr == nil {
+			a.done = "Opened " + result.Path
 		}
-		return "Metadata only · " + reason
+	})
+}
+
+func (d *desktop) pullArtifact(item app.Artifact) {
+	a := &d.artifacts
+	project, window := a.project, d.window
+	a.busy, a.actionErr, a.done, a.warning = true, nil, "", ""
+	desktopJob(d, func(ctx context.Context) (app.ArtifactPullResult, error) {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: window, Title: "Choose a folder for " + item.Name, Directory: true})
+		if err != nil || len(paths) == 0 {
+			return app.ArtifactPullResult{}, err
+		}
+		if !filepath.IsAbs(paths[0]) {
+			return app.ArtifactPullResult{}, app.Fail("invalid-path", "select an absolute folder")
+		}
+		return d.core.PullArtifact(ctx, project, "", artifactRef(item), filepath.Join(paths[0], item.Name))
+	}, func(result app.ArtifactPullResult, err error) {
+		a.busy, a.actionErr = false, err
+		if err == nil && result.Path != "" {
+			a.done = fmt.Sprintf("Verified %s and wrote them to %s", plural(result.Files, "file", "files"), result.Path)
+		}
+	})
+}
+
+func (d *desktop) pushArtifact(item app.Artifact) {
+	a := &d.artifacts
+	project := a.project
+	a.busy, a.actionErr, a.done, a.warning = true, nil, "", ""
+	desktopJob(d, func(ctx context.Context) (app.ArtifactPushResult, error) {
+		return d.core.PushArtifacts(ctx, project, "", []string{artifactRef(item)}, false)
+	}, func(result app.ArtifactPushResult, err error) {
+		a.busy, a.actionErr = false, err
+		switch {
+		case err != nil:
+		case len(result.Failed) > 0:
+			e := result.Failed[0].Error
+			a.actionErr = e
+		case len(result.Stored) > 0:
+			a.done = "Uploaded to the artifact store"
+		}
+		if err == nil && len(result.Warnings) > 0 {
+			a.warning = strings.Join(result.Warnings, " ")
+		}
+		d.loadArtifacts()
+	})
+}
+
+func artifactKindLabel(kind string) string {
+	switch kind {
+	case "report":
+		return "Report"
+	case "result":
+		return "Result"
+	case "trace":
+		return "Trace"
+	case "fixture":
+		return "Fixture"
 	}
-	switch s.State {
-	case "shared":
-		return "Metadata and bytes"
-	case "pending":
-		return "Waiting for publication"
-	case "withdrawn":
-		return "Withdrawn"
-	default:
-		return s.State
+	return kind
+}
+
+func artifactRunLabel(item app.Artifact) string {
+	switch {
+	case item.Run != nil && item.Run.Label != "":
+		return item.Run.Label + " · " + shortID(item.Run.ID)
+	case item.Run != nil:
+		return filepath.Base(item.Run.Command[0]) + " · " + shortID(item.Run.ID)
+	case item.RunID != "":
+		return "Run " + shortID(item.RunID)
 	}
+	return noRun
+}
+
+func artifactStateLabel(state string) string {
+	switch state {
+	case "stored":
+		return "In the store"
+	case "queued":
+		return "Waiting to upload"
+	case "local":
+		return "This device only"
+	}
+	return state
+}
+
+func artifactStateTone(item app.Artifact) tone {
+	switch {
+	case item.Error != "":
+		return toneAttention
+	case item.State == "stored":
+		return toneOk
+	case item.State == "queued":
+		return tonePending
+	}
+	return toneNeutral
 }
 
 func artifactSize(size int64) string {
@@ -408,7 +501,7 @@ func workTime(raw string) string {
 	return raw
 }
 
-// runVariant labels the env variant a run recorded; "none" is the base env.
+// runVariant labels the env variant a run recorded; empty is the base env.
 func runVariant(v string) string {
 	if v == "none" || v == "" {
 		return "Base env"

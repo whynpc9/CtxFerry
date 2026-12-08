@@ -84,11 +84,11 @@ Catalog links four tools with an explicit subscribed-Project scope:
 - **Resources & endpoints:** each Resource's shared service URI, the endpoint this device uses and where it comes from, attributes, the template fields to use in env, and an editor for this device's endpoint override. The app never probes a service.
 - **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the env or variants that use them; new bindings; and separate authentication, entry-readability and endpoint checks on this device. Secret values never enter drafts, results or copied commands.
 - **Skills:** approved pins, installed receipts, candidate selection, install/update/rollback/recovery previews, and per-file diffs. A drifted file offers both installed-to-local drift and installed-to-candidate comparisons. Drift blocks confirmation until reconciled and rescanned.
-- **Run artifacts:** run/source/content filters, provenance, full digests, content availability and metadata-only explanations. Available bytes can be verified and exported to a new file.
+- **Artifacts:** kind, run and storage filters, the run's provenance, and actions to open a hosted report in the browser, open a local copy, download a verified bundle into a new folder, or upload an artifact still on this device.
 
 The device-wide Skill catalog remains available without a Project. Related links from a Project supply its ID automatically, and Back restores the originating Project section and selection.
 
-![Catalog showing Resources and endpoints, Credential bindings, Skills and Run artifacts for atlas-api](assets/desktop-catalog.png)
+![Catalog showing Resources and endpoints, Credential bindings, Skills and Artifacts for atlas-api](assets/desktop-catalog.png)
 
 *With atlas-api selected, Catalog opens each tool in that Project’s scope.*
 
@@ -104,7 +104,7 @@ Sync has three sections:
 - **Queue** filters All, Conflicts, Blocked and Waiting records by stable record ID. Inspect revision evidence, blocking reasons, and Written / Read back / Published state. Conflicts open comparison.
 - **Backup** reviews source/preflight evidence, a new absolute destination, fixed data scope, optional local-only data, plaintext exposure and acknowledgement before writing.
 
-Before first publication, check that the remote is reachable and private, then choose **Review export…**. The app calls the core's real preview operation and displays its paths, sizes and SHA-256 digests. Inspect original shared documents and artifact payloads separately for pasted secrets. The final `ctxferry sync init --preview <id>` handoff creates the configured branch only if absent; pushed history cannot be recalled.
+Before first publication, check that the remote is reachable and private, then choose **Review export…**. The app calls the core's real preview operation and displays its paths, sizes and SHA-256 digests. Inspect original shared documents separately for pasted secrets. The final `ctxferry sync init --preview <id>` handoff creates the configured branch only if absent; pushed history cannot be recalled.
 
 If first publication loses its acknowledgement, Repository reuses the original preview ID. For an uncertain routine push, it offers one-shot reconciliation with `ctxferry sync`. Backup and Conflict stay locked until Refresh confirms the journal cleared and rereads the confirmed commit.
 
@@ -120,7 +120,7 @@ Conflict resolution compares base, local and remote evidence. Keep a whole side,
 
 ## Backup contents and recovery
 
-Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Device-scoped and other local-only Context, Checkout bindings, endpoint overrides, subscriptions, run records and available artifact bytes are included with the local-only option.
+Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Device-scoped and other local-only Context, Checkout bindings, endpoint overrides, subscriptions, and artifacts not yet in the artifact store are included with the local-only option.
 
 Provider-held credential values, provider sessions, Git authentication and execution trust are never included. Skill installation receipts and installed Skill files are also excluded.
 

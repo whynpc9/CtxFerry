@@ -269,45 +269,50 @@ func TestWorkspaceEpochReplansUnacknowledgedOldPush(t *testing.T) {
 	}
 }
 
-func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing.T) {
+func TestWorkspaceBackupIncludesOnlyVerifiedLocalArtifactBlobs(t *testing.T) {
 	a := contextHarness(t)
 	const payload = "synthetic artifact body"
 	const tampered = "corrupted artifact body"
-	filename := filepath.Join(a.Dir, "report.json")
-	writeArtifactFile(t, filename, payload)
-	first := artifactData[app.ArtifactManifest](t, a.Run(t, artifactAddArgs(filename)...).Success(t))
-	a.Run(t, artifactAddArgs(filename)...).Success(t)
-	root := filepath.Join(filepath.Dir(store.Path(a.DataDir)), "artifacts")
-	object := filepath.Join(root, filepath.FromSlash(first.Payload.Location))
-	orphan := filepath.Join(filepath.Dir(object), strings.Repeat("a", 64))
-	writeArtifactFile(t, orphan, "unreferenced artifact body")
+	writeFiles(t, a.Dir, map[string]string{"report.json": payload})
+	// Artifacts kept on this device exist only in this device's cache.
+	first := decode[app.Artifact](t, a.Run(t, "artifact", "add", "report.json", "--local", "--json").Success(t), "artifact")
+	a.Run(t, "artifact", "add", "report.json", "--local", "--json").Success(t)
+	cache := filepath.Join(filepath.Dir(store.Path(a.DataDir)), "artifacts", "objects", "sha256")
+	object := filepath.Join(cache, sha(payload))
+	orphan := filepath.Join(cache, strings.Repeat("a", 64))
+	writeFiles(t, cache, map[string]string{filepath.Base(orphan): "unreferenced artifact body"})
 
 	defaultBackup := filepath.Join(t.TempDir(), "default")
 	a.Run(t, "workspace", "backup", "--to", defaultBackup, "--json").Success(t)
 	if _, err := os.Stat(filepath.Join(defaultBackup, "artifacts")); !os.IsNotExist(err) {
-		t.Fatal("default backup included artifact objects", err)
+		t.Fatal("default backup included artifact blobs", err)
 	}
 	db, err := store.OpenBackupCatalog(t.Context(), filepath.Join(defaultBackup, "catalog.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM artifacts)+(SELECT count(*) FROM artifact_runs)").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("default backup included artifact catalog entries: %d %v", count, err)
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM records WHERE kind='artifact')+(SELECT count(*) FROM artifact_pins)").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("default backup included local artifacts: %d %v", count, err)
 	}
 	db.Close()
 
 	withArtifacts := filepath.Join(t.TempDir(), "with-artifacts")
 	a.Run(t, "workspace", "backup", "--to", withArtifacts, "--include-local-only", "--json").Success(t)
-	saved := filepath.Join(withArtifacts, "artifacts", filepath.FromSlash(first.Payload.Location))
-	entries, err := os.ReadDir(filepath.Dir(saved))
-	if err != nil || len(entries) != 1 || entries[0].Name() != first.Payload.SHA256 {
-		t.Fatalf("expected a single referenced object: %v %v", entries, err)
+	savedDir := filepath.Join(withArtifacts, "artifacts", "objects", "sha256")
+	saved := filepath.Join(savedDir, sha(payload))
+	entries, err := os.ReadDir(savedDir)
+	// The file and the bundle's tree manifest, shared by both versions.
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("expected only the pinned blobs: %v %v", entries, err)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatal(err)
 	}
 	if len(payload) != len(tampered) {
 		t.Fatal("test payload must preserve size when tampered")
 	}
-	writeArtifactFile(t, object, tampered)
+	writeFiles(t, cache, map[string]string{filepath.Base(object): tampered})
 	badBackup := filepath.Join(t.TempDir(), "failed")
 	failure(t, a.Run(t, "workspace", "backup", "--to", badBackup, "--include-local-only", "--json"), "artifact-hash-mismatch")
 	if _, err := os.Stat(filepath.Join(badBackup, "manifest.json")); !os.IsNotExist(err) {
@@ -316,21 +321,20 @@ func TestWorkspaceBackupIncludesOnlyVerifiedRegisteredArtifactObjects(t *testing
 
 	a.DataDir = filepath.Join(t.TempDir(), "recovered")
 	a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--json").Success(t)
-	list := artifactData[app.ArtifactList](t, a.Run(t, "artifact", "list", "--project", "checkout", "--json").Success(t))
-	if len(list.Artifacts) != 2 {
-		t.Fatal("recovery lost artifact manifests")
+	if list := decode[[]app.Artifact](t, a.Run(t, "artifact", "list", "--project", "checkout", "--json").Success(t), "artifacts"); len(list) != 2 {
+		t.Fatal("recovery lost artifacts")
 	}
-	fetched := filepath.Join(t.TempDir(), "fetched.json")
-	a.Run(t, "artifact", "fetch", first.ID, "--project", "checkout", "--output", fetched, "--json").Success(t)
-	if b, err := os.ReadFile(fetched); err != nil || string(b) != payload {
-		t.Fatalf("recovery lost artifact payload: %q %v", b, err)
+	pulled := filepath.Join(t.TempDir(), "pulled")
+	a.Run(t, "artifact", "pull", "report@"+first.ID[:8], "--project", "checkout", "--to", pulled, "--json").Success(t)
+	if got := readFile(t, filepath.Join(pulled, "report.json")); got != payload {
+		t.Fatalf("recovery lost artifact bytes: %q", got)
 	}
 
-	writeArtifactFile(t, saved, tampered)
+	writeFiles(t, savedDir, map[string]string{filepath.Base(saved): tampered})
 	a.DataDir = filepath.Join(t.TempDir(), "no-partial-recovery")
 	failure(t, a.Run(t, "workspace", "recover-local", "--from", withArtifacts, "--json"), "artifact-hash-mismatch")
 	if _, err := os.Stat(store.Path(a.DataDir)); !os.IsNotExist(err) {
-		t.Fatal("recovery exposed a catalog with corrupt payloads", err)
+		t.Fatal("recovery exposed a catalog with corrupt blobs", err)
 	}
 }
 

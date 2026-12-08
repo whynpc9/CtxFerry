@@ -279,7 +279,13 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		{head: "- Other devices:", more: "ctxferry device list"},
 		{head: "- Resources (`ctxferry exec --use <k>=<resource>[:<alias>]`):", more: "ctxferry resource list / ctxferry secret list"},
 		{head: "- Reference documents (`ctxferry context get <name>`):", more: "ctxferry context show"},
+		{head: "- Recent artifacts (`ctxferry artifact pull <name>` / `open <name>`):", more: "ctxferry artifact list"},
 	}
+	recent, err := recentArtifacts(ctx, q, p.ID)
+	if err != nil {
+		return "", err
+	}
+	sections[4].items = recent.items
 	for _, l := range links {
 		where := l.Status
 		if len(l.Paths) > 0 {
@@ -332,6 +338,7 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		return b.String()
 	}
 	omitted := make([]int, len(sections))
+	omitted[4] = recent.more
 	for {
 		text := render(omitted)
 		if len(text) <= InjectBudget {
@@ -351,6 +358,60 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 			return shortText(text, InjectBudget-4), nil
 		}
 	}
+}
+
+// Recent artifacts are capped at five lines and 600 bytes: they point at
+// work in progress, the artifact list holds the rest.
+const (
+	recentArtifactItems = 5
+	recentArtifactBytes = 600
+)
+
+type recentList struct {
+	items []string
+	more  int
+}
+
+// recentArtifacts lists the newest version of the most recent artifact names.
+func recentArtifacts(ctx context.Context, q projectReader, projectID string) (recentList, error) {
+	rows, err := projectArtifacts(ctx, q, projectID, false)
+	if err != nil {
+		return recentList{}, err
+	}
+	siteURL := ""
+	if spec, _, ok, err := readArtifactStore(ctx, q); err != nil {
+		return recentList{}, err
+	} else if ok && spec.Site != nil {
+		siteURL = spec.Site.URL
+	}
+	var out recentList
+	seen := map[string]bool{}
+	size := 0
+	for _, row := range rows {
+		if seen[row.spec.Name] {
+			continue
+		}
+		seen[row.spec.Name] = true
+		a := row.view(siteURL, nil)
+		item := "`" + a.Name + "` (" + a.Kind + ", " + strings.SplitN(a.CreatedAt, "T", 2)[0]
+		if a.State != "stored" {
+			item += ", " + a.State
+		}
+		item += ")"
+		switch {
+		case a.URL != "":
+			item += " " + a.URL
+		case a.Summary != "":
+			item += " — " + oneLineText(a.Summary, 100)
+		}
+		if len(out.items) == recentArtifactItems || size+len(item) > recentArtifactBytes {
+			out.more++
+			continue
+		}
+		size += len(item)
+		out.items = append(out.items, item)
+	}
+	return out, nil
 }
 
 func deviceLine(name, os, arch string, tags []string) string {

@@ -1,0 +1,220 @@
+{
+  "implementationRevision": "0cbb06b+uncommitted-adr-0005",
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "isolatedDataDir": "/tmp/ctxferry-adr0005-final/workspace",
+  "fixture": {
+    "confirmedHead": "02713ef4993b50e7c2860d5241f518184157a6f0",
+    "pending": 1,
+    "conflicts": 1,
+    "resource": {
+      "identity": "postgres-primary",
+      "purpose": "Preview database",
+      "endpoint": "postgres://atlas@db.example.com:5432/atlas",
+      "attributes": {
+        "engine": "postgres16"
+      },
+      "id": "be6ac411-016b-44ad-8135-8e7dec6b99b1",
+      "scope": {
+        "kind": "project",
+        "id": "4c0d27a1-0379-47be-91f7-e9d3bef2f0d1"
+      },
+      "policy": {
+        "storage": "shared",
+        "agentDisclosure": "full"
+      },
+      "revision": "0b0cf47c-ccb4-45b9-bd11-082494156823",
+      "updatedAt": "2026-12-08T05:24:28.295045063Z"
+    },
+    "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
+    "skill": "release-notes",
+    "projects": [
+      "atlas-api"
+    ],
+    "branch": "staging/preview",
+    "variant": "staging",
+    "overlay": "project/house-rules",
+    "artifacts": {
+      "count": 3,
+      "report": "http://127.0.0.1:45624/r/8af571f5-75bd-4945-b4c5-aea7605555ea/index.html",
+      "run": "9055a0e3-c9e3-4213-a836-1094436c046d",
+      "runExit": 1,
+      "store": "R2 fake behind an Access-style login redirect"
+    },
+    "deviceOverlay": {
+      "ref": "device/workstation-rules",
+      "storage": "local-only",
+      "revision": "8fe9364d-300d-4a13-9609-8ea849bbd27e",
+      "body": "# Workstation rules\n\n- Use the local preview database on this workstation."
+    }
+  },
+  "images": {
+    "00-readiness": {
+      "sha256": "0666a3a141a70a778a10fb2e3ee09fb0f5b05121c94d199a6e49064cc0a4d277",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh isolated data root with real create and join choices"
+    },
+    "01-home": {
+      "sha256": "435920357b6d242cc58a62ed759bfbb315978489a67c31101021bb60e8d3001c",
+      "width": 1280,
+      "height": 800,
+      "state": "Real Home: one active conflict, local queue evidence and one bound Project"
+    },
+    "02-projects": {
+      "sha256": "283cb3284f7ce55755a86a67207ce06baabc32e6067d157d6ba2b44baf8c8b3b",
+      "width": 1280,
+      "height": 800,
+      "state": "Real subscribed Project list"
+    },
+    "03-project-overview": {
+      "sha256": "4aca9658b554e2ea1454d54a82f261fed50ab895a365035030354d103e4abcc3",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api overview with its local Checkout, staging variant, tags, remote and linked atlas-web Project"
+    },
+    "04-environment": {
+      "sha256": "738a245d87e3fd7e07764483ce668118924d0b14fc748b172304ff639788e4d0",
+      "width": 1280,
+      "height": 800,
+      "state": "Real base env and staging variant (branch staging/* matches staging/preview), with the private AGENTS.md overlay preview"
+    },
+    "05-environment-preview": {
+      "sha256": "d3db1d268646b80f8d4f2be5313b6e32e8f2701c871bf5e6cd8d1bdb21744da4",
+      "width": 1280,
+      "height": 800,
+      "state": "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply"
+    },
+    "05b-overlay-editor": {
+      "sha256": "bcd070b15a823a2a85020f452fd9559c80bf929151efc5f8eb0eec0f5f365ea7",
+      "width": 1280,
+      "height": 800,
+      "state": "The project/house-rules overlay document open in the native editor, before review"
+    },
+    "05c-device-overlay-review": {
+      "sha256": "caeb7570d8af7d5f1cccc128ddb158901c1f0de067214afc40384fe7fb59e51d",
+      "width": 1280,
+      "height": 800,
+      "state": "Review before saving a new overlay that stays on this device"
+    },
+    "06-context": {
+      "sha256": "86596e8cda7b512374d2ba50ff5bc5fdf6f8d2df6663ea9ccfc7f02d5cd57ff7",
+      "width": 1280,
+      "height": 800,
+      "state": "The shared house-rules overlay, local-only device overlay and reference runbook listed by scope"
+    },
+    "06b-device-context": {
+      "sha256": "c9494c2b26346d46279148d10c879c8b9010388f9c1a0e2b8e1f877c12b20d88",
+      "width": 1280,
+      "height": 800,
+      "state": "Device overlay read back with scope, revision, local-only storage and saved Markdown"
+    },
+    "07-resource": {
+      "sha256": "ac6fb602b2c9c9638f777e5f88c2d3f0671824f7a0d7d9eaad5edcc4d40f7056",
+      "width": 1280,
+      "height": 800,
+      "state": "Resource with its shared service URI, device-local endpoint override and engine attribute"
+    },
+    "08-credentials": {
+      "sha256": "b6024fc63a59c4b964b0fe4d9fe03604796310d17a7a4e8d1d5f2d6c3ddc4707",
+      "width": 1280,
+      "height": 800,
+      "state": "Real SecretBinding, the staging variant using it, and independently unknown provider authentication"
+    },
+    "09-catalog": {
+      "sha256": "046d702b50dff1169b5b221be2a8a9258ed30910639bcfeb5ddde64e1762169c",
+      "width": 1280,
+      "height": 800,
+      "state": "Catalog directory with atlas-api scope"
+    },
+    "10-skill-drift": {
+      "sha256": "d94db28af1b1d83f81e0919971ba84b8ae553f6a00b88abb507c33e2f599e39a",
+      "width": 1280,
+      "height": 800,
+      "state": "Blocked Skill update showing installed-to-local drift"
+    },
+    "11-skill-candidate": {
+      "sha256": "794873aec8961082372f6dfa783841a388bf08ae1312fdf63b65e4eca33a3c48",
+      "width": 1280,
+      "height": 800,
+      "state": "The same file showing installed-to-candidate changes"
+    },
+    "12-artifacts": {
+      "sha256": "7432cbafa295fc88efa6136be41157a7d1afc7ab6f4ddb6ad25e2aecddf3d1b2",
+      "width": 1280,
+      "height": 800,
+      "state": "Newest artifact selected: a stored report with its hosted Access-protected URL"
+    },
+    "12b-artifact-run": {
+      "sha256": "6d584d323a2e567ae6d8a685a5099e491aec5ba680aedff71e0b1a0e261c7bed",
+      "width": 1280,
+      "height": 800,
+      "state": "Collected results of a failed exec --run with its note and provenance"
+    },
+    "12c-artifact-local": {
+      "sha256": "d574d5f13efe8bcd96447030c111889e7f25f2c8642c80830704a219ed759306",
+      "width": 1280,
+      "height": 800,
+      "state": "A trace kept on this device only, offering upload"
+    },
+    "13-repository": {
+      "sha256": "de2c6b5b14c9ef389a95931008e165897416baec61d1925a541fabd555324139",
+      "width": 1280,
+      "height": 800,
+      "state": "Confirmed repository history and a real reachability/privacy check"
+    },
+    "14-queue": {
+      "sha256": "d36d2878fa5af84236e5128a19375c0f0486c6afb039db5793cab06e4a3f8820",
+      "width": 1280,
+      "height": 800,
+      "state": "Conflicting Context record and its local revision"
+    },
+    "15-conflict": {
+      "sha256": "462e411725fabf1f781edcec51613a4b8ca1a5c9e610d0401a16f3134b5fdb01",
+      "width": 1280,
+      "height": 800,
+      "state": "Unresolved real conflict with Keep local version preview and conflict token"
+    },
+    "16-backup-review": {
+      "sha256": "f183f6c95d79bc7939f01f60e8b6071d6f56d06eedf470cd0a949eed053a369d",
+      "width": 1280,
+      "height": 800,
+      "state": "Backup destination, data scope, exclusions and plaintext exposure before writing"
+    },
+    "17-backup-receipt": {
+      "sha256": "0bacbdc41969944cb95dfeffe6ad7bd982191a764fe17c49a7044cd7eb5d8d2c",
+      "width": 1280,
+      "height": 800,
+      "state": "Verified new backup and manifest receipt"
+    },
+    "18-compact-home": {
+      "sha256": "44ac1dc8731ad1003a7ec67726c8c2372c9d5bc265ddcd00862561258ce136d9",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 native compact Home with icon rail"
+    },
+    "19-compact-environment": {
+      "sha256": "d68b07aa9f4e3f9737fe3618df55b55da6743545a3acbf4a87ee65415fe7c81c",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 env change review with pinned confirmation"
+    },
+    "22-compact-device-review": {
+      "sha256": "80117fe68c3af0b9d5eb4f330882d2dcc9e0bd09019c0fd2a427d9bcee29bba3",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 device-only overlay review, cancelled without saving"
+    },
+    "20-compact-conflict": {
+      "sha256": "e951c661b6cecde9d68b81d278706b1f93ba7711f23bb931e0e16749cb2a24a0",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 conflict resolution with pinned conflict token and action"
+    },
+    "21-compact-backup": {
+      "sha256": "409d830ceb8b5998c78b7d2db9d977cd59f3d5ebd27a0690a1d5f7afcd2424f8",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Backup review with pinned exposure acknowledgement and write"
+    }
+  }
+}

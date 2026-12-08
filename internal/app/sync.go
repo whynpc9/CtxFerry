@@ -54,6 +54,8 @@ type SyncResult struct {
 	Epoch      string          `json:"epoch,omitempty"`
 	LastSyncAt *string         `json:"lastSyncAt"`
 	Pending    int             `json:"pending"`
+	// Uploads reports artifact uploads drained before the round (ADR 0005).
+	Uploads *ArtifactUploads `json:"uploads,omitempty"`
 
 	// ResolvedRevision is set after Resolve commits the new local revision.
 	ResolvedRevision string `json:"-"`
@@ -598,9 +600,6 @@ func (a App) PreviewSync(ctx context.Context) (SyncResult, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := a.stageInitialArtifacts(files); err != nil {
-		return r, err
-	}
 	fingerprint := snapshotFingerprint(files, c)
 	r.PreviewID = fingerprint
 	paths := []string{}
@@ -728,12 +727,8 @@ func (a App) initSync(ctx context.Context, previewID string) (r SyncResult, err 
 		if err != nil {
 			return r, err
 		}
-		if err := a.stageInitialArtifacts(files); err != nil {
-			return r, err
-		}
 	}
-	_, records, err := validateSnapshot(files, c.WorkspaceID, "")
-	if err != nil {
+	if _, _, err := validateSnapshot(files, c.WorkspaceID, ""); err != nil {
 		return r, err
 	}
 	var fingerprint string
@@ -787,13 +782,6 @@ func (a App) initSync(ctx context.Context, previewID string) (r SyncResult, err 
 		return r, err
 	}
 	if err = store.Write(ctx, db, func(conn *sql.Conn) error {
-		for _, record := range records {
-			if record.Kind == artifactKind {
-				if err := installArtifactPublication(ctx, conn, record); err != nil {
-					return err
-				}
-			}
-		}
 		if err := saveSyncHistory(ctx, conn, history); err != nil {
 			return err
 		}

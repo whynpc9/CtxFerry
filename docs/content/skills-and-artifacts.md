@@ -1,12 +1,13 @@
 ---
-title: Skills and run Artifacts
+title: Skills and Artifacts
 ---
 
 English · [简体中文](zh-CN/skills-and-artifacts.md)
 
 Skills are pinned packages projected into an agent's user-level directory.
-Artifacts are immutable files associated with a Project and run. Both require
-explicit selection; neither one recursively watches a source directory.
+Artifacts are immutable bundles of files (reports, results, traces and
+fixtures) kept in your own Cloudflare R2 bucket, outside Git. Both require
+explicit selection; neither one watches a source directory.
 
 ## Import and preview a Skill
 
@@ -147,86 +148,216 @@ project `AGENTS.md` line telling it to run `ctxferry context show --json`
 from the current checkout when it needs project context. The CLI workflow needs
 no MCP configuration.
 
-## Register and retrieve an Artifact
+## Artifacts
 
-Run from a bound checkout. Register one explicit result file with provenance
-from the original execution. This example creates a new run; replace the source
-revision and tool version with the real values, or use `unknown` when a source
-revision is unavailable:
+An artifact is an immutable bundle of one or more files in a Project:
 
-```sh
-ctxferry artifact add report.json --project my-project \
-  --type application/json --sensitivity internal \
-  --source-revision <source-revision> --dirty=false --variant none \
-  --tool go@1.27.4 --command go --command test --command=./... \
-  --exit-code 0 --summary 'Unit tests passed' --completed unit --json
-```
+| Kind | For | In the browser |
+| --- | --- | --- |
+| `report` | Markdown or HTML written by you or an agent | rendered and hosted |
+| `result` | evidence from a check: `*.trx`, JUnit XML, screenshots | a file index |
+| `trace` | logs, traces, experiment output | no |
+| `fixture` | samples and datasets other runs use as inputs | no |
 
-A new run requires explicit `--dirty` and `--exit-code` values, plus a source
-revision, `--variant` (the env variant the run used, or `none` for the base
-env), command, and summary. Repeat `--tool`, `--input`, `--command`, `--completed`, and
-`--uncompleted` as needed. For dirty source, `--diff-id` can reference an
-existing diff.
+The bytes go to an R2 bucket you own; [Private sync](sync.md) carries only a
+small record (name, kind, size, run, device). Another device sees the record
+after sync and downloads the bytes when you pull them. Reports are published
+as static pages on a custom domain behind Cloudflare Access, so you can read
+them in a browser on any device without keeping a machine online. See
+[ADR 0005](https://github.com/whynpc9/CtxFerry/blob/main/docs/adr/0005-artifact-store-and-hosted-reports.md)
+for the design.
 
-The manifest under `data` contains the new artifact `id`, immutable `run.id`,
-payload size and SHA-256, source environment, and provenance. Save both IDs:
+### Set up Cloudflare
 
-```sh
-ctxferry artifact list --project my-project --run <run-uuid> --json
-ctxferry artifact inspect <artifact-uuid> --project my-project --json
-ctxferry artifact fetch <artifact-uuid> --project my-project \
-  --output retrieved.json --json
-```
+You need a Cloudflare account and a domain on Cloudflare. CtxFerry does not
+create any of the following; do it once in the Cloudflare dashboard.
 
-`list` filters by Project and optionally run. `fetch` verifies the cached bytes
-before creating a new output file; it does not overwrite an existing output.
-The receipt includes the output path, size, and verified hash.
+1. **Create two R2 buckets**, for example `ctx-blobs` for the bytes and
+   `ctx-site` for the report pages. Keep them separate: the site's hostname
+   must never serve raw blobs.
+2. **Create an R2 API token** with *Object Read & Write* on both buckets. Save
+   its access key ID and secret access key in your secret provider (Bitwarden
+   or Infisical), as you would a database password.
+3. **Connect `ctx-site` to a custom domain**, such as `reports.example.com`, in
+   the bucket's *Settings → Custom Domains*, and leave its `r2.dev` public URL
+   disabled.
+4. **Protect the domain with Cloudflare Access.** In *Zero Trust → Access →
+   Applications*, add a self-hosted application for `reports.example.com` with a
+   policy that allows only you.
+5. **Add a Response Header Transform Rule** for that hostname (*Rules →
+   Transform Rules → Modify Response Header*) that sets:
 
-Append another result to the same immutable run without supplying provenance
-again:
+   ```text
+   Content-Security-Policy: sandbox allow-scripts allow-popups allow-forms
+   X-Content-Type-Options: nosniff
+   Referrer-Policy: no-referrer
+   ```
 
-```sh
-ctxferry artifact add summary.txt --project my-project --run <run-uuid> \
-  --type text/plain --sensitivity internal --json
-```
+   The sandbox gives every report its own opaque origin, so a page an agent
+   wrote cannot read your other reports or your Access session.
 
-Payloads are stored once per SHA-256 in the local artifact cache. Registration
-is local-only until sharing is approved. The default cache admits 1 GiB of
-unique payload bytes; set `CTXFERRY_ARTIFACT_CACHE_BYTES` to a positive byte
-count to change it. At capacity, new content is rejected and existing artifacts
-remain retrievable.
-
-## Share an artifact deliberately
-
-Configure [Private sync](sync.md) first. Preview the manifest and payload mode,
-inspect the actual file for private paths or pasted secrets, and approve the
-exact preview ID:
+Then configure the Workspace's store once, from any device. Each device reads
+the token through its own provider login:
 
 ```sh
-ctxferry artifact share <artifact-uuid> --mode automatic --json
-ctxferry artifact share <artifact-uuid> --mode automatic \
-  --preview <preview-id> --json
-ctxferry sync --json
+ctxferry artifact store set --account <32-hex-account-id> --bucket ctx-blobs \
+  --access-key-id-from bitwarden://team/<item-id> \
+  --secret-access-key-from bitwarden://team/<other-item-id> \
+  --site-bucket ctx-site --site-url https://reports.example.com/
+ctxferry artifact store check
 ```
 
-The second command queues the reviewed publication; the third publishes it.
-After another device syncs and subscribes to the Project, it can use `artifact
-list`, `inspect`, and `fetch` as above. Installing a verified shared snapshot
-records the receiving device's integrity Observation separately from the source
-run; `fetch` verifies the payload again before creating the output file.
+`check` writes, reads and deletes a probe object in the blob bucket, then
+requests a canary file from the site without credentials. The site counts as
+`protected` only when it refuses the request or redirects to a login on another
+host. A `public` or `unverified` site is never published to: reports are still
+stored and can be pulled or opened locally. CtxFerry repeats the site check
+before publishing when the last passing check on this device is more than a
+day old.
 
-Automatic mode admits up to 1 MiB of raw payload. `--mode explicit` allows a
-reviewed sample up to 5 MiB. `--mode metadata` shares only its description.
-Sensitive classification always omits the payload, and allow-lists exclude known
-raw logs, credentials-related files, database dumps, model weights, archives,
-and Git LFS pointers. The preview reports new payload bytes, expected omission,
-and known history size when available. Approval does not scan or redact arbitrary
-content.
+The site bucket and URL are optional. Without them, artifacts sync between
+devices but have no browser URLs.
 
-Routine publication targets about 5 MiB of changed records and new payloads.
-Over-limit or excluded content becomes metadata-only with a reason in `artifact
-inspect`; the sender retains its local object. Around 100 MiB of Git history,
-status warns about growth. Around 250 MiB, new automatic payloads pause while
-ordinary records and eligible metadata continue. Removing a current artifact
-does not erase older plaintext from Git history; rotate any accidentally
-published credential.
+### Publish a report
+
+```sh
+ctxferry artifact add docs/reports/architecture-review.md --summary "Module depth review"
+```
+
+The command uploads the file and prints its URL, such as
+`https://reports.example.com/r/<id>/architecture-review.html`. A directory works
+too: its Markdown files are rendered, other files (images, CSS, an `index.html`)
+are copied, and links between `.md` files point to the rendered pages. Mermaid
+diagrams render in the browser.
+
+Every version keeps its own URL. These pages always point to the newest:
+
+- `https://reports.example.com/p/<project>/latest/<name>.html`: the newest version of a name.
+- `https://reports.example.com/p/<project>/index.html`: the Project's published reports and results.
+- `https://reports.example.com/index.html`: all Projects.
+
+`--kind` defaults to `report` for one `.md` or `.html` page (or a directory
+with one) and to `result` for anything else. `--name` sets the series name,
+which defaults to the first path without its extension.
+
+### Record runs from `exec`
+
+Wrap a command with `--run` to record it, with its exit code, variant, Git
+revision, branch, uncommitted changes and device:
+
+```sh
+ctxferry exec --run --label ofd-regression --capture-output \
+  --collect 'TestResults/**/*.trx' -- dotnet test
+```
+
+- `--collect <glob>` (repeatable, relative to the Project root; `**` matches
+  any directories) bundles matching files into a `result` artifact named
+  `<label>-results`, even when the command fails.
+- `--capture-output` keeps the output `exec` forwarded, with delivered secrets
+  already replaced by `[REDACTED]`, as a `trace` artifact named
+  `<label>-output`.
+- The child receives `CTXFERRY_RUN_ID`, so `ctxferry artifact add` inside it
+  attaches to the run.
+
+With `--json`, the final `result` event carries `runId`, the stored
+`artifacts` and any `warnings`. Capture never changes the command's exit code.
+Browse runs with `ctxferry run list`, `run inspect <id>`, and record a
+conclusion with `run note <id> --summary "…"`.
+
+### Use fixtures on another device
+
+```sh
+ctxferry artifact add ./samples --kind fixture --name ofd-samples
+# on any device, after sync:
+ctxferry exec --artifact samples=ofd-samples -- dotnet test
+```
+
+`--artifact <k>=<ref>` downloads and verifies the newest version of the name
+into a temporary directory, exports its path as `CTXFERRY_ARTIFACT_<K>`, records
+it among the run's inputs, and removes the directory when the command ends.
+
+### Find and retrieve artifacts
+
+```sh
+ctxferry artifact list --latest            # newest version of each name
+ctxferry artifact list --kind trace --name ofd-regression-output
+ctxferry artifact inspect ofd-regression-results
+ctxferry artifact pull ofd-regression-results --to ./results
+ctxferry artifact open architecture-review
+```
+
+A reference is a name (its newest version), `<name>@<id-prefix>` or a full ID.
+`pull` downloads into the local cache, verifies every SHA-256, and writes the
+bundle into a new directory; it never overwrites. `open` prints the hosted URL,
+or with `--local` (and for unpublished reports) renders a local copy and prints
+its path.
+
+`ctxferry context inject` lists the newest five artifact names in its
+`## CtxFerry` block, so an agent on another device knows where to continue.
+
+### Uploads, offline work and local artifacts
+
+`artifact add` and `exec --run` upload immediately. If the store is
+unreachable or not configured yet, they still succeed: the artifact stays in
+the local cache as `queued`, and the command prints a warning. `ctxferry sync`
+and `sync serve` upload queued artifacts before each round; `artifact push`
+does it now. The record reaches other devices only after its bytes are stored.
+
+`--no-wait` queues without trying. `--local` keeps an artifact on this device
+only; `artifact push <ref>` uploads it later.
+
+The local cache holds up to 5 GiB and evicts the least recently used files;
+set `CTXFERRY_ARTIFACT_CACHE_BYTES` to change that. Artifacts that have not
+reached the store are never evicted.
+
+### Encrypt artifacts
+
+To keep artifacts unreadable to Cloudflare, generate an age key pair
+(`age-keygen`), save the `AGE-SECRET-KEY-1…` identity in your secret provider,
+and add it to the store configuration (`set` replaces the whole configuration,
+so repeat the other flags):
+
+```sh
+ctxferry artifact store set … \
+  --encryption-recipient age1… --encryption-identity-from bitwarden://team/<item-id> \
+  --encrypt-by-default
+ctxferry artifact add traces/ --kind trace            # encrypted by default
+ctxferry artifact add report.md --no-encrypt          # published to the site
+```
+
+Without `--encrypt-by-default`, pass `--encrypt` per artifact. Each file and
+the file list are encrypted before upload. The synced record still shows the
+artifact's name, kind, file count and total size. Encrypted reports are never
+published to the site; read them with `artifact open --local` or `pull`. If the
+identity is lost, its artifacts cannot be decrypted.
+
+### Delete and reclaim storage
+
+```sh
+ctxferry artifact delete ofd-regression-output@3f2a91c0
+ctxferry artifact prune --kind trace --older-than 30d               # preview
+ctxferry artifact prune --kind trace --older-than 30d --preview <token>
+ctxferry artifact gc --dry-run
+ctxferry artifact gc
+```
+
+`delete` removes one version and its pages. `prune` deletes exactly the set its
+preview showed. Deleted artifacts' bytes stay in R2 until `gc`, which removes
+blobs that no artifact references and that are older than 7 days, since
+another device may have uploaded them for an artifact it has not published yet.
+`gc` syncs first, so it knows every artifact other devices published, and stops
+if that sync fails.
+
+### Upgrade from earlier versions
+
+Before this design, artifact bytes were stored in the sync Git repository. The
+upgrade turns each registration on this device into a local artifact with its
+run; nothing is uploaded until you configure a store and run:
+
+```sh
+ctxferry artifact push --all-local
+```
+
+Old-format artifact records leave the current sync snapshot after the first
+sync on an upgraded device, but **Git history keeps their bytes**. Upgrade
+every device: an older CtxFerry cannot read the new records.

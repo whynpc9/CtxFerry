@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home, Projects, Catalog and Sync open the same local workspace as the CLI. Projects shows a Project's env and branch variants, an editor and preview for the private AGENTS.md overlay, and its Context documents. Catalog holds Resources and this device's endpoints, credential bindings, Skills and run artifacts. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
+Home, Projects, Catalog and Sync open the same local workspace as the CLI. Projects shows a Project's env and branch variants, an editor and preview for the private AGENTS.md overlay, and its Context documents. Catalog holds Resources and this device's endpoints, credential bindings, Skills and artifacts. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
 
 ## Projects and topology
 
@@ -214,35 +214,29 @@ Trust records and grants stay on this device and are never synchronized or backe
 
 ## Artifacts and Skills
 
-### Local artifacts
+### Artifacts
 
-Register one explicit file for a new run, or append another artifact to an
-existing run using its UUID. Supply provenance from the original execution.
-Use `--variant none` for the base env and `unknown` for an unavailable source
-revision. Repeat `--command` in argv order, and repeat `--tool`, `--input`,
-`--completed` and `--uncompleted` as needed. For dirty source, `--diff-id`
-can reference a diff you already have.
+Reports, validation results, traces and fixtures live in your own Cloudflare R2
+bucket, not in Git; sync carries only small records. Reports are rendered and
+served from a custom domain behind Cloudflare Access, so you can read them in a
+browser on any device. Artifacts can optionally be encrypted with age.
 
 ```sh
-ctxferry artifact add report.json --project api --type application/json \
-  --sensitivity internal --source-revision "$revision" --dirty=false \
-  --variant none --tool 'go@1.27.4' --command go --command test \
-  --command=./... --exit-code 0 --summary 'Unit tests passed' --completed unit \
-  --json
-ctxferry artifact add summary.txt --project api --run <run-uuid> \
-  --type text/plain --sensitivity internal
-ctxferry artifact list --project api --run <run-uuid>
-ctxferry artifact inspect <artifact-uuid> --project api --json
-ctxferry artifact fetch <artifact-uuid> --project api --output retrieved.json
+ctxferry artifact store set --account <account-id> --bucket ctx-blobs \
+  --access-key-id-from bitwarden://team/<item> --secret-access-key-from bitwarden://team/<item> \
+  --site-bucket ctx-site --site-url https://reports.example.com/
+ctxferry artifact store check
+ctxferry artifact add docs/reports/review.md          # prints the report's URL
+ctxferry exec --run --capture-output --collect 'TestResults/**/*.trx' -- dotnet test
+ctxferry artifact list --latest
+ctxferry artifact pull <name> --to ./results           # on another device
+ctxferry exec --artifact samples=ofd-samples -- dotnet test
 ```
 
-Each manifest and its run provenance are immutable. Payloads are stored once per
-SHA-256 in the workspace's local artifact cache. Fetch verifies the cached bytes
-before publishing a new file. All sensitivity classes (`public`, `internal`,
-`sensitive`) are local-only in this release. The local cache admits up to 1 GiB
-of unique payload bytes by default. Set `CTXFERRY_ARTIFACT_CACHE_BYTES` to a
-positive byte count to adjust the limit. At capacity, new content is rejected
-and existing registrations remain retrievable.
+`exec --run` records the command, exit code, variant, revision and device, and
+bundles the files `--collect` matches into a result artifact even when the
+command fails. See [Skills and Artifacts](docs/content/skills-and-artifacts.md#artifacts)
+for the Cloudflare setup, encryption and retention.
 
 ### Skills
 

@@ -106,7 +106,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
 		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
 		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
-		syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
+		runCommand(ctx, invoke, &projectSelector), syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
 	// Detect --json before parsing so usage errors also obey the JSON contract.
 	requestedJSON := detectRequestedJSON(args)
@@ -198,6 +198,9 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 }
 
 func render(w io.Writer, result any) error {
+	if done, err := renderArtifactResult(w, result); done {
+		return err
+	}
 	var err error
 	switch r := result.(type) {
 	case app.SkillPackage:
@@ -287,7 +290,7 @@ func render(w io.Writer, result any) error {
 		return renderAutoExec(w, r)
 	case app.ShimStatus:
 		return renderShimStatus(w, r)
-	case app.EnvImportReceipt, app.ArtifactManifest, app.ArtifactList, app.ArtifactFetch, app.ArtifactSharePreview, app.ContextImportReceipt:
+	case app.EnvImportReceipt, app.ContextImportReceipt:
 		return renderJSON(w, r)
 	case map[string]any:
 		if help, ok := r["help"]; ok {

@@ -49,6 +49,9 @@ type ExecPlan struct {
 	Env      []string         `json:"env"`
 	Uses     []string         `json:"uses"`
 	Secrets  []string         `json:"secrets"`
+	// Extra are CTXFERRY_* variables exec adds for this run, such as the run
+	// ID and materialized fixtures. Project env cannot use that namespace.
+	Extra []string `json:"-"`
 
 	request      ExecRequest
 	location     execLocation
@@ -355,6 +358,9 @@ func (p ExecPlan) Confirmation() *ExecConfirmation {
 	return &ExecConfirmation{Command: r.Command, Dir: p.Dir, Variant: r.Variant, Bindings: r.Bindings}
 }
 
+// Command is the program and arguments the plan runs, as a run records it.
+func (p ExecPlan) Command() []string { return p.leaseRequest().Command }
+
 // Execute runs a prepared plan. When it delivers secrets it requires this
 // device's trust for the definition and, for confirm-each-run bindings, an
 // interactive confirmation (confirm non-nil) or an active trust grant. The
@@ -390,7 +396,7 @@ func (a App) Execute(ctx context.Context, plan ExecPlan, confirm func(ExecConfir
 	if err != nil {
 		return 0, err
 	}
-	delivered = append(delivered, ExecMarker+"=1")
+	delivered = append(append(delivered, plan.Extra...), ExecMarker+"=1")
 	env := childEnvironment(delivered)
 	if plan.request.Inherit {
 		env = inheritedEnvironment(delivered)

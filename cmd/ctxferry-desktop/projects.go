@@ -339,7 +339,7 @@ func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
 				page  int
 				icon  *ui.SVG
 				title string
-			}{{projectResources, icServer, "Resources & endpoints"}, {projectSkills, icSkill, "Skills"}, {projectArtifacts, icPackage, "Run artifacts"}} {
+			}{{projectResources, icServer, "Resources & endpoints"}, {projectSkills, icSkill, "Skills"}, {projectArtifacts, icPackage, "Artifacts"}} {
 				tool := tool
 				linkButton(c, tool.title, icArrowR).OnClick(func() {
 					if p.host == nil {

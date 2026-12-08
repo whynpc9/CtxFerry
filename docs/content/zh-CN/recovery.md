@@ -111,9 +111,9 @@ ctxferry workspace backup --to /protected/ctxferry-device-backup \
   --include-local-only --json
 ```
 
-这会添加 local-only 记录、Checkout 绑定、订阅、Resource 端点覆盖，以及本地 Artifact manifest 和已验证 Payload。两种模式都排除凭据存储、Provider 会话、Git 身份验证和执行信任。Secret 引用和用户编写的散文、来源信息或 Artifact Payload 仍可能包含敏感材料；请相应地检查并保护备份。
+这会添加 local-only 记录、Checkout 绑定、订阅、Resource 端点覆盖，以及尚未进入 Artifact 存储的 Artifact 及其已验证字节。两种模式都排除凭据存储、Provider 会话、Git 身份验证和执行信任。Secret 引用和用户编写的散文、运行记录或 Artifact 字节仍可能包含敏感材料；请相应地检查并保护备份。
 
-完成的备份包含带组件校验和的 `manifest.json`、`catalog.sqlite`、存在发布历史时的 `published.bundle`，以及包含所选本地 Payload 时的 `artifacts/` 目录。请保持整个目录完整。Manifest 是完成标记：失败的备份可能留下恢复会拒绝的不完整目录。
+完成的备份包含带组件校验和的 `manifest.json`、`catalog.sqlite`、存在发布历史时的 `published.bundle`，以及包含本地 Artifact 时的 `artifacts/` 目录。已存储的 Artifact 不会被复制；请从 R2 重新 pull。请保持整个目录完整。Manifest 是完成标记：失败的备份可能留下恢复会拒绝的不完整目录。
 
 ## 恢复一台设备的本地状态
 

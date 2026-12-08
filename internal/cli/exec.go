@@ -39,12 +39,23 @@ The program is an absolute path, a path relative to the working directory, or
 a name on PATH; arguments are passed as an array, never through a shell. The
 working directory is the current directory when it is inside the checkout,
 else the Project root. With --json, exec writes a JSONL stream of start,
-stdout, stderr and result events.`
+stdout, stderr and result events.
 
-const execUsage = "use ctxferry exec [--variant <name>] [--use <k>=<resource>[:<binding>]]... [--] <program> [args...]"
+--run records the run (command, exit code, variant, revision, branch, dirty
+state, device) and gives the child CTXFERRY_RUN_ID, so ctxferry artifact add
+inside it attaches to the run. --capture-output also keeps the forwarded,
+redacted output as a trace artifact. --collect <glob> (repeatable, relative to
+the Project root, ** for any directories) bundles matching files into a result
+artifact after the child exits, even when it fails. --artifact k=<ref> pulls a
+fixture into a temporary directory and exports CTXFERRY_ARTIFACT_<K>. The
+result event reports runId and the stored artifacts.`
+
+const execUsage = "use ctxferry exec [--variant <name>] [--use <k>=<resource>[:<binding>]]... [--run] [--collect <glob>]... [--] <program> [args...]"
 
 func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutput *bool, confirm func(app.ExecConfirmation) bool, onExit func(int)) *cobra.Command {
-	var variants, uses []string
+	var variants, uses, collect, fixtures []string
+	var record, captureOutput bool
+	var label string
 	cmd := &cobra.Command{Use: "exec [--variant <v>] [--use <k>=<res>[:<binding>]]... [--] <program> [args...]", Short: "Run a command with the Project's env, Resources and secrets", Long: execHelp,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 || cmd.ArgsLenAtDash() > 0 {
@@ -55,6 +66,11 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 	cmd.Flags().SetInterspersed(false)
 	cmd.Flags().StringArrayVar(&variants, "variant", nil, "Env variant for this invocation")
 	cmd.Flags().StringArrayVar(&uses, "use", nil, "Export a Resource (and binding) as CTXFERRY_USE_<K>_* (repeatable)")
+	cmd.Flags().BoolVar(&record, "run", false, "Record this run and attach artifacts to it")
+	cmd.Flags().StringVar(&label, "label", "", "Label of the recorded run")
+	cmd.Flags().BoolVar(&captureOutput, "capture-output", false, "Keep the redacted output as a trace artifact (implies --run)")
+	cmd.Flags().StringArrayVar(&collect, "collect", nil, "Bundle files matching a glob as a result artifact (repeatable, implies --run)")
+	cmd.Flags().StringArrayVar(&fixtures, "artifact", nil, "Pull an artifact and export CTXFERRY_ARTIFACT_<K> (repeatable)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return invoke(func(a app.App) (any, error) {
 			variant, err := explicitVariant(variants)
@@ -69,11 +85,20 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 			if err != nil {
 				return nil, err
 			}
+			capture := execCapture{record: record || captureOutput || len(collect) > 0, label: label, collect: collect}
+			if label != "" && !capture.record {
+				return nil, app.Fail("usage", "--label needs --run")
+			}
+			cleanup, err := capture.prepare(ctx, a, &plan, fixtures, captureOutput)
+			defer cleanup()
+			if err != nil {
+				return nil, err
+			}
 			prompt := confirm
 			if prompt == nil && !*jsonOutput && interactive(cmd) {
 				prompt = terminalConfirm(cmd.ErrOrStderr())
 			}
-			code, err := runExec(ctx, a, cmd, *jsonOutput, plan, prompt)
+			code, err := runExec(ctx, a, cmd, *jsonOutput, plan, prompt, &capture)
 			if err == nil {
 				onExit(code)
 			}
@@ -136,10 +161,15 @@ func renderConfirmation(p *textPage, c app.ExecConfirmation) {
 	}
 }
 
-func runExec(ctx context.Context, a app.App, cmd *cobra.Command, jsonOutput bool, plan app.ExecPlan, confirm func(app.ExecConfirmation) bool) (int, error) {
+func runExec(ctx context.Context, a app.App, cmd *cobra.Command, jsonOutput bool, plan app.ExecPlan, confirm func(app.ExecConfirmation) bool, capture *execCapture) (int, error) {
 	out, diagnostics := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if !jsonOutput {
-		return a.Execute(ctx, plan, confirm, cmd.InOrStdin(), out, diagnostics, func() {})
+		code, err := a.Execute(ctx, plan, confirm, cmd.InOrStdin(), capture.tee(out), capture.tee(diagnostics), capture.started)
+		if err == nil {
+			capture.finish(ctx, a, plan, code)
+			capture.report(diagnostics)
+		}
+		return code, err
 	}
 	stream := execStream{out: out}
 	stream.mu.Lock()
@@ -148,7 +178,8 @@ func runExec(ctx context.Context, a app.App, cmd *cobra.Command, jsonOutput bool
 	if plan.Variant != nil {
 		variant = plan.Variant.Name
 	}
-	code, err := a.Execute(ctx, plan, confirm, nil, execOutput{&stream, "stdout"}, execOutput{&stream, "stderr"}, func() {
+	code, err := a.Execute(ctx, plan, confirm, nil, capture.tee(execOutput{&stream, "stdout"}), capture.tee(execOutput{&stream, "stderr"}), func() {
+		capture.started()
 		started = true
 		stream.emit(execEvent{Type: "start", Project: plan.Project.Slug, Variant: variant, Dir: plan.Dir})
 		stream.mu.Unlock()
@@ -160,7 +191,9 @@ func runExec(ctx context.Context, a app.App, cmd *cobra.Command, jsonOutput bool
 		// Include truncation from any output that preceded the control-plane failure.
 		return 0, &streamFailure{err, stream.truncated}
 	}
-	result := execEvent{Type: "result", Origin: "child", ExitCode: &code, Truncated: &stream.truncated}
+	capture.finish(ctx, a, plan, code)
+	result := execEvent{Type: "result", Origin: "child", ExitCode: &code, Truncated: &stream.truncated,
+		RunID: capture.runID(), Artifacts: capture.artifacts, Warnings: capture.warnings}
 	stream.emit(result)
 	if stream.err != nil {
 		return code, app.Fail("output-failed", "could not write exec events")
@@ -183,16 +216,19 @@ const (
 )
 
 type execEvent struct {
-	Type      string     `json:"type"`
-	Project   string     `json:"project,omitempty"`
-	Variant   string     `json:"variant,omitempty"`
-	Dir       string     `json:"dir,omitempty"`
-	Data      string     `json:"data,omitempty"`
-	Encoding  string     `json:"encoding,omitempty"`
-	Origin    string     `json:"origin,omitempty"`
-	ExitCode  *int       `json:"exitCode,omitempty"`
-	Truncated *bool      `json:"truncated,omitempty"`
-	Error     *app.Error `json:"error,omitempty"`
+	Type      string         `json:"type"`
+	Project   string         `json:"project,omitempty"`
+	Variant   string         `json:"variant,omitempty"`
+	Dir       string         `json:"dir,omitempty"`
+	Data      string         `json:"data,omitempty"`
+	Encoding  string         `json:"encoding,omitempty"`
+	Origin    string         `json:"origin,omitempty"`
+	ExitCode  *int           `json:"exitCode,omitempty"`
+	Truncated *bool          `json:"truncated,omitempty"`
+	Error     *app.Error     `json:"error,omitempty"`
+	RunID     string         `json:"runId,omitempty"`
+	Artifacts []execArtifact `json:"artifacts,omitempty"`
+	Warnings  []string       `json:"warnings,omitempty"`
 }
 
 type execStream struct {

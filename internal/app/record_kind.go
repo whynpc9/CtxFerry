@@ -48,8 +48,8 @@ var recordKinds []recordKind
 
 func init() {
 	recordKinds = []recordKind{
-		projectKind, deviceRecordKind, providerKind, contextKind,
-		resourceKind, secretBindingRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
+		projectKind, deviceRecordKind, providerKind, artifactStoreRecordKind, contextKind,
+		resourceKind, secretBindingRecordKind, runRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
 	}
 }
 
@@ -103,10 +103,8 @@ func uniquenessKeys(r remoteRecord) []string {
 
 // snapshotCheck carries cross-record state while a snapshot is validated.
 type snapshotCheck struct {
-	workspace       workspaceFormat
-	files           map[string][]byte
-	runs            map[string]remoteRecord
-	artifactObjects map[string]bool
+	workspace workspaceFormat
+	files     map[string][]byte
 }
 
 func invalidCatalog() error {
@@ -486,6 +484,84 @@ var secretBindingRecordKind = recordKind{
 	}),
 }
 
+// exportArtifactKind publishes the shared records of an ADR 0005 kind. A
+// local-only record is an artifact still waiting for its upload, or a run
+// migrated from before ADR 0005 that none of its artifacts has published.
+func exportArtifactKind(kind string, valid func(remoteRecord, string) bool) func(x *snapshotExport) error {
+	return func(x *snapshotExport) error {
+		return x.eachRecord(kind, func(id, pid, raw string, body sql.NullString) error {
+			r, err := decodeRecord([]byte(raw))
+			if err != nil {
+				return err
+			}
+			if r.Policy.Storage == "local-only" {
+				return nil
+			}
+			projectOK := r.Scope.Kind == "workspace" && pid == "" || r.Scope.Kind == "project" && r.Scope.ID == pid && x.projects[pid]
+			if !validUUID(id) || r.ID != id || r.Kind != kind || !projectOK || r.WorkspaceID != x.conf.WorkspaceID ||
+				r.Policy.Storage != "shared" || body.Valid || !valid(r, x.conf.WorkspaceID) {
+				return Fail("invalid-reference", "shared "+kind+" has invalid metadata or Project dependency")
+			}
+			if _, exists := x.files[recordPath(id)]; exists {
+				return Fail("record-collision", "shared "+kind+" ID collides with another record")
+			}
+			if err = x.addJSON(recordPath(id), r.publishedEnvelope); err != nil {
+				return err
+			}
+			x.ops = append(x.ops, r.OperationID)
+			return nil
+		})
+	}
+}
+
+func validStoreRecord(r remoteRecord, workspace string) bool {
+	return r.Scope == (Scope{"workspace", workspace}) && r.ID == artifactStoreID(workspace) && r.Policy == (Policy{"shared", "reference"}) &&
+		validateArtifactStore(r.ArtifactStore) == nil
+}
+
+func validRunRecord(r remoteRecord, _ string) bool {
+	return r.Scope.Kind == "project" && r.Policy == (Policy{"shared", "full"}) && validRunSpec(r.Run)
+}
+
+func validArtifactRecord(r remoteRecord, _ string) bool {
+	return r.Scope.Kind == "project" && r.Policy == (Policy{"shared", "full"}) && validArtifactSpec(r.ID, r.Artifact, true)
+}
+
+var artifactStoreRecordKind = recordKind{
+	name:  artifactStoreKind,
+	table: "records",
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return strictJSON(payload, &r.ArtifactStore)
+	},
+	validate: func(r remoteRecord, s *snapshotCheck) error {
+		if !validStoreRecord(r, s.workspace.WorkspaceID) {
+			return invalidCatalog()
+		}
+		return nil
+	},
+	uniqueKey: func(remoteRecord) string { return artifactStoreKind },
+	install:   installEnvelope,
+	export:    exportArtifactKind(artifactStoreKind, validStoreRecord),
+}
+
+var runRecordKind = recordKind{
+	name:  runKind,
+	table: "records",
+	decode: func(r *remoteRecord, payload json.RawMessage, _ map[string]json.RawMessage) error {
+		return strictJSON(payload, &r.Run)
+	},
+	validate: func(r remoteRecord, s *snapshotCheck) error {
+		if !validRunRecord(r, "") {
+			return invalidCatalog()
+		}
+		return nil
+	},
+	install: installEnvelope,
+	export:  exportArtifactKind(runKind, validRunRecord),
+}
+
+// Artifact records reference their run softly: a run is recorded when exec
+// finishes, after artifacts captured during it.
 var artifactRecordKind = recordKind{
 	name:  artifactKind,
 	table: "records",
@@ -493,46 +569,13 @@ var artifactRecordKind = recordKind{
 		return strictJSON(payload, &r.Artifact)
 	},
 	validate: func(r remoteRecord, s *snapshotCheck) error {
-		p := r.Artifact
-		if r.Scope.Kind != "project" || r.Policy != (Policy{"shared", "reference"}) || !validArtifactPublication(p) {
+		if !validArtifactRecord(r, "") {
 			return invalidCatalog()
-		}
-		if prior, ok := s.runs[p.Run.ID]; ok && (prior.Scope != r.Scope || prior.Artifact.Run != p.Run) {
-			return invalidCatalog()
-		}
-		s.runs[p.Run.ID] = r
-		if p.Omitted == "" {
-			b, ok := s.files[p.objectPath()]
-			if !ok || int64(len(b)) != p.Size || excludedArtifactBytes(b) {
-				return invalidCatalog()
-			}
-			s.artifactObjects[p.objectPath()] = true
 		}
 		return nil
 	},
-	install: func(ctx context.Context, c *sql.Conn, _ map[string][]byte, r remoteRecord) error {
-		return installArtifactPublication(ctx, c, r)
-	},
-	exportIdentity: true,
-	export: func(x *snapshotExport) error {
-		return x.eachRecord(artifactKind, func(id, pid, raw string, body sql.NullString) error {
-			r, err := decodeRecord([]byte(raw))
-			if err != nil {
-				return err
-			}
-			if !validUUID(id) || r.ID != id || r.Kind != artifactKind || r.Scope != (Scope{"project", pid}) ||
-				!x.projects[pid] || r.WorkspaceID != x.conf.WorkspaceID || r.Policy != (Policy{"shared", "reference"}) ||
-				!validArtifactPublication(r.Artifact) || body.Valid {
-				return Fail("invalid-reference", "shared artifact has invalid metadata or Project dependency")
-			}
-			if _, exists := x.files[recordPath(id)]; exists {
-				return Fail("record-collision", "shared artifact ID collides with another record")
-			}
-			x.files[recordPath(id)] = []byte(raw)
-			x.ops = append(x.ops, r.OperationID)
-			return nil
-		})
-	},
+	install: installEnvelope,
+	export:  exportArtifactKind(artifactKind, validArtifactRecord),
 }
 
 func installSkillKind(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error {

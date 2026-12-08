@@ -1,9 +1,9 @@
 # Glossary
 
-Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Resource, SecretBinding, Provider, Device, Skill, Artifact) are defined in `PRD.md` and `docs/content/`. [ADR 0003](docs/adr/0003-private-agents-overlay-and-minimal-execution.md) records the current model, building on [ADR 0002](docs/adr/0002-profile-environments-and-topology.md).
+Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Resource, SecretBinding, Provider, Device, Skill, Artifact) are defined in `PRD.md` and `docs/content/`. [ADR 0003](docs/adr/0003-private-agents-overlay-and-minimal-execution.md) records the current model, building on [ADR 0002](docs/adr/0002-profile-environments-and-topology.md); [ADR 0005](docs/adr/0005-artifact-store-and-hosted-reports.md) moves artifacts to Cloudflare R2.
 
 **Record kind**
-A type of published record (`project`, `device`, `provider`, `context`, `resource`, `secret-binding`, `artifact`, `skill-pin`, `skill-group`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
+A type of published record (`project`, `device`, `provider`, `artifact-store`, `context`, `resource`, `secret-binding`, `run`, `artifact`, `skill-pin`, `skill-group`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
 
 **Sync backend**
 The seam between the sync protocol and the private remote (`syncBackend` in `internal/app/sync_backend.go`). It owns every Git and GitHub operation in a sync round. Production uses managed Git; package tests use an in-memory remote.
@@ -70,3 +70,19 @@ A Resource's single credential-free `endpoint`, such as `mysql://root@127.0.0.1:
 **Endpoint override**
 A device-local full URI that replaces a Resource's endpoint on that device (`resource override`, table `resource_overrides`). Children that inherit the parent's endpoint follow it. It is never a network route or proxy.
 _Avoid_: route.
+
+**Artifact store**
+The Workspace's Cloudflare R2 configuration (record kind `artifact-store`): the blob bucket, provider references to the R2 credentials, the optional report site and the optional age recipient. Artifact bytes live there, never in the sync repository.
+
+**Bundle**
+The immutable set of files one artifact holds. Its **tree manifest** (paths, sizes, SHA-256 digests, media types) is itself a blob; the artifact record stores only the tree's hash, object key, file count and total size.
+
+**Upload-first publication**
+An artifact record stays `local-only` with upload state `queued` until its blobs, tree and site pages are stored; only then does its policy become `shared` and the record enter the sync outbox. Another device never sees a record whose bytes are missing.
+_Avoid_: share, publish preview (the retired Git payload flow).
+
+**Report site**
+The second R2 bucket, served on a custom domain behind Cloudflare Access, that holds rendered pages of unencrypted reports and results (`r/<id>/…`, `p/<project>/…`). CtxFerry publishes to it only after an anonymous request to its canary is refused.
+
+**Run**
+One `exec --run` execution with its provenance (record kind `run`). Artifacts reference runs softly: a run may arrive after the artifacts captured inside it.

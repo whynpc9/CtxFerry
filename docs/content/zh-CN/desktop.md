@@ -84,11 +84,11 @@ Catalog 将四种工具连接到显式的已订阅 Project 范围：
 - **Resources & endpoints：**每个 Resource 的共享服务 URI、此设备使用的端点及其来源、属性、可在 env 中使用的模板字段，以及此设备端点覆盖的编辑器。应用从不探测服务。
 - **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 env 或变体；新建绑定；以及此设备上独立的身份验证、条目可读性和端点检查。Secret 值绝不会进入草稿、结果或复制的命令。
 - **Skills：**已批准 pin、安装回执、候选项选择、安装/更新/回滚/恢复预览，以及逐文件 diff。发生漂移的文件同时提供 installed-to-local 漂移和 installed-to-candidate 比较。漂移在协调并重新扫描前会阻止确认。
-- **Run artifacts：**运行/来源/内容筛选、来源信息、完整摘要、内容可用性和仅元数据说明。可用字节可以验证并导出为新文件。
+- **Artifacts：**按类型、运行和存储状态筛选，显示运行的来源信息，并可在浏览器中打开托管报告、打开本地副本、把校验过的文件包下载到新文件夹，或上传仍在本设备上的 Artifact。
 
 设备级 Skill catalog 在没有 Project 时仍可使用。从 Project 进入的相关链接会自动提供其 ID，Back 恢复来源 Project 区域和选择。
 
-![Catalog 显示 atlas-api 的 Resources and endpoints、Credential bindings、Skills 和 Run artifacts](../assets/desktop-catalog.png)
+![Catalog 显示 atlas-api 的 Resources and endpoints、Credential bindings、Skills 和 Artifacts](../assets/desktop-catalog.png)
 
 *选择 atlas-api 后，Catalog 在该 Project 范围内打开每个工具。*
 
@@ -104,7 +104,7 @@ Sync 有三个区域：
 - **Queue** 按稳定记录 ID 筛选 All、Conflicts、Blocked 和 Waiting 记录。检查修订证据、阻塞原因以及 Written / Read back / Published 状态。Conflicts 打开比较视图。
 - **Backup** 在写入前检查来源/预检证据、新的绝对目标路径、固定数据范围、可选的本地数据、明文暴露和确认声明。
 
-首次发布前，检查远程仓库可达且为私有，然后选择 **Review export…**。应用调用核心的真实预览操作，并显示其路径、大小和 SHA-256 摘要。另外检查原始共享文档和 Artifact Payload，排除粘贴进去的 Secret。最终 `ctxferry sync init --preview <id>` 交接命令只在分支不存在时创建配置分支；已推送历史无法召回。
+首次发布前，检查远程仓库可达且为私有，然后选择 **Review export…**。应用调用核心的真实预览操作，并显示其路径、大小和 SHA-256 摘要。另外检查原始共享文档，排除粘贴进去的 Secret。最终 `ctxferry sync init --preview <id>` 交接命令只在分支不存在时创建配置分支；已推送历史无法召回。
 
 如果首次发布丢失确认，Repository 会复用原始预览 ID。对于结果不确定的常规推送，它提供 `ctxferry sync` 一次性协调。Backup 和 Conflict 会保持锁定，直到 Refresh 确认日志已清除并重新读取已确认提交。
 
@@ -120,7 +120,7 @@ Sync 有三个区域：
 
 ## Backup 内容和恢复
 
-每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。选择 local-only 选项后，还会包含 `device` 作用域及其他仅限本机的 Context、Checkout 绑定、端点覆盖、订阅、运行记录和可用 Artifact 字节。
+每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。选择 local-only 选项后，还会包含 `device` 作用域及其他仅限本机的 Context、Checkout 绑定、端点覆盖、订阅，以及尚未进入 Artifact 存储的 Artifact。
 
 Provider 持有的凭据值、Provider 会话、Git 身份验证和执行信任绝不包含在内。Skill 安装回执和已安装 Skill 文件也被排除。
 

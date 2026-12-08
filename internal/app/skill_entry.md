@@ -40,6 +40,19 @@ Retrieve only what the work needs. Add `--sync` to a query when the context may 
 
 Secret values are delivered only to the child process, and CtxFerry replaces them with `[REDACTED]` in the output it forwards. Never print, echo, encode, write to files, or copy secret values into your context, and never pass them as command arguments.
 
+## Keep reports, results and traces as artifacts
+
+Artifacts hold work products that do not belong in Git: reports, validation results, traces and logs, and fixtures. They sync through the user's object store, so work can continue on another device.
+
+- Publish a report (a `.md` or `.html` file, or a directory with one) with `ctxferry artifact add <path> --kind report --summary "<one line>" --json`. `data.artifact.url` is a browser link when the store hosts pages; give it to the user. Markdown is rendered to HTML.
+- Run an experiment or a validation with `ctxferry exec --json --run --label <name> --collect 'out/**/*.json' <program> [args...]`. Repeat `--collect <glob>` for more files, and add `--capture-output` to keep the redacted output as a trace. The result event carries `runId` and the stored `artifacts`. A failing exit still records the run and collects files.
+- Inside such a run, `ctxferry artifact add <path>` attaches to it through `CTXFERRY_RUN_ID`.
+- Use a fixture with `--artifact k=<name>`: the child receives `CTXFERRY_ARTIFACT_K`, the path of a temporary copy.
+- Find earlier work with `ctxferry artifact list --json --latest` (add `--kind <kind>` to narrow it) and `ctxferry run list --json`; read it with `ctxferry artifact pull <name> --to <dir>` or `ctxferry artifact open <name>`.
+- Never put secret values in an artifact: they are stored as written.
+
+When an upload fails, `artifact add` and `exec` still succeed and keep the artifact on this device; they report a warning. `ctxferry sync` retries it.
+
 ## When a human must act
 
 Stop on a handoff error. Report its code and message, and the variant when known. Ask the human to take the action below, and leave approval and configuration changes to them. Env, variants, Resources and SecretBindings belong to the Project. Provider logins, endpoint overrides, trust and grants are local to the device.
@@ -57,6 +70,9 @@ Stop on a handoff error. Report its code and message, and the variant when known
 | `binding-missing` | bind the secret the env references: `ctxferry secret bind <alias> --from <uri>` |
 | `secret-unavailable` | check the provider entry and the account's access to it, then rerun `ctxferry secret status --json` |
 | `credential-storage-unavailable` | restore access to this device's secure credential store |
+| `artifact-store-missing` | configure the object store: `ctxferry artifact store set` |
+| `artifact-store-denied`, `artifact-store-unreachable` | check the store with `ctxferry artifact store check` |
+| `encryption-unavailable` | make the age identity readable on this device (`ctxferry artifact store show`) |
 | `migration-required` | upgrade the local catalog (`ctxferry context show` once) or, when the upgrade stops, resolve what `ctxferry doctor` reports |
 
 For anything else unexpected, run `ctxferry doctor --json` and include its failing checks in your report.

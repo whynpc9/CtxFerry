@@ -119,12 +119,15 @@ func TestV14MigrationStartsWithoutApprovals(t *testing.T) {
 func TestV17AddsAutoExecRules(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	db, e := Open(ctx, root, true)
+	if e := CreateLegacy(ctx, root, 16, ""); e != nil {
+		t.Fatal(e)
+	}
+	db, _, e := openCatalog(ctx, Path(root), "rw")
 	if e != nil {
 		t.Fatal(e)
 	}
 	for _, stmt := range []string{"INSERT INTO projects(id,slug,created_at) VALUES('id','slug','time')",
-		"ALTER TABLE projects DROP COLUMN auto_exec", "PRAGMA user_version=16"} {
+		"ALTER TABLE projects DROP COLUMN auto_exec"} {
 		if _, e = db.ExecContext(ctx, stmt); e != nil {
 			t.Fatal(stmt, e)
 		}
@@ -139,7 +142,7 @@ func TestV17AddsAutoExecRules(t *testing.T) {
 	defer db.Close()
 	var version int
 	var rules string
-	if e = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); e != nil || version != 17 {
+	if e = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); e != nil || version != SchemaVersion {
 		t.Fatal(version, e)
 	}
 	if e = db.QueryRowContext(ctx, "SELECT auto_exec FROM projects").Scan(&rules); e != nil || rules != "[]" {

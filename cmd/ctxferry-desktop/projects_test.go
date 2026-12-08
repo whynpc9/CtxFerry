@@ -164,7 +164,7 @@ func TestProjectManagementLinksUseRegisteredRoutes(t *testing.T) {
 	for _, tc := range []struct{ page, tab, action string }{
 		{pageFleet, "Resources", "Open Resources & endpoints"},
 		{pageSkills, "Skills", "Open Skills"},
-		{pageArtifacts, "Artifacts", "Open Run artifacts"},
+		{pageArtifacts, "Artifacts", "Open Artifacts"},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			ctx := t.Context()

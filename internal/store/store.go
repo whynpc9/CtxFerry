@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 17
+const SchemaVersion = 18
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 15 {
+	if version < 1 || version > 17 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -53,12 +53,25 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 			return err
 		}
 	}
-	if version == 15 {
+	if version >= 15 {
 		// An empty catalog needs no data conversion between the two parts.
 		for _, script := range []string{profileSchema, profileCleanupSchema} {
 			if _, err = db.ExecContext(ctx, script); err != nil {
 				return err
 			}
+		}
+	}
+	if version >= 16 {
+		for _, script := range []string{overlaySchema, overlayCleanupSchema} {
+			if _, err = db.ExecContext(ctx, script); err != nil {
+				return err
+			}
+		}
+	}
+	if version >= 17 {
+		// overlaySchema already creates Projects as this build stores them.
+		if _, err = db.ExecContext(ctx, "PRAGMA user_version=17"); err != nil {
+			return err
 		}
 	}
 	_, err = db.ExecContext(ctx, data)
@@ -146,6 +159,11 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 18 {
+		if err = migrateV18(ctx, db); err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
 }
 
@@ -176,6 +194,60 @@ func migrateV17(ctx context.Context, db *sql.DB) error {
 		return err
 	})
 }
+
+// migrateV18 applies ADR 0005: artifact bytes move to the object store and
+// artifacts, runs and the store become records. The registered migration
+// turns local registrations into bundles waiting for upload.
+func migrateV18(ctx context.Context, db *sql.DB) error {
+	return Write(ctx, db, func(c *sql.Conn) error {
+		var v int
+		if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > schemaVersion {
+			return ErrUnsupportedSchema
+		}
+		if v >= 18 {
+			return nil // Another process upgraded the catalog first.
+		}
+		if _, err := c.ExecContext(ctx, artifactStoreSchema); err != nil {
+			return err
+		}
+		if migrate := Migrations[18]; migrate != nil {
+			if err := migrate(ctx, c); err != nil {
+				return err
+			}
+		}
+		_, err := c.ExecContext(ctx, artifactStoreCleanupSchema)
+		return err
+	})
+}
+
+// artifactStoreSchema holds this device's upload state. Records hold the
+// artifacts themselves; blobs live in the cache directory.
+const artifactStoreSchema = `
+CREATE TABLE artifact_uploads (
+  artifact_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL CHECK(state IN ('local','queued','stored')),
+  error TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE artifact_pins (
+  artifact_id TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  PRIMARY KEY(artifact_id,sha256)
+);
+CREATE INDEX artifact_pins_hash ON artifact_pins(sha256);
+CREATE TABLE artifact_site_checks (
+  url TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+);`
+
+const artifactStoreCleanupSchema = `
+DROP TABLE artifact_observations;
+DROP TABLE artifacts;
+DROP TABLE artifact_runs;
+PRAGMA user_version=18;`
 
 // migrateV16 applies ADR 0003: Project env and variants replace Profiles and
 // layered configuration, named providers become their own records, and a

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -57,6 +59,24 @@ func main() {
 		fmt.Fprint(os.Stdout, strings.Repeat("<\x00", 100000))
 		fmt.Fprint(os.Stderr, strings.Repeat("noise", 20000))
 		os.Exit(23)
+	case "write":
+		// write <path> <content> <exit>: leave a result file, then exit.
+		if err := os.MkdirAll(filepath.Dir(os.Args[2]), 0700); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(os.Args[2], []byte(os.Args[3]), 0600); err != nil {
+			panic(err)
+		}
+		fmt.Println("wrote", os.Args[2])
+		code, _ := strconv.Atoi(os.Args[4])
+		os.Exit(code)
+	case "cat":
+		// cat <variable> <path>: print a file below the directory a variable names.
+		data, err := os.ReadFile(filepath.Join(os.Getenv(os.Args[2]), os.Args[3]))
+		if err != nil {
+			panic(err)
+		}
+		os.Stdout.Write(data)
 	case "inspect":
 		data, err := os.ReadFile("fixture-location")
 		if err != nil {

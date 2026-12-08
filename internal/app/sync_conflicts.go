@@ -266,7 +266,7 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 		if blocked[o.id] == "" {
 			selected = append(selected, o)
 			r, _ := decodeRecord(o.proposed)
-			for _, path := range r.ordinaryObjectPaths() {
+			for _, path := range r.publishedObjectPaths() {
 				if b, ok := local[path]; ok {
 					f[path] = b
 				}
@@ -588,21 +588,6 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 				return e
 			}
 		}
-		if r.Kind == artifactKind && take == "local" && !r.Deleted && r.Artifact.Omitted == "" {
-			p := r.Artifact
-			if _, exists := f[p.objectPath()]; !exists {
-				data, err := a.readLocalArtifactBytes(p)
-				switch {
-				case err != nil:
-					p.Omitted = "payload-unavailable"
-				case excludedArtifactBytes(data):
-					p.Omitted = "excluded-format"
-				default:
-					f[p.objectPath()] = data
-				}
-				r.Payload = p
-			}
-		}
 		if e = applyExplicit(ctx, c, f, r.publishedEnvelope, remote, epoch); e != nil {
 			return e
 		}
@@ -749,9 +734,6 @@ func (a App) ChangeDeletion(ctx context.Context, id, revision, commit string) (S
 		if e != nil {
 			return e
 		}
-		if e := addConfirmedArtifactObjects(f, base); e != nil {
-			return e
-		}
 		r, e := decodeRecord(f[recordPath(id)])
 		if e != nil || r.Kind != "context" {
 			return Fail("document-not-found", "shared document not found")
@@ -848,7 +830,7 @@ func retainDeferredRecords(ctx context.Context, c *sql.Conn, files map[string][]
 		}
 		if n == 0 {
 			files[path] = b
-			for _, object := range r.ordinaryObjectPaths() {
+			for _, object := range r.publishedObjectPaths() {
 				var data []byte
 				if e := c.QueryRowContext(ctx, "SELECT data FROM sync_baselines WHERE path=?", object).Scan(&data); e != nil {
 					return e
