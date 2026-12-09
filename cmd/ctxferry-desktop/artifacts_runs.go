@@ -38,6 +38,7 @@ func (d *desktop) enterRuns(project, selected string, refresh bool) {
 	}
 	if project != r.project || refresh || !r.loaded && !r.loading {
 		if project != r.project {
+			r.runs, r.produced, r.byID, r.projects, r.loaded = nil, nil, nil, nil, false
 			r.selected, r.editing, r.noteErr, r.noteDone = selected, "", nil, ""
 		}
 		r.project = project
@@ -92,7 +93,7 @@ func (d *desktop) loadRuns() {
 func (d *desktop) runsView(c *ui.Context, embedded bool) {
 	r := &d.runs
 	switch {
-	case r.loading && !r.loaded:
+	case r.loading:
 		muted(c, "Reading runs…")
 		return
 	case r.err != nil:

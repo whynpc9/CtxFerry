@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
@@ -42,6 +43,24 @@ func TestArtifactPageNoteExplainsMissingPages(t *testing.T) {
 			t.Errorf("%+v: %q, want a distinct note with %q", tc.item, got, tc.want)
 		}
 		seen[got] = true
+	}
+}
+
+func TestLibraryWaitsForTheRoutedVersion(t *testing.T) {
+	prior, other, target := app.Artifact{ID: "old"}, app.Artifact{ID: "other"}, app.Artifact{ID: "target"}
+	prior.Name, other.Name, target.Name = "old", "other", "target"
+	d := desktop{artifacts: artifactsState{
+		items: []app.Artifact{prior}, selected: target.ID, reveal: target.ID,
+		kind: allKinds, state: allStates, limit: 12, loading: true, loaded: true,
+	}}
+	window := ui.NewTester(func(c *ui.Context) { d.libraryView(c, false) }, 1280, 900)
+	if _, ok := window.Access("Delete this version…"); ok || d.artifacts.selected != target.ID {
+		t.Fatal("Library exposed an action or changed selection before loading the routed version")
+	}
+	d.artifacts.items, d.artifacts.loading = []app.Artifact{other, target}, false
+	window.Frame()
+	if d.artifacts.selected != target.ID {
+		t.Fatalf("Library selected %q, want %q", d.artifacts.selected, target.ID)
 	}
 }
 

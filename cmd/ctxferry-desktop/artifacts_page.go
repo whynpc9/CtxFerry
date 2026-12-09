@@ -107,6 +107,8 @@ func (d *desktop) enterLibrary(project, run, selected string, refresh bool) {
 	}
 	if project != a.project || refresh || !a.loaded && !a.loading {
 		if project != a.project {
+			a.items, a.projects, a.loaded = nil, nil, false
+			a.reveal = selected
 			a.selected, a.deleting, a.deleted, a.actionErr, a.done, a.warning = selected, "", nil, nil, "", ""
 		}
 		a.project = project
@@ -196,7 +198,7 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 		d.deleteReceiptView(c, *a.deleted)
 	}
 	switch {
-	case a.loading && !a.loaded:
+	case a.loading:
 		muted(c, "Reading artifacts…")
 		return
 	case a.err != nil:
