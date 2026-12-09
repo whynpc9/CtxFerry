@@ -5,9 +5,9 @@
     "title": "Workspace readiness: catalog needs migration (17 → 18)",
     "destination": "Shell gate",
     "dataState": "snapGate Mon 5 Oct 09:41; schema 17 catalog, this build reads 18; destinations disabled; writes, checks and Backup locked; migrate handoff; other readiness states listed",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "1f03fcfc9a7ff33e932ac15bd4017456b36f72dbb1b67ed0ca74ba4494dac22d"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "969965e4d4eb3c8bfb162fb367aea0bad9ca11665759cedc5b18ab034044e358"
   },
   {
     "id": "02",
@@ -15,9 +15,9 @@
     "title": "Home: mixed Attention list",
     "destination": "Home",
     "dataState": "snapNow today 14:05; Attention 5 items: Sync 1 conflict, Trust atlas-api · staging, Artifacts queued upload error + site unverified, This device shims disabled; subdued Sync line: 2 records in the outbox, not yet published, Queue · Waiting, not counted or badged; Recent reports 5; Bound Projects 2 Checkouts",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "26c157360b63df8ef12264f7246d8b9977227d98c32a24940225eef2048d557d"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "ca3f55cbee162ea87695506f29c2fc3ff374bdc070b812b2089209a98b1aa270"
   },
   {
     "id": "03",
@@ -25,9 +25,9 @@
     "title": "Home: nothing needs attention",
     "destination": "Home",
     "dataState": "snapClear today 17:36; empty Attention names the last read; uploads published; trust enabled; shims 2 of 2 routed; site protected 17:21",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "5c577314bd53a96ba67231e7c95825536f35b6e0d876fcd072cf05f6444e5bc3"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "76e3c2cc4b7a8a4a5e9888a4d9c8fab86429c35a2e899683b1b3100b811cf427"
   },
   {
     "id": "04",
@@ -35,9 +35,9 @@
     "title": "Project list: subscribed and not subscribed",
     "destination": "Projects",
     "dataState": "snapNow; atlas-api (2 Checkouts, 1 attention), atlas-web (no Checkout here), billing-worker not subscribed and selected with project subscribe handoff",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "9449f30b3129f526d521c2e9bf6cb1e902182fd9df66a634c9dccebb8225d882"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "51105ccd2fa1256bf4b4cd15ebf2cb6f7175a0f081f9584c9c3dd569b09b4063"
   },
   {
     "id": "05",
@@ -45,9 +45,9 @@
     "title": "Project · Overview",
     "destination": "Projects",
     "dataState": "snapNow; atlas-api identity, linked atlas-web not checked out, 2 Checkouts: ~/code/atlas-api staging/preview → staging (needs review), ~/code/atlas-api-main main → no variant (not enabled: persistent password binding, reachable through exec --use; shown here, not on Home)",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "6aab64124e7cb8cc3467490550c6b87de922f7a67249ec4f0922ec38e3f01c7e"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "ba5de7bca7e27824696b9336a05883a303e83e66e23339b7285e42660e1c17d4"
   },
   {
     "id": "06",
@@ -55,9 +55,9 @@
     "title": "Project · Environment: trust changed by a rule",
     "destination": "Projects",
     "dataState": "snapNow, opened from Home's Trust item (Back to Home); base env, variant staging applies by branch, rule dotnet test not routed (shims disabled), trust execution-definition-changed: autoExec; every env entry, variant and rule has quiet Edit… and Remove… row actions",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "061de05ec6028c64b369ea65b6a16a50c164e5e55597e8f48ac1341d2a8d319a"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "f4b57be1cc3c19222fb72af29388451d950ffdc551a46eb6e83d5a74937f161e"
   },
   {
     "id": "07",
@@ -65,9 +65,9 @@
     "title": "Environment: add-rule review",
     "destination": "Projects",
     "dataState": "snapRule today 14:01; rule dotnet test validated; review: matches / does not match, every variant affected, trust on every device, shims disabled here, publication; the core gives auto-exec writes no preview token",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "55843c0603bac4a0b48c18fd2b46bd21d403e417ab981282ef5e86130f01e69c"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "b433845de0f6c0175335d50828f8ea3cdb337aaa8dc68b0756ae1dacf9f82d8f"
   },
   {
     "id": "08",
@@ -75,9 +75,9 @@
     "title": "Environment: rule receipt and shim refresh outcome",
     "destination": "Projects",
     "dataState": "snapRuleSaved today 14:02:31; Written 14:02:30 / Read back 14:02:31 / Sync queued, in the outbox; shim refresh reported separately: not run, shims disabled; trust now changed",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "ec649be33baf9e8f8228ed05f8649d9824815091f16aada0f79005b861ab0491"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "8a0362696f1a9607f8cf10edf6a4ea4b3897438f6520c8049bb2ba5c5633532e"
   },
   {
     "id": "09",
@@ -85,9 +85,9 @@
     "title": "Trust handoff for staging, with confirm-each-run grant",
     "destination": "Projects",
     "dataState": "snapNow; Back to Environment; changed field autoExec; staging delivers PGPASSWORD (persistent) and STRIPE_KEY (confirm-each-run); trust preview / enable --preview in /home/dev/code/atlas-api; trust grant \u003ctoken\u003e",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "47d43aceffc9743e59c949799d20c87b08bb875d34b277941dc0a7dc384d3109"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "e93d5efccbb1ded4b445860b9b8fb78c80c092cf56d2de8626590c1344f19a61"
   },
   {
     "id": "09b",
@@ -95,9 +95,9 @@
     "title": "Environment: a rule synced from another device",
     "destination": "Projects",
     "dataState": "snapCurl today 16:12; latest atlas-api revision 2c7d9e14 written on studio-mac, read with sync commit 3b95c07, adds rule curl; trust enabled 14:38 now changed: dotnet test → curl, dotnet test; decide: enable (each run is then approved before any secret resolves, because STRIPE_KEY is confirm-each-run: a terminal prompt or a trust grant, otherwise approval-required and nothing delivered) or remove the rule",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "a446e459d836d6cd273ddc549b376b401490ff683d2ad5c335ec5d5e29f978da"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "534187d38be36ff16831de2041e90956996ccf487c4f1f8c0642660b6a32a984"
   },
   {
     "id": "10",
@@ -105,9 +105,9 @@
     "title": "Project · Context with injection preview",
     "destination": "Projects",
     "dataState": "snapShims today 14:44; 8 documents visible to ~/code/atlas-api in 5 scopes, 3 on this device only (device overlays local-notes and proxy-setup apply to all Projects here), 1 in conflict; exact output of context inject in a scroll panel, scrolled to ## CtxFerry (line 23 of 49): header comment, 5 overlays, then the block as injectionFacts renders it; Outline is a separate view",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "317c9c37561522299695b815c1cc298afe0af269d49bed35e2fdec092b0772eb"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "6da12e25111269d95fb8d21af5a62d2e09363ae800550bf28eaa9d2a0ed52c03"
   },
   {
     "id": "11",
@@ -115,9 +115,9 @@
     "title": "Context: overlay review, Applies to vs Readable by",
     "destination": "Projects",
     "dataState": "snapShims; new overlay gpu-bench in tag:backend; Applies to Projects tagged backend; Readable by anyone with access to the sync repository as plaintext; injection order; device scope hint",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "e25e09564b5d4360540d41b05efbe4f8058c2b7c727889f9f10bad35c61bd443"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "0f55396a5a47d6edb3fb39c2e4318b0646baf8f82f0dfcd311abe3e6b0e5ee09"
   },
   {
     "id": "12",
@@ -125,9 +125,9 @@
     "title": "Project · Resources: endpoint origin and override",
     "destination": "Projects",
     "dataState": "snapNow; opened from This device · Endpoint overrides (Back); postgres-primary shared URI replaced on legion-pc by an endpoint override; child reporting follows; template fields; no probe",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "afadf7c2693204aca76d253ff4ff0435724b0f1ac4d64e3c7b17f891bd869915"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "a6e78e972fd67e27f74e4950608b9617b64998ee598f12558d8723b8fff0e3d3"
   },
   {
     "id": "13",
@@ -135,9 +135,9 @@
     "title": "Project · Credentials: session and entry checks",
     "destination": "Projects",
     "dataState": "snapNow; bindings password (persistent) and stripe-test (confirm-each-run, standalone); password: session signed in, entry readable, trust needs review, endpoint override, each separate; team-bw provider login handoff",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "d35c951a5367359c8a475c45bb0cac1371497495c9d6d69368f8944c0d66c5bb"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "92329caf6f0ec55fabef1332aaea7fa713b94f519af08047b6d1fb1c66ab6246"
   },
   {
     "id": "14",
@@ -145,9 +145,9 @@
     "title": "Project · Runs \u0026 artifacts: empty, with capture handoffs",
     "destination": "Projects",
     "dataState": "snapEmpty Tue 6 Oct 09:30, before the first run of atlas-api; artifact add creates an artifact and no run; exec --run --capture-output --collect creates a run, a trace and a result; both in /home/dev/code/atlas-api",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "9f609b34bb64e02ee117fc3ded42b1fb38b0a230998a4b601420c338bf836022"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "4ed3523bac7b6acfe7edeea6341987f7cfc2736e212d32e27b4248af385d3dd0"
   },
   {
     "id": "15",
@@ -155,9 +155,9 @@
     "title": "Artifacts · Library across Projects, with inspector",
     "destination": "Artifacts",
     "dataState": "snapNow; 9 newest versions across atlas-api and atlas-web: stored + hosted report, queued, failed-run result, trace (no hosted page for its kind), local trace, encrypted, fixture, stored without page, local report with a local-only run (the core records no reason it is local); architecture-review selected, its inspector shows Newest of 3 with History",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "7113b989829bebd6b786c6363c4209ee496fcd30e966d266187731ccbd395d95"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "b5a3ef56426897b480a95e7d2d4fe62a7f6b69516d24cf8c4165d7797bfbf23b"
   },
   {
     "id": "16",
@@ -165,9 +165,9 @@
     "title": "Library: a stored version without a page",
     "destination": "Artifacts",
     "dataState": "snapNow; migration-plan (atlas-web) stored, URL empty: row reads No hosted page; inspector says the site was missing or not confirmed private when this version was uploaded and a page needs a new capture after a passing check; pull and add again handoff",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "fd0c75bd63a846af35033155835e6a2541f1edfbfe1467123d4e1dd1173ea1b2"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "bc61afc159b6c433ae5618983494bfc5e3aa7783c64eb0487e26949d87c4c586"
   },
   {
     "id": "17",
@@ -175,9 +175,9 @@
     "title": "Artifacts · Runs with provenance",
     "destination": "Artifacts",
     "dataState": "snapNow; latency-bench today 11:04 exit 1, dirty, variant staging, uses postgres-primary, fixture input bench-dataset (cross-link), summary, 2 produced artifacts",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "3b45b4986c0ec08fa7636ece24ec6248d385157d622f0cd2f4fe3f9bfb94256c"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "6c9a3a566fde18c9e7734f0fbeca07cb0247b5ecd9afb7b6178b1022c3e0afef"
   },
   {
     "id": "18",
@@ -185,9 +185,9 @@
     "title": "Artifacts · Uploads: queued with error and two local",
     "destination": "Artifacts",
     "dataState": "snapNow; every row names its version as name@id-prefix; release-checklist@92e6b1c4 queued with its stored last error (could not upload a blob: context deadline exceeded; no time is recorded for it), Upload now / Upload all queued; perf-baseline (linked local-only run) and agent-session-1208 local, one Upload… each, no bulk action",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "586232873e97d2c1c233b37343a49b41731ee80a1d9438b20ee7bb6876f5af48"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "d38aac42e8c1c4052a78c805641aa1331eac0494e6dbf1bf6fd12d10848c5794"
   },
   {
     "id": "19",
@@ -195,9 +195,9 @@
     "title": "Uploads: review uploading one local report",
     "destination": "Artifacts",
     "dataState": "snapNow; perf-baseline@f3d27a90 leaves this device; bytes to R2 unencrypted; record syncs; linked run b14f0a6e becomes shared, with its command, summary and provenance; agent-session-1208 stays",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "288576eb767ebb680a6426cbcee3006fff34c2deb0e3b51bf4788f4bfdd82f21"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "be1544d159485c5fc6ec25f4895e05a0ed7f09aa8e5850587888859e021b2642"
   },
   {
     "id": "20",
@@ -205,9 +205,9 @@
     "title": "Uploads: receipt naming the run now shared",
     "destination": "Artifacts",
     "dataState": "snapUploaded today 14:26; perf-baseline@f3d27a90 stored 14:26:04, site check protected 14:26:03, hosted page live; Sync queued: run b14f0a6e now shared and queued with the artifact; 2 still not stored",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "fdc00ad0b8f5b3f51c585ea8b83060b2386e99d69ffbd8a7a36de7cefb750952"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "9abd3ddfb7f77c1e3ffa0618c9d9c1369c5a025f1085378e64e9c1d579c3509b"
   },
   {
     "id": "21",
@@ -215,9 +215,9 @@
     "title": "Artifacts · Store: configured, site check public",
     "destination": "Artifacts",
     "dataState": "snapStoreSet Mon 5 Oct 10:41; store set from the CLI; Check now: blob bucket ok, site public, identity readable; 1 problem shown in the core wording; Access setup as recommended remediation",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "c20fdd5fd1e52f23adda1fef24597bb1a126d886edf457d94d59151944cfe6b4"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "d45db03423b048522dd80640226270230374c379d7d69ea7536bf456ec6e4bb3"
   },
   {
     "id": "22",
@@ -225,9 +225,9 @@
     "title": "Artifacts · Store: not configured",
     "destination": "Artifacts",
     "dataState": "snapNoStore Mon 5 Oct 10:14; artifact-store-missing; artifact store set handoff with placeholders, including --encryption-recipient and --encryption-identity-from and no --encrypt-by-default, so filled in it yields frame 21; provider add, then provider login, each with its own copy action",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "28ec08634cb86ecc664502a09bdcfee9aff55fd04e6db5cd05ff8f7e68725203"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "6ef6b5da5a7b0fb26a986b7f146b085cbfaf7c9bb17eff8ee106673d68e5704d"
   },
   {
     "id": "23",
@@ -235,9 +235,9 @@
     "title": "Artifacts · Retention: prune disabled for All Projects",
     "destination": "Artifacts",
     "dataState": "snapNow; Project All Projects, kind trace, older than 30 days; Preview prune disabled with the reason; gc handoff",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "6a7681b9a04836b4f6a0513144296fb13df4f95839c9eeb97d975aec62081a49"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "b71fb7972965af753ee93d42e918055fa473fc555b23d8953537310024ace2d2"
   },
   {
     "id": "23b",
@@ -245,9 +245,9 @@
     "title": "Retention: prune preview for atlas-api",
     "destination": "Artifacts",
     "dataState": "snapPreview today 14:28; atlas-api traces before 8 Nov 14:28: 12 versions, 3.1 GB across them; Delete these 12 against token 7c1e93a4; staleness rule",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "7e21364286faef9c3a0d7f8e5343453359fd3a52f007676ea65cf694d70b07d9"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "7b55e161a68590dbf78f1acadea8ff24cb19369afbc903b3cbf0d868583efcf5"
   },
   {
     "id": "24",
@@ -255,9 +255,9 @@
     "title": "Retention: prune receipt, no pages to remove",
     "destination": "Artifacts",
     "dataState": "snapPruned today 14:31; 12 traces deleted one by one; 3.1 GB across the deleted versions; no hosted pages to remove (traces never get one), no warnings; Deleted / Read back / Sync queued; gc dry run, then apply",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "98ebf68a9271f261425a0fce4f590f66d7c4263655b6a3d747ba39109eb71d67"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "70dbc7140d894a390157df93df8d7d7ce5f07bd506c6fcf97571eb0e75f330ed"
   },
   {
     "id": "25",
@@ -265,9 +265,9 @@
     "title": "Library: review deleting one version",
     "destination": "Artifacts",
     "dataState": "snapNow; latency-bench-results@9b3e57c1 of 5 Dec (stored, hosted); record tombstone, pages removed if the site bucket answers, unreferenced blobs left to gc by each object's own modification time, run stays; cannot be undone",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "6e4c56dec5770d7064f23601831c76917dc8b18a3e8734ac65ea039241bb5115"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "4ce481ea31d458ef80ec0ca3b243643f5d7b746d364d1395ed92b3db0ee125b5"
   },
   {
     "id": "25b",
@@ -275,9 +275,9 @@
     "title": "Delete receipt: site cleanup incomplete",
     "destination": "Artifacts",
     "dataState": "snapDeleted today 14:06, site page removal returned context deadline exceeded; leads with Version deleted. Site cleanup incomplete.; tombstone queued; DeleteArtifact warning verbatim; URL may still be reachable; no cleanup date; artifact gc --dry-run shows eligible objects once the store responds, then apply",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "b5b449c8151b88babbd24b57a5057ef69d9458c1b35b926b33b8b8db6518739d"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "dd4a44a72b16b461555072a32d2aef48c8d2d42fa03a0e3aa53889ed36ea327f"
   },
   {
     "id": "26",
@@ -285,9 +285,9 @@
     "title": "This device · Identity and tags",
     "destination": "This device",
     "dataState": "snapNow; legion-pc linux/amd64, implicit tags linux and linux/amd64, explicit gpu-cuda and docker; add tag bench-host review; studio-mac summary updated 13:40, not a presence signal",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "72903928f3fd63769a95a81e598ec07494275f94f712ddac3914dd8534f1a77c"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "6f8864bee5c1b4a3d315d9402a2d510f908bd84ade6ae5b2e0c96ed6d7c25289"
   },
   {
     "id": "27",
@@ -295,9 +295,9 @@
     "title": "This device · Shims: one program not routed",
     "destination": "This device",
     "dataState": "snapShims today 14:44, desktop relaunched 14:41; shims enabled, directory on PATH; dotnet routed; npm not routed (observed: nvm's bin directory precedes the shim directory in the launch PATH; reordering is a recommendation, not a diagnosis); PATH as the desktop saw it at launch; read-only shim status command; the disable handoff (dry run, then apply) beside the shim status",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "2c3e82ea48dd4a7da34d5e97b349c53b21587ec64a8ac836a75459331bfd26fa"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "d34cc3aa409efebe5173ac2501e46921d92e2b124b7ed8e16b94851b0120e1b4"
   },
   {
     "id": "27b",
@@ -305,9 +305,9 @@
     "title": "This device · Shims disabled, turn-on handoff",
     "destination": "This device",
     "dataState": "snapNow today 14:05, opened from Home's This device item; shims disabled, rules dotnet test and npm test not routed; shim enable --profile ~/.zshrc --dry-run, then apply; relaunch",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "8b527d41f87549ec6e46e41d2b5cb03f17058ea313adbf48d69e38048fc40e06"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "24034971e03d320fbe7251fb76f10572fd0f70c893a102fe3a0a10453c257e9a"
   },
   {
     "id": "28",
@@ -315,9 +315,9 @@
     "title": "This device · Agent delivery: instructions only",
     "destination": "This device",
     "dataState": "snapNow; Skill installed, managed blocks in ~/.codex/AGENTS.md and ~/.claude/CLAUDE.md, no SessionStart hook; hook install and skill bootstrap uninstall, each --dry-run then apply, with the state after Refresh",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "8cf8f9b1d74215f3b01e50f49a198497d3d53cb7d22e7ac1c1e672cef699edce"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "58ad65a7669cb70bb8a68bbae8a9134c93c7c5818a9c3ca9c3a25456a9aceba6"
   },
   {
     "id": "29",
@@ -325,9 +325,9 @@
     "title": "This device · Providers",
     "destination": "This device",
     "dataState": "snapNow; northwind-infisical (universal-auth) and team-bw (personal); bw session adopted through BW_SESSION in a terminal (provider login handoff); session and entry checks live in Credentials",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "8e5ffbda4a80254c3d5741d1f7af35f1e8434dd06fa1c71ff1ccda807244695f"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "ddab2a4e76aba502cc1dd5162b008f2579d97c620c7ed74b27973f9c266506e3"
   },
   {
     "id": "29b",
@@ -335,9 +335,9 @@
     "title": "This device · Device context",
     "destination": "This device",
     "dataState": "snapNow; local-notes and proxy-setup in device scope apply to all Projects on legion-pc; db-access is a legacy --local document of atlas-api; none sync",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "210d92fa74ca9921c01529b6a0e7f124dfca918d3cc69cb0fd650fdd3189f144"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "9046c0cb159e6f991f1ee2924d62bfc8804b605cf86561389407f6f02d460f94"
   },
   {
     "id": "29c",
@@ -345,9 +345,9 @@
     "title": "This device · Endpoint overrides",
     "destination": "This device",
     "dataState": "snapNow; 1 override: atlas-api postgres-primary, shared URI and the one used here; opens Project · Resources (frame 12)",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "afd7f04843f2fb0a3e71f873f7a3730907281eae61b47e1802e259f3fcd00e16"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "22951ebca6aa777384df0f5815d5f6008b9054c568b4517dc967f55a068e3eff"
   },
   {
     "id": "29d",
@@ -355,9 +355,9 @@
     "title": "This device · Artifact cache",
     "destination": "This device",
     "dataState": "snapNow; 1.8 GB of 5 GiB; 9.9 MB pinned for 3 unstored versions, each as name@id-prefix; artifact-cache-full explained; read-only",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "6e696994b0b0b8946251864737578d503357ce1c3630b59feb806114bc14a9f9"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "3880906468fd561f3ef73760f65294d5a6dc4983fd5697af7af2d12af90cda9d"
   },
   {
     "id": "30",
@@ -365,9 +365,9 @@
     "title": "Sync · Repository",
     "destination": "Sync",
     "dataState": "snapNow; remote, branch ctxferry-v1, confirmed 8c41d2e 14:03, history 19.2 MB, new artifact bytes go to R2; any artifact bytes synced before schema 18 stay in Git history (stated as a condition, not as a recorded fact), service running, session check 13:10; sync handoff",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "625e8b6158507b8d1291a7d6714bae8ff93246be81b1fe5e346f1d5e501311e3"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "a086dcefc396b8e01c45cae80e5a26a36fd8fbf3e4299fdd2246a125737b8284"
   },
   {
     "id": "31",
@@ -375,9 +375,9 @@
     "title": "Sync · Queue filtered to Conflicts, from Home",
     "destination": "Sync",
     "dataState": "snapNow; Back to Home; rollback-runbook: base 91f3c7a2, local e3a91c05 on legion-pc 12:10, remote 6b0d4f28 on studio-mac 13:52; queued uploads never appear here",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "0935e031681204bcf919ea660840bf815c871536c44adef5db9f145fca093294"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "3765f662e730368802c095f769d4c257f092258eb3dcb06d631c1d3359d251fc"
   },
   {
     "id": "32",
@@ -385,9 +385,9 @@
     "title": "Sync · Conflict resolution",
     "destination": "Sync",
     "dataState": "snapNow; Back to Queue · Conflicts; both sides; Keep studio-mac's version chosen; confirms against conflict ID a51f7e08",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "c8b90a73fcfa115a9cb9962aee5d3e6aee00a8f3915d3c0b9f032685d8ab97ed"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "3e43fd7d49072673b525a96e7bc20bd961579674bb28271e04c1ab7bc5f45945"
   },
   {
     "id": "33",
@@ -395,9 +395,9 @@
     "title": "Sync · Backup review with ADR 0005 scope",
     "destination": "Sync",
     "dataState": "snapNow; from Northwind Labs, new directory, local-only data selected (upload state, pins, 9.9 MB unstored bytes), stored artifacts pulled from R2 again, never-included list (core boundary plus shims and agent-delivery files from the spec), plaintext exposure: Git history to 8c41d2e with any artifact bytes synced before schema 18, and local-only run b14f0a6e with its command, summary and provenance; write disabled until acknowledged",
-    "widthPx": 2560,
-    "heightPx": 1600,
-    "sha256": "2ef963896e13f04b885c2b244e9391c83b21153e02a9e74cdb89c460695d3068"
+    "widthPx": 1280,
+    "heightPx": 800,
+    "sha256": "641546026bf95b50d67773ba041b299e30f77243be68a3a52defa3edc0f23a71"
   },
   {
     "id": "C1",
@@ -405,9 +405,9 @@
     "title": "Compact: Home",
     "destination": "Home",
     "dataState": "snapNow at 1024x680; icon rail with the five destinations and count badges 1 · 2 · 1 · 1; same Attention list and waiting line, all 5 Recent reports, Bound Projects and This device · Open as 02",
-    "widthPx": 2048,
-    "heightPx": 1360,
-    "sha256": "5a20ffc8903efcbc89f9654516f1215f3b563caaaaf0a312d3aed525ce614f66"
+    "widthPx": 1024,
+    "heightPx": 680,
+    "sha256": "6c50d20ee945ebd8ac549f04d32119ff30bbe16e357684af6086634f81536524"
   },
   {
     "id": "C2",
@@ -415,9 +415,9 @@
     "title": "Compact: add-rule review with pinned action bar",
     "destination": "Projects",
     "dataState": "snapRule at 1024x680; same review as 07; Cancel and Add rule pinned under the page",
-    "widthPx": 2048,
-    "heightPx": 1360,
-    "sha256": "0485c23116ec2138ec883e4a3e962a2e23437253a7c3dd0a8bf5d7f92d88e18b"
+    "widthPx": 1024,
+    "heightPx": 680,
+    "sha256": "461b66443224136e68ce8f173b9cf15ea0568ca025413eb8f23246c177d1078c"
   },
   {
     "id": "C3",
@@ -425,9 +425,9 @@
     "title": "Compact: Library with inspector",
     "destination": "Artifacts",
     "dataState": "snapNow at 1024x680; same data as 15; 7 of 9 shown with Load 2 more; architecture-review inspector with Newest of 3 and History, as 15",
-    "widthPx": 2048,
-    "heightPx": 1360,
-    "sha256": "58eeb9f4f3362800365f5689ba9ff1e45bd1efb66699f168a74c84bf53dd5ca3"
+    "widthPx": 1024,
+    "heightPx": 680,
+    "sha256": "2c8abd02beecce61f5da8df200821ebca10125ccd6de68f060fb4a91e167c696"
   },
   {
     "id": "C4",
@@ -435,8 +435,8 @@
     "title": "Compact: This device · Shims",
     "destination": "This device",
     "dataState": "snapShims at 1024x680; same findings and actions as 27: shim status card, shim status command, disable handoff (dry run, then apply); no banner",
-    "widthPx": 2048,
-    "heightPx": 1360,
-    "sha256": "6ec25c75a70fbf48bcafdf0e2d9561b4c0907920ace00504434e5e8017c7b7f1"
+    "widthPx": 1024,
+    "heightPx": 680,
+    "sha256": "b62210891fea103d7ad53baf5aa795bb3802eb99ed5b37414b48835c09cc3e9a"
   }
 ]

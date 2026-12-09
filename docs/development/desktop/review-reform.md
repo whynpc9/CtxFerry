@@ -129,7 +129,7 @@ The initial English and Chinese guide update prepared these three native capture
 | [Credentials](../../content/assets/desktop-credential-bindings.png) | Staging uses `postgres-primary:password`; provider authentication and entry readability are unknown | [13](../../../plans/desktop-reform/round-05/frames/13-credentials-checks.png) |
 | [Shims](../../content/assets/desktop-device-shims.png) | `go` is unrouted and the turn-off handoff is expanded | [27](../../../plans/desktop-reform/round-05/frames/27-device-shims.png) |
 
-Kimi K3.1 Pro independently checked the three guide PNGs against those frames and the fixture states for `005b2e5`. It confirmed that the English and Chinese captions match the screenshots, the command and status text is readable, and all three assets match the capture hashes. It found no publication blockers.
+Kimi K3.1 Pro independently checked the three guide PNGs against those frames and the fixture states for `005b2e5`. It confirmed that the English and Chinese captions match the screenshots, the command and status text is readable, and all three original PNGs match the capture hashes. It found no publication blockers.
 
 ### Full macOS capture review
 
@@ -173,3 +173,5 @@ Kimi K3.1 Pro passed the static visual recheck of `b13b35b5811195faac027cff46835
 Implementation `bf2e342ec387241e6416f1284c3a99410f71651e` uses the route's version ID to select the Uploads review. The desktop test follows Library links with Uploads both empty and already loaded, switches between two local versions, and checks that a cancelled review stays closed after refresh.
 
 The macOS capture opened `deploy@3f781542` from Library and showed the same version in the Uploads list and preview. Cancel closed the preview and left the artifact on the device with an empty upload queue. Frame 19 has SHA-256 `f8f22996584a4b65ce5674ea9af411e6d97acde790d521de32e9e6a0a49c5a86`. The run used an isolated synthetic Workspace and a fake store.
+
+The macOS images in the desktop guides are 1280×768 exports of the 2560×1536 captures. The review manifests identify the original captures by hash.

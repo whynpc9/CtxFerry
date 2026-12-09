@@ -33,4 +33,4 @@ Gemini returned no ballot in rounds 1 and 2 and was removed at the user’s requ
 
 Both reviewers inspected all 36 native design frames. The fixture passed overflow, ellipsis and pinned-bar checks in both rendered sizes and 45 contrast-pair checks. The backup variant without local-only data is documented in the proposal.
 
-[Design proposal](README.md) · [Frozen manifest](manifest.json) · [Run record](council-run.json) · [Ballots](council-scores.json)
+[Design proposal](README.md) · [Preview manifest](manifest.json) · [Frozen manifest](https://github.com/whynpc9/CtxFerry/blob/72efbbf1a722484c1e154a1aba68e1ace284be78/plans/desktop-design/manifest.json) · [Run record](council-run.json) · [Ballots](council-scores.json)

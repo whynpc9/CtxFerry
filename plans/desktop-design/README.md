@@ -5,7 +5,7 @@
 **Starting point:** the frozen round 9 snapshot (`../round-09-frozen`, unchanged; its `SHA256SUMS` and `manifest.json` still verify). This is the final scheduled round.
 **Rendering:** pure MyGo Native UI (`github.com/egoist/mygo v0.10.0`, package `ui`). No HTML, CSS, browser, web view or rasterized web mockup was used.
 
-Round 10 has **36** high-fidelity frames rendered at 2× from a standalone Go fixture with synthetic, internally consistent Workspace data:
+Round 10 has **36** frames rendered at 2× from a standalone Go fixture with synthetic, internally consistent Workspace data. The images in this directory are 1× previews. The original frame and checksum files are in the [archived Round 10 commit](https://github.com/whynpc9/CtxFerry/tree/72efbbf1a722484c1e154a1aba68e1ace284be78/plans/desktop-design).
 
 - Frames 01–30, including **02b** and **14b**, are at 1280×800 DIP (2560×1600 PNG).
 - Frames 31–34 show four workflows at the minimum compact window, 1024×680 DIP (2048×1360 PNG).
@@ -23,11 +23,11 @@ This round answers the round 9 findings:
 | Path | What it is |
 | --- | --- |
 | `README.md` | This proposal: changes, inventory, traced journeys, rules, reproduction, limitations |
-| `frames/NN-slug.png` | 36 frames, in inventory order (02b follows 02, 14b follows 14; 31–34 at the compact window size) |
-| `frames/manifest.json` | Per-frame ID, file, title, destination, data state, pixel size and SHA-256 (written by the fixture) |
-| `contact-sheets/sheet-{1,2,3,4}.png` | Nine frames per sheet, rendered natively from the frame PNGs |
+| `frames/NN-slug.png` | 36 previews in inventory order (02b follows 02, 14b follows 14; 31–34 at the compact window size) |
+| `frames/manifest.json` | Per-frame ID, file, title, destination, data state, preview size and SHA-256 |
+| `contact-sheets/sheet-{1,2,3,4}.png` | Nine frames per sheet, compressed for browsing |
 | `fixture/` | Complete runnable Go fixture: `go.mod` and `go.sum` (pinned), sources, vendored fonts and their licences. No build output is shipped |
-| `SHA256SUMS` | SHA-256 of every other file in this round |
+| `SHA256SUMS` | SHA-256 of the listed preview and fixture files |
 
 ## What changed from round 9
 
@@ -804,19 +804,19 @@ All colours live in `fixture/tokens.go`. The MyGo theme is derived from them (`L
 Requirements: Go 1.27.4+ (tested with go1.27.4 linux/amd64). No cgo, browser or GPU is needed for PNG rendering.
 
 ```sh
-cd /tmp/ctxferry-desktop-council.OIIH4Aca/round-10/fixture
+cd plans/desktop-design/fixture
 go run . -contrast                                   # WCAG ratios; exits non-zero below 4.5:1
 go run . -check                                      # no text beyond each window, no line sliced by the page edge or pinned bar
 go run . -audit                                      # no one-line text cut with an ellipsis; exits non-zero if any
-go run . -out ../frames                              # 36 PNGs at 2x + frames/manifest.json
-go run . -out ../frames -contact ../contact-sheets   # 4 contact sheets
+go run . -out /tmp/ctxferry-round-10-frames            # 36 PNGs at 2x and a manifest
+go run . -out /tmp/ctxferry-round-10-frames -contact /tmp/ctxferry-round-10-sheets
 go run . -list                                       # inventory
-go run . -out ../frames -only 24                     # one frame
+go run . -out /tmp/ctxferry-round-10-frames -only 24   # one frame
 go run . -window 32                                  # one frame in a native MyGo window (compact size)
 cd .. && sha256sum -c SHA256SUMS                     # verify the delivered files
 ```
 
-PNG encoding is deterministic for a given Go toolchain, fixture and font files. On a matching toolchain, rerunning the commands reproduces the checksums in `frames/manifest.json`.
+PNG encoding is deterministic for a given Go toolchain, fixture and font files. Compare a reproduction at 2× with the archived manifest. The manifest in this directory verifies the 1× previews.
 
 **Pinned dependencies (unchanged from round 1):**
 

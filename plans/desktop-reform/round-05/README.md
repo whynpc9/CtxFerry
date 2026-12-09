@@ -1,6 +1,6 @@
 # CtxFerry desktop reform · design round 05
 
-Status: frozen for independent review. Final round. Supersedes [round 04](../round-04/README.md), [round 03](../round-03/README.md), [round 02](../round-02/README.md) and [round 01](../round-01/README.md), which are left unchanged. Spec: [`plans/desktop-information-architecture.md`](../../desktop-information-architecture.md). Basis: ADR 0003, [ADR 0004](../../../docs/adr/0004-auto-exec-rules-and-shims.md), [ADR 0005](../../../docs/adr/0005-artifact-store-and-hosted-reports.md) and the core in `internal/app`.
+Status: selected final round. Supersedes [round 04](../round-04/README.md), [round 03](../round-03/README.md), [round 02](../round-02/README.md) and [round 01](../round-01/README.md). Spec: [`plans/desktop-information-architecture.md`](../../desktop-information-architecture.md). Basis: ADR 0003, [ADR 0004](../../../docs/adr/0004-auto-exec-rules-and-shims.md), [ADR 0005](../../../docs/adr/0005-artifact-store-and-hosted-reports.md) and the core in `internal/app`.
 
 Every frame is a pure MyGo `ui` tree (`github.com/egoist/mygo v0.10.0`) rendered offscreen by MyGo's own renderer. No HTML, CSS, browser or web view is involved.
 
@@ -28,7 +28,7 @@ Why this shape:
 
 ## Frame inventory
 
-All frames are 1280×800 DIP and rendered at 2× (2560×1600 px), except C1 to C4, which are 1024×680 DIP (2048×1360 px). The data state column names the snapshot. "Today" is Tue 8 Dec; the sidebar's *Confirmed* and the top bar's *Read* come from that snapshot. Full state descriptions are in `frames/manifest.json` (`dataState`).
+The previews in this directory are 1280×800 px, or 1024×680 px for C1 to C4. Reviewers used 2× renders from the [frozen Round 05 commit](https://github.com/whynpc9/CtxFerry/tree/2d442767d88cb3d5271c5aa25cb5158c0c36fbc9/plans/desktop-reform/round-05). "Today" is Tue 8 Dec. The sidebar's *Confirmed* and the top bar's *Read* come from that snapshot. Full state descriptions are in `frames/manifest.json` (`dataState`).
 
 | id | title | destination | data state |
 | --- | --- | --- | --- |
@@ -357,8 +357,8 @@ go run . -check                       # no text laid out beyond the window, at b
 go run . -audit                       # no one-line text cut with an ellipsis
 go run . -margin                      # nothing past the page content margin; every command line fits its block
 go run . -contrast                    # every text/surface pair ≥ 4.5:1 (WCAG AA)
-go run . -out ../frames               # 44 PNGs at 2× plus frames/manifest.json
-go run . -out ../frames -contact ../contact-sheets   # 9-up sheets
+go run . -out /tmp/ctxferry-round-05-frames             # 44 PNGs at 2× and a manifest
+go run . -out /tmp/ctxferry-round-05-frames -contact /tmp/ctxferry-round-05-sheets
 go run . -list                        # inventory with data states
 go run . -only 27 -scale 1 -out /tmp/f   # one frame
 go run . -window 27                   # one frame in a native window
@@ -371,7 +371,7 @@ Gate results for this freeze:
 - `-margin`: 44 frames, no text or widget past the page content margin (window width minus 24, compact 16), and no command line wider than its code block less 4 DIP of clearance. `-check` only tests the window edge, so this gate catches overflow into the page padding.
 - `-contrast`: 52 pairs, all ≥ 4.5:1. The lowest is 5.11. No pairs were added in round 5.
 
-Run `sha256sum -c SHA256SUMS` from this directory to verify the frozen files.
+Run `sha256sum -c SHA256SUMS` from this directory to verify the previews and listed fixture files. Use the checksum file in the frozen commit to verify the original 2× renders.
 
 ## Known limitations
 
