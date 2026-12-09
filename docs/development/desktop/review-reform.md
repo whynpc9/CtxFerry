@@ -167,3 +167,9 @@ The isolated macOS capture produced 31 images. It asserted that the save notice 
 A separate native check showed a 63-character artifact name with no separators wrapping in the Library table at both widths. The inspector title can abbreviate long names. The Reference field holds the full version reference.
 
 Kimi K3.1 Pro passed the static visual recheck of `b13b35b5811195faac027cff468354487264284f` with no publication blockers. It verified the hashes of frames 02, 06, 12–15, C1 and C3 against the native capture manifest and confirmed all three fixes in the screenshots. Frame 06 shows the staging trust change from `debug` to `trace` alongside the `go test` rule. The bottom of the compact Library inspector's Created value falls below the captured viewport and was outside this static review.
+
+### Upload review routing follow-up
+
+Implementation `bf2e342ec387241e6416f1284c3a99410f71651e` uses the route's version ID to select the Uploads review. The desktop test follows Library links with Uploads both empty and already loaded, switches between two local versions, and checks that a cancelled review stays closed after refresh.
+
+The macOS capture opened `deploy@3f781542` from Library and showed the same version in the Uploads list and preview. Cancel closed the preview and left the artifact on the device with an empty upload queue. Frame 19 has SHA-256 `f8f22996584a4b65ce5674ea9af411e6d97acde790d521de32e9e6a0a49c5a86`. The run used an isolated synthetic Workspace and a fake store.
