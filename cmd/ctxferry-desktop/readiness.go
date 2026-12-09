@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -19,6 +20,9 @@ type setupState struct {
 }
 
 func shellArgument(value string) string {
+	if runtime.GOOS == "windows" {
+		return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 

@@ -82,7 +82,7 @@ INSERT INTO sync_outbox VALUES('%s',NULL,X'%x','8b2a1c3e-0000-4000-8000-00000000
 		t.Fatal(err)
 	}
 	run, ok := runs[row.spec.RunID]
-	if !ok || run.ExitCode == nil || *run.ExitCode != 1 || run.Summary != "nightly" || run.Variant != "" || run.Revision == "" {
+	if !ok || run.ExitCode == nil || *run.ExitCode != 1 || run.Summary != "nightly" || run.Variant != "" || run.Revision == "" || !run.LocalOnly {
 		t.Fatalf("migrated run: %+v", runs)
 	}
 	// The tree manifest is cached and both blobs are pinned, so the local

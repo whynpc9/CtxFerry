@@ -11,7 +11,6 @@ import (
 
 var (
 	ink    = tk.Text
-	panel  = tk.Surface
 	line   = tk.Border
 	accent = tk.Accent
 )
@@ -50,8 +49,13 @@ func (d *desktop) view(c *ui.Context) {
 		ui.Column(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
 			d.topBar(c, compact)
 			key := d.route.Page
-			if d.route.Page == pageSync {
+			switch d.route.Page {
+			case pageSync:
 				key = fmt.Sprintf("%s-%d", key, d.syncState.tab)
+			case pageArtifacts, pageDevice:
+				key = fmt.Sprintf("%s-%d", key, d.route.Section)
+			case pageProjects:
+				key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
 			}
 			body := ui.Scroll(c.Key(key)).Grow(1).FillWidth().Background(tk.Page).Label("Page content")
 			switch d.route.Page {
@@ -61,10 +65,13 @@ func (d *desktop) view(c *ui.Context) {
 				if d.conflict != nil {
 					body.TrackScroll(&d.conflict.scroll)
 				}
-			case pageSecrets:
-				body.TrackScroll(&d.secrets.scroll)
-			case pageFleet:
-				body.TrackScroll(&d.fleet.scroll)
+			case pageProjects:
+				switch {
+				case d.onProjectTab(projectCredentials):
+					body.TrackScroll(&d.secrets.scroll)
+				case d.onProjectTab(projectResources):
+					body.TrackScroll(&d.fleet.scroll)
+				}
 			}
 			body.Children(func() {
 				var padding float32 = sp5
@@ -155,15 +162,14 @@ func (d *desktop) rail(c *ui.Context) {
 		AlignItems(ui.Center).Padding(sp3, 0).Gap(sp1).Children(func() {
 		ui.Box(c).Size(30, 30).Radius(8).Background(tk.Accent).Center().Margin(0, 0, sp3, 0).
 			Tooltip("CtxFerry · " + d.core.DataDir).Children(func() { ico(c, icMark, 18, tk.AccentText) })
-		for _, item := range []struct {
-			page, label string
-			icon        *ui.SVG
-		}{{pageOverview, "Home", icHome}, {pageProjects, "Projects", icFolder}, {pageCatalog, "Catalog", icGrid}, {pageSync, "Sync", icSync}} {
+		counts := d.attentionByPage()
+		for _, item := range navItems {
 			item := item
 			on := primaryPage(d.route.Page) == item.page
-			label := item.label
-			if item.page == pageSync && d.attentionCount() > 0 {
-				label += " · " + d.attentionText()
+			label := item.title
+			n, badgeTone := d.navBadge(item.page, counts)
+			if n > 0 {
+				label += " · " + plural(n, "item needs attention", "items need attention")
 			}
 			b := ui.ButtonBase(c).Size(40, 40).Radius(radiusControl).Center().Label(label).Tooltip(label).Disabled(d.data.ReadAt.IsZero())
 			if on {
@@ -175,9 +181,10 @@ func (d *desktop) rail(c *ui.Context) {
 					col = tk.Accent
 				}
 				ico(c, item.icon, 18, col)
-				if item.page == pageSync && d.attentionCount() > 0 {
-					ui.Box(c).Absolute().Top(3).Right(2).Size(16, 16).Radius(8).Background(tk.Conflict).Center().Children(func() {
-						ui.Text(c, fmt.Sprint(d.attentionCount())).FontSize(10).FontWeight(650).TextColor(tk.Surface)
+				if n > 0 {
+					strongC, _ := badgeTone.colors()
+					ui.Box(c).Absolute().Top(3).Right(2).Size(16, 16).Radius(8).Background(strongC).Center().Children(func() {
+						ui.Text(c, fmt.Sprint(n)).FontSize(10).FontWeight(650).TextColor(tk.Surface)
 					})
 				}
 			}).OnClick(func() { d.navigateRoot(item.page) })
@@ -214,11 +221,14 @@ func (d *desktop) topBar(c *ui.Context, compact bool) {
 		if d.data.ReadAt.IsZero() {
 			return
 		}
-		if compact && d.route.Page != pageSync && d.attentionCount() > 0 {
+		// Compact hides the rail labels: the pill counts Home's Attention
+		// items, the same list, and opens it.
+		if n := len(d.attention()); compact && d.route.Page != pageOverview && n > 0 {
+			text := plural(n, "item needs attention", "items need attention")
 			ui.Row(c).Shrink(0).Gap(5).Padding(4, sp2+2).Radius(radiusPill).Background(tk.ConflictSoft).AlignItems(ui.Center).
-				Tooltip(d.attentionDetail()).Label("Sync: " + d.attentionText()).Children(func() {
+				Cursor(ui.CursorPointer).Label("Home: " + text).OnClick(func() { d.navigate(desktopRoute{Page: pageOverview}) }).Children(func() {
 				ico(c, icAlert, 12, tk.Conflict)
-				cut(ui.Text(c, d.attentionText()).FontSize(fsMeta).FontWeight(560).TextColor(tk.Conflict))
+				cut(ui.Text(c, text).FontSize(fsMeta).FontWeight(560).TextColor(tk.Conflict))
 			})
 		}
 		if d.err != nil {
@@ -232,7 +242,7 @@ func (d *desktop) topBar(c *ui.Context, compact bool) {
 		}
 		iconButton(c, icSync, label, false).Shrink(0).Label("Refresh local view").Disabled(d.loading || d.syncState.backingUp).OnClick(func() {
 			d.refresh()
-			if d.route.Page == pageSecrets || d.route.Page == pageFleet {
+			if d.onProjectTab(projectCredentials) || d.onProjectTab(projectResources) {
 				d.refreshManagement()
 			}
 		})
@@ -328,36 +338,11 @@ func (d *desktop) waitingCount() int {
 	return d.data.QueuePending
 }
 
-func (d *desktop) attentionText() string {
-	n := d.attentionCount()
-	if n == 1 {
-		return "1 needs attention"
-	}
-	return fmt.Sprintf("%d need attention", n)
-}
-
 func plural(n int, singular, plural string) string {
 	if n == 1 {
 		return fmt.Sprintf("1 %s", singular)
 	}
 	return fmt.Sprintf("%d %s", n, plural)
-}
-
-func (d *desktop) attentionDetail() string {
-	parts := []string{}
-	if n := d.conflictCount(); n > 0 {
-		parts = append(parts, plural(n, "conflict", "conflicts"))
-	}
-	if n := d.blockedCount(); n > 0 {
-		parts = append(parts, plural(n, "blocked", "blocked"))
-	}
-	if n := d.waitingCount(); n > 0 {
-		parts = append(parts, plural(n, "waiting", "waiting"))
-	}
-	if len(parts) == 0 {
-		return "All local records are published"
-	}
-	return strings.Join(parts, " · ")
 }
 
 func (d *desktop) serviceLabel() string {

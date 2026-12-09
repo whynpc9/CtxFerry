@@ -205,6 +205,9 @@ type Run struct {
 	RunSpec
 	ProjectID string `json:"projectId"`
 	Device    string `json:"device,omitempty"`
+	// LocalOnly marks a run record kept on this device, as a migrated
+	// registration's run is. Uploading one of its artifacts shares it.
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 
 type artifactRow struct {
@@ -280,7 +283,7 @@ func projectRuns(ctx context.Context, q projectReader, projectID string) (map[st
 		if err != nil {
 			return nil, err
 		}
-		out[r.ID] = Run{ID: r.ID, RunSpec: r.Run, ProjectID: r.Scope.ID, Device: device}
+		out[r.ID] = Run{ID: r.ID, RunSpec: r.Run, ProjectID: r.Scope.ID, Device: device, LocalOnly: r.Policy.Storage != "shared"}
 	}
 	return out, rows.Err()
 }

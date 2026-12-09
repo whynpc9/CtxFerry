@@ -83,7 +83,7 @@ func (d *desktop) backupPage(c *ui.Context) {
 		ui.Checkbox(c, &s.backupAck, "I reviewed what this plaintext backup exposes").Label("Acknowledge plaintext backup exposure")
 		ui.Spacer(c)
 		ui.Button(c, "Back to backup options").OnClick(func() { s.backupReview, s.backupAck = false, false })
-		ui.PrimaryButton(c, "Write backup").Disabled(!s.backupAck).OnClick(func() { d.createBackup(strings.TrimSpace(s.backupPath), s.includeLocal) })
+		legiblePrimary(ui.PrimaryButton(c, "Write backup"), !s.backupAck).OnClick(func() { d.createBackup(strings.TrimSpace(s.backupPath), s.includeLocal) })
 	})
 }
 

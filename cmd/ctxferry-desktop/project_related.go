@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -9,86 +8,57 @@ import (
 )
 
 type projectRelated struct {
-	loadedTab int
 	loaded    bool
 	err       error
 	context   app.ContextResult
-	resources []app.Resource
-	skills    []string
-	artifacts []app.Artifact
 	document  *app.ContextDoc
 	detailErr error
 }
 
+// loadRelated reads the Context documents visible to the selected Checkout.
 func (p *projectPage) loadRelated() {
-	tab := p.tab
-	if tab == projectEnv || tab == projectOverview || p.busy || (p.related.loaded && p.related.loadedTab == tab) {
+	if p.busy || p.related.loaded {
 		return
 	}
-	p.related = projectRelated{}
 	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
 	p.work(func() func() {
-		data := projectRelated{loaded: true, loadedTab: tab}
-		switch tab {
-		case projectContext:
-			data.context, data.err = p.core.ShowContext(p.ctx, project, cwd, "", "")
-		case projectResources:
-			result, err := p.core.ListResources(p.ctx, project, cwd)
-			data.resources, data.err = result.Resources, err
-		case projectSkills:
-			result, err := p.core.ReadProjectSkills(p.ctx, project)
-			data.skills, data.err = result.Skills, err
-		case projectArtifacts:
-			result, err := p.core.ListArtifacts(p.ctx, project, cwd, app.ArtifactFilter{})
-			data.artifacts, data.err = result.Artifacts, err
-		}
+		data := projectRelated{loaded: true}
+		data.context, data.err = p.core.ShowContext(p.ctx, project, cwd, "", "")
 		return func() { p.related = data }
 	})
 }
 
+// relatedView is Project · Context: the documents, and beside them the
+// Markdown context inject prints for this Checkout, or the overlay editor.
 func (p *projectPage) relatedView(c *ui.Context) {
 	r := &p.related
-	if r.err != nil {
-		projectError(c, r.err)
+	project := p.currentProject()
+	if project == nil {
 		return
 	}
-	if r.detailErr != nil {
-		projectError(c, r.detailErr)
-	}
-	if !r.loaded {
-		muted(c, "Reading Project records…")
+	if p.overlay.open && p.host != nil && p.host.compact {
+		p.overlayEditorView(c, *project)
 		return
 	}
-	switch p.tab {
-	case projectContext:
-		p.contextView(c)
-	case projectResources:
-		section(c, "Project Resources")
-		projectEmpty(c, len(r.resources), "This Project has no Resources yet.")
-		for _, resource := range r.resources {
-			resource := resource
-			card(c).Children(func() {
-				cardHeader(c, icServer, resource.Identity, resourceSummary(resource), nil)
-				if p.host != nil {
-					linkButton(c, "Open Resource "+resource.Identity, icArrowR).AlignSelf(ui.Start).OnClick(func() {
-						p.host.navigate(desktopRoute{Page: pageFleet, ProjectID: p.target.ProjectID, RecordID: resource.ID})
-					})
-				}
-			})
+	columns(c, p.host != nil && p.host.compact, 1, 1.1, func() {
+		switch {
+		case r.err != nil:
+			projectError(c, r.err)
+		case !r.loaded:
+			muted(c, "Reading Context…")
+		default:
+			if r.detailErr != nil {
+				projectError(c, r.detailErr)
+			}
+			p.contextView(c)
 		}
-	case projectSkills:
-		section(c, "Project Skills")
-		projectEmpty(c, len(r.skills), "This Project has no shared Skill selection.")
-		for _, name := range r.skills {
-			projectRecord(c, name, "Shared selection · open Skills to inspect the local target")
+	}, func() {
+		if p.overlay.open {
+			p.overlayEditorView(c, *project)
+		} else {
+			p.overlayCard(c)
 		}
-	case projectArtifacts:
-		section(c, "Project artifacts")
-		projectEmpty(c, len(r.artifacts), "This Project has no artifacts.")
-		for _, artifact := range r.artifacts {
-			projectRecord(c, artifact.Name, fmt.Sprintf("%s · %s · %s", artifactKindLabel(artifact.Kind), artifactSize(artifact.Tree.Bytes), artifactStateLabel(artifact.State)))
-		}
-	}
+	})
 }
 
 func projectRecord(c *ui.Context, name, description string) {
@@ -133,22 +103,31 @@ func (p *projectPage) contextView(c *ui.Context) {
 		ui.Column(c).Dividers(1, tk.Border).Children(func() {
 			for _, doc := range r.context.Documents {
 				doc := doc
+				// Name, then scope, type and summary beneath it; storage in a
+				// fixed column, so the half-width card keeps whole names and
+				// every row's storage and action line up.
 				ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-							strong(c, valueOr(doc.Title, doc.Name))
-							ui.Text(c, doc.Name).Font(fontMono).FontSize(fsMeta).TextColor(tk.Muted)
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
+						ui.Row(c).Gap(sp2).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
+							strong(c, valueOr(doc.Title, doc.Name)).Shrink(0)
+							cut(ui.Text(c, doc.Name).Font(fontMono).FontSize(fsMeta).TextColor(tk.Muted)).MinWidth(0)
+						})
+						ui.Row(c).Gap(sp1).AlignItems(ui.Center).Children(func() {
 							tag(c, doc.Scope)
 							if doc.Overlay {
 								tag(c, "overlay")
 							}
-							if doc.Local {
-								tag(c, "local")
-							}
 						})
-						muted(c, valueOr(deref(doc.Summary), "No summary"))
+						muted(c, valueOr(deref(doc.Summary), "No summary")).MaxLines(2) // wraps rather than losing meaning
 					})
-					ui.Button(c, "Open document").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(func() { p.openContext(doc.Name, doc.Scope) })
+					ui.Row(c).Width(124).Shrink(0).Children(func() {
+						if doc.Local {
+							chipLocal(c)
+						} else {
+							chipShared(c)
+						}
+					})
+					ui.Button(c, "Open").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(func() { p.openContext(doc.Name, doc.Scope) })
 				})
 			}
 		})

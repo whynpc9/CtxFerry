@@ -20,10 +20,12 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 	}}
 	p.Variants = map[string]app.Variant{"dev": {Env: map[string]string{"DB_PASSWORD": "{{secret.test-database:reader}}"}}}
 	here := app.ResourceEndpoint{Status: "resolved", Source: "override", URI: "postgres://app@127.0.0.1:15432/app"}
-	d := desktop{route: desktopRoute{Page: pageOverview}, data: app.DesktopSnapshot{Device: local, ReadAt: time.Now()},
-		projects:       desktopProjects{ready: true, items: []app.Project{p}},
-		workProjects:   workProjects{loaded: true, items: []app.Project{p}},
-		catalogProject: p.ID,
+	read := time.Now()
+	d := desktop{route: desktopRoute{Page: pageProjects, ProjectID: p.ID, Section: projectCredentials}, data: app.DesktopSnapshot{Device: local, ReadAt: read},
+		projects:     desktopProjects{ready: true, items: []app.Project{p}},
+		workProjects: workProjects{loaded: true, items: []app.Project{p}},
+		project: projectPage{started: true, observedAt: read, run: func(work func() func()) { work()() },
+			projects: []app.DesktopProject{{Project: p, Subscribed: true}}},
 		secrets: secretsView{ready: true, project: p.ID, binding: binding.ID,
 			catalog: app.DesktopSecrets{
 				Bindings:  []app.SecretBinding{binding},
@@ -41,12 +43,6 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 		}},
 	}
 	window := ui.NewTester(d.view, 1280, 1400)
-	if err := window.Click("Catalog"); err != nil {
-		t.Fatal(err)
-	}
-	if err := window.Click("Open Credential bindings"); err != nil {
-		t.Fatal(err)
-	}
 	for _, label := range []string{"test-database:reader", "infisical://team/backend/dev/db#DB_READER", "Used by variant dev",
 		"Sign-in required", "Entry readable", "Resource endpoint", "postgres://app@127.0.0.1:15432/app", "Persistent", "Check authentication and entry", "Open Infisical console ↗"} {
 		if _, ok := window.Access(label); !ok {
@@ -67,27 +63,24 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 	if err := window.Click("Open Resource test-database"); err != nil {
 		t.Fatal(err)
 	}
-	if expected := (desktopRoute{Page: pageFleet, ProjectID: p.ID, RecordID: resource.ID}); d.route != expected {
+	if expected := (desktopRoute{Page: pageProjects, ProjectID: p.ID, Section: projectResources, RecordID: resource.ID}); d.route != expected {
 		t.Fatalf("resource navigation lost its scope: %+v", d.route)
 	}
 	for _, label := range []string{"Endpoint on this device", "postgres://app@db.internal:5432/app", "This device", "{{res.test-database.url}}", "Save override", "Clear"} {
 		if _, ok := window.Access(label); !ok {
-			t.Errorf("Resources page missing %q", label)
+			t.Errorf("Resources tab missing %q", label)
 		}
 	}
 	if _, ok := window.Access("Probe TCP on this device…"); ok {
-		t.Error("the Resources page still offers a probe")
+		t.Error("the Resources tab still offers a probe")
 	}
-	if err := window.Click("Home"); err != nil {
-		t.Fatal(err)
+	// Credential → Resource is a cross-link: Back returns to Credentials.
+	if got := d.backLabel(); got != "integration · Credentials" {
+		t.Fatalf("back label %q", got)
 	}
-	if err := window.Click("Catalog"); err != nil {
-		t.Fatal(err)
-	}
-	if err := window.Click("Open Resources & endpoints"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := window.Access("Endpoint on this device"); !ok || d.fleet.resource != resource.ID {
-		t.Error("returning to Resources lost the selected Resource")
+	d.back()
+	window.Frame()
+	if d.route.Section != projectCredentials || d.route.ProjectID != p.ID {
+		t.Fatalf("Back did not restore Credentials: %+v", d.route)
 	}
 }

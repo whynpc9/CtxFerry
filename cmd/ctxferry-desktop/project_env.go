@@ -101,12 +101,12 @@ func (p *projectPage) environmentView(c *ui.Context) {
 		return
 	}
 	if p.host != nil && p.host.compact {
-		if p.editor.open {
-			p.editorView(c, *project)
+		if p.rule.open {
+			p.ruleEditorView(c, *project)
 			return
 		}
-		if p.overlay.open {
-			p.overlayEditorView(c, *project)
+		if p.editor.open {
+			p.editorView(c, *project)
 			return
 		}
 	}
@@ -120,6 +120,10 @@ func (p *projectPage) environmentView(c *ui.Context) {
 		})
 	})
 	p.variantStatus(c)
+	if p.rule.open && p.rule.review {
+		p.ruleReviewLayout(c, *project)
+		return
+	}
 	managementColumns(c, func() {
 		p.envCard(c, "")
 		for _, name := range slices.Sorted(maps.Keys(p.env.Project.Variants)) {
@@ -129,10 +133,11 @@ func (p *projectPage) environmentView(c *ui.Context) {
 		switch {
 		case p.editor.open:
 			p.editorView(c, *project)
-		case p.overlay.open:
-			p.overlayEditorView(c, *project)
+		case p.rule.open:
+			p.ruleEditorView(c, *project)
 		default:
-			p.overlayCard(c)
+			p.trustPanel(c)
+			p.rulesPanel(c)
 		}
 	})
 }

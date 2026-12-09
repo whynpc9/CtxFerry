@@ -1,0 +1,244 @@
+{
+  "implementationRevision": "10634650436866cabb4116eb0c6d079f6885b254",
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "isolatedDataDir": "/tmp/ctxferry-reform-cap/workspace",
+  "fixture": {
+    "confirmedHead": "9b1c74d3c0e241a2b957f6024e346bdf0e005ec4",
+    "pending": 1,
+    "conflicts": 1,
+    "resource": {
+      "identity": "postgres-primary",
+      "purpose": "Preview database",
+      "endpoint": "postgres://atlas@db.example.com:5432/atlas",
+      "attributes": {
+        "engine": "postgres16"
+      },
+      "id": "fc3400de-6177-4087-aeab-f52711b960bf",
+      "scope": {
+        "kind": "project",
+        "id": "38510a6b-77e6-4821-a919-e709ab808bc5"
+      },
+      "policy": {
+        "storage": "shared",
+        "agentDisclosure": "full"
+      },
+      "revision": "3b04f3cd-4ede-4c16-ab70-a9a78631af5d",
+      "updatedAt": "2026-12-08T23:28:21.171992621Z"
+    },
+    "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
+    "skill": "release-notes",
+    "projects": [
+      "atlas-api"
+    ],
+    "autoExec": [
+      "go test"
+    ],
+    "shims": "enabled, not on PATH",
+    "trust": "staging: execution-definition-changed (LOG_LEVEL debug \u2192 trace from peer)",
+    "branch": "staging/preview",
+    "variant": "staging",
+    "overlay": "project/house-rules",
+    "artifacts": {
+      "count": 3,
+      "report": "http://127.0.0.1:46040/r/947264d4-134f-4e0d-9ec2-5da8368a6f3e/index.html",
+      "run": "518f6ee4-1acd-46ea-8d87-f8c89fad882a",
+      "runExit": 1,
+      "store": "R2 fake behind an Access-style login redirect"
+    },
+    "deviceOverlay": {
+      "ref": "device/workstation-rules",
+      "storage": "local-only",
+      "revision": "b9a47788-1071-41a5-977e-4c9b0e9acee6",
+      "body": "# Workstation rules\n\n- Use the local preview database on this workstation."
+    }
+  },
+  "images": {
+    "01-readiness": {
+      "sha256": "d97a46f0ea64255e1f837dd410536282f26c50e70f7bec51cbebfb55e9dc5f52",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh isolated data root with real create and join choices"
+    },
+    "02-home-attention": {
+      "sha256": "16fd1a454d59488b474510672175387264e8c88dd298412066617b1f1314b4fd",
+      "width": 1280,
+      "height": 800,
+      "state": "Home: one conflict, waiting records, staging trust changed, shims not routed"
+    },
+    "04-project-list": {
+      "sha256": "76738d7368625fd569d78ff7338d549b96cb81ccc6a6de32bd7b1e49e72c1f75",
+      "width": 1280,
+      "height": 800,
+      "state": "Subscribed Projects: atlas-api (bound) and atlas-web"
+    },
+    "05-project-overview": {
+      "sha256": "611ef7fef38fcf4d039b68bef534090a7b8add7a09d03a3256fd2335a4858e9c",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api overview: Checkout on staging/preview, variant staging, trust changed"
+    },
+    "06-environment-trust-changed": {
+      "sha256": "a82980417c29dd3331681b873755fcd3a737839d9c99b155730a43c2516bc12c",
+      "width": 1280,
+      "height": 800,
+      "state": "Base env and staging variant, auto-exec rule go test, trust changed by the peer's LOG_LEVEL edit"
+    },
+    "07-rule-review": {
+      "sha256": "4127c3524635dab4ab6be4763857df6997489e5faff9be4df61f088e9193afa3",
+      "width": 1280,
+      "height": 800,
+      "state": "Review before adding the auto-exec rule dotnet test"
+    },
+    "10-context-injection": {
+      "sha256": "e8e75144c59db7475a3440d0f5968e3845442b1b0904efaaa1ffa2d7237426f5",
+      "width": 1280,
+      "height": 800,
+      "state": "Context documents beside the injected private AGENTS.md overlay preview"
+    },
+    "11-context-overlay-review": {
+      "sha256": "054a07741032fd85d63c81b1a5ee3b756f8518b88fb7473199b572141ab814cd",
+      "width": 1280,
+      "height": 800,
+      "state": "Review before saving an overlay that stays on this device"
+    },
+    "12-resources-override": {
+      "sha256": "c310360a90e7474df497984bf21d077132d55bafcdf54178c1f7cbc30a7cd9f5",
+      "width": 1280,
+      "height": 800,
+      "state": "postgres-primary with its shared URI and this device's endpoint override"
+    },
+    "13-credentials-checks": {
+      "sha256": "18910588743c7b76dfd59f9b20ffd54a42c86f308882fb2837f56d17b0a11fb0",
+      "width": 1280,
+      "height": 800,
+      "state": "SecretBinding with its source, the staging variant using it and unknown sign-in"
+    },
+    "14-runs-artifacts": {
+      "sha256": "84bf4798b058cb2bf1c35fcf8f4bbb177d989c4f56c324d0a234e523223240ab",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api runs and artifacts on this device"
+    },
+    "15-library-all-projects": {
+      "sha256": "3251ebc3eff1da3a6454e65aedef3b64b7a5b5df0b681ff916ec618e705eb3f1",
+      "width": 1280,
+      "height": 800,
+      "state": "Library across subscribed Projects, newest version first"
+    },
+    "17-runs-provenance": {
+      "sha256": "fee7962f258a42377f6e22d0825dd0bccfaaa768aadd51816a57005f9541dc79",
+      "width": 1280,
+      "height": 800,
+      "state": "Failed latency-bench run with its note, inputs and collected results"
+    },
+    "18-uploads": {
+      "sha256": "ba2180bc300bbbfdc038f02ba4a58844441626f2e1368b52d2208b9b0bccc8dd",
+      "width": 1280,
+      "height": 800,
+      "state": "Uploads: nothing queued, deploy.log kept on this device only"
+    },
+    "21-store-site": {
+      "sha256": "d3abba3e2fd0e4591f44afd59ba3634e99d938815af5d7fb441f5ab09f6bfe44",
+      "width": 1280,
+      "height": 800,
+      "state": "R2 fake store behind an Access-style site, Bitwarden-held keys shown as sources only"
+    },
+    "23-retention": {
+      "sha256": "d46cc0556acbf1d12516b8e65782707224d49fb3e6a62c9c84038bf40b604363",
+      "width": 1280,
+      "height": 800,
+      "state": "Retention without a Project: prune needs a Project"
+    },
+    "26-device-identity": {
+      "sha256": "203d55b5c874e1e6fb2e725f869ebb35b12aa9cb4c0a21f79f2ef2136fb1d38f",
+      "width": 1280,
+      "height": 800,
+      "state": "This device: name, platform and tags"
+    },
+    "27-device-shims": {
+      "sha256": "3b0db350b44dd6c4347f55c95f5ec91a43481b95688e1614ca0816fa3af43548",
+      "width": 1280,
+      "height": 800,
+      "state": "Shims enabled but not on PATH, with the PATH fix under the not-routed row"
+    },
+    "28-device-agent-delivery": {
+      "sha256": "08d303dc80ad2af572f90d9f74c0d39a055d2798aa402ecf10fa9f8ac4a9e7e0",
+      "width": 1280,
+      "height": 800,
+      "state": "Skill, instruction blocks and hook state with --dry-run handoffs"
+    },
+    "29-device-providers": {
+      "sha256": "5c719b48582d62a022c13e5b621fc39fac007b9d262af473f3197996409db64b",
+      "width": 1280,
+      "height": 800,
+      "state": "Named providers synthetic (Infisical) and vault (Bitwarden)"
+    },
+    "29b-device-context": {
+      "sha256": "b96f4750c4dc2f0b581c8f974058b2108d8eb032759364451f63423cd3760fda",
+      "width": 1280,
+      "height": 800,
+      "state": "Device-scope overlay saved earlier in this capture"
+    },
+    "29c-device-endpoint-overrides": {
+      "sha256": "9cd898a702fe2bbded3fc3db4baac3cc340cf43246fd0526b4d7e2938e12de7d",
+      "width": 1280,
+      "height": 800,
+      "state": "The postgres-primary override on this device"
+    },
+    "29d-device-artifact-cache": {
+      "sha256": "fb925950206d8c8bba9e15f08c611de6a2dda03844b3aa3ecd14cb243e1f3573",
+      "width": 1280,
+      "height": 800,
+      "state": "Artifact cache size and pins"
+    },
+    "30-sync-repository": {
+      "sha256": "d906c65c0c15fd7e3c6329aafc267e992b1847be2098fa0b472d7bbbeb6ab5f5",
+      "width": 1280,
+      "height": 800,
+      "state": "Confirmed history and a reachability/privacy check"
+    },
+    "31-queue-conflicts": {
+      "sha256": "df1cf3d02261d65081794f5f06d0f04f9b85179efb1e46a808dc467df54de850",
+      "width": 1280,
+      "height": 800,
+      "state": "Queue opened from Home's conflict item: the conflicting Context record and its local revision"
+    },
+    "32-conflict-resolution": {
+      "sha256": "600eea7bbecda3c22d32496d0cbdaf7cbd63f833d74625beed6f58a6b3a0ecb0",
+      "width": 1280,
+      "height": 800,
+      "state": "Keep local version preview with its conflict token, unconfirmed"
+    },
+    "33-backup-review": {
+      "sha256": "cad55e23ee4cd4cacc4c3388c19ee963c730a4ff6f5a464ec1c33dcb462f1121",
+      "width": 1280,
+      "height": 800,
+      "state": "Backup scope, exclusions and plaintext exposure before writing; Write backup disabled until acknowledged"
+    },
+    "C1-compact-home": {
+      "sha256": "6c15ad1afbc16f0ac73e5d2b508b347aa256ab177b0a3a1c937729b64e052564",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Home with the icon rail"
+    },
+    "C2-compact-rule-review": {
+      "sha256": "4667045bc3cc10166d6ab55b187449ff638515c9a895c60f2efec4056a2dd72e",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 rule review with pinned confirmation, cancelled"
+    },
+    "C3-compact-library": {
+      "sha256": "46b1d3744edb2f99bb29563a3e861dffefd3d33a2f4042161d5396f0ae1bfc5f",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Library"
+    },
+    "C4-compact-shims": {
+      "sha256": "d856dac07fa1e1fad717690318f4a622b9cd44cf8f0ef7d3c6bd42f55945748c",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Shims not on PATH"
+    }
+  },
+  "revisionNote": "Snapshot commit of the working tree (parent 2d44276) that built the captured binaries; the snapshot omits only this screenshot directory"
+}

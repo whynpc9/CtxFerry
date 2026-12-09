@@ -32,9 +32,14 @@ type desktop struct {
 	conflict         *conflictPage
 	resolvedRevision string
 	workProjects     workProjects
-	catalogProject   string
 	skills           skillsState
 	artifacts        artifactsState
+	runs             runsState
+	uploads          uploadsState
+	storePage        storeState
+	retention        retentionState
+	device           devicePage
+	evidence         deviceEvidence
 
 	managementGeneration uint64
 	projects             desktopProjects
@@ -51,7 +56,10 @@ func main() {
 	mygo.App.SetName("CtxFerry")
 	mygo.App.WhenReady(func() {
 		ctx, cancel := context.WithCancel(context.Background())
-		d := &desktop{core: app.App{DataDir: dir, Providers: platform.ProviderServices()}, ctx: ctx, route: desktopRoute{Page: pageOverview}}
+		// Shims refreshed from the desktop must run the ctxferry CLI, never
+		// the desktop itself.
+		core := app.App{DataDir: dir, Providers: platform.ProviderServices(), ShimTarget: cliShimTarget()}
+		d := &desktop{core: core, ctx: ctx, route: desktopRoute{Page: pageOverview}}
 		options := mygo.WindowOptions{Title: "CtxFerry", Width: 1280, Height: 800, MinWidth: 1024, MinHeight: 680, Content: ui.View(d.view)}
 		applyDesktopSmokeWindowOptions(&options)
 		if _, isolated := os.LookupEnv("CTXFERRY_DATA_DIR"); !isolated {
@@ -91,7 +99,14 @@ func (d *desktop) refresh() {
 		return
 	}
 	d.loading = true
-	runDesktop(d, d.core.ReadDesktopSnapshot, func(snapshot app.DesktopSnapshot, err error) {
+	read := runDesktop[app.DesktopSnapshot]
+	if d.window == nil && d.update == nil {
+		// Without a window (tests) the read runs in place.
+		read = func(d *desktop, work func(context.Context) (app.DesktopSnapshot, error), apply func(app.DesktopSnapshot, error)) {
+			apply(work(context.Background()))
+		}
+	}
+	read(d, d.core.ReadDesktopSnapshot, func(snapshot app.DesktopSnapshot, err error) {
 		if err == nil {
 			if snapshot.Workspace.ID != d.data.Workspace.ID || snapshot.Device.ID != d.data.Device.ID {
 				d.overviewState = overviewState{}
@@ -101,7 +116,9 @@ func (d *desktop) refresh() {
 					d.route.Page = pageOverview
 				}
 				d.workProjects, d.skills, d.artifacts = workProjects{}, skillsState{}, artifactsState{}
-				d.catalogProject, d.origins = "", nil
+				d.runs, d.uploads, d.storePage, d.retention = runsState{}, uploadsState{}, storeState{}, retentionState{}
+				d.device, d.evidence = devicePage{}, deviceEvidence{}
+				d.origins = nil
 				d.route = desktopRoute{Page: d.route.Page}
 				d.managementGeneration++
 				d.projects = desktopProjects{}
@@ -112,6 +129,7 @@ func (d *desktop) refresh() {
 		}
 		d.err, d.loading = err, false
 		if err == nil {
+			d.loadEvidence()
 			d.enterWorkPage(true)
 		}
 		if d.reload {

@@ -43,6 +43,9 @@ func TestNavigateHomeAndSync(t *testing.T) {
 	if _, ok := window.Access("pending title"); ok {
 		t.Fatal("conflict filter exposed a pending-only record")
 	}
+	if got := d.backLabel(); got != "Home" {
+		t.Fatalf("Queue opened from Home has back label %q", got)
+	}
 	if err := window.Click("Home"); err != nil {
 		t.Fatal(err)
 	}

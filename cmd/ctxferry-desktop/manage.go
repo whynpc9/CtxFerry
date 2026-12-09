@@ -39,9 +39,9 @@ func (d *desktop) refreshManagement() {
 		if err != nil {
 			return
 		}
-		if d.route.Page == pageSecrets && !d.secrets.wait {
+		if d.onProjectTab(projectCredentials) && !d.secrets.wait {
 			d.loadCredentials(d.validProject(valueOr(d.route.ProjectID, d.secrets.project)))
-		} else if d.route.Page == pageFleet && !d.fleet.wait {
+		} else if d.onProjectTab(projectResources) && !d.fleet.wait {
 			project, resource := d.fleetTarget()
 			d.loadFleet(project, resource)
 		}
@@ -69,12 +69,12 @@ func (d *desktop) managementReady(c *ui.Context) bool {
 		return false
 	}
 	if d.projects.err != nil {
-		banner(c, toneBlocked, "Projects could not be read", "Refresh the local view before selecting a Catalog scope.", nil)
+		banner(c, toneBlocked, "Projects could not be read", "Refresh the local view to retry.", nil)
 		return false
 	}
 	if len(d.projects.items) == 0 {
 		card(c).Children(func() {
-			cardHeader(c, icFolder, "No subscribed Projects", "Open Projects to subscribe or bind one. Device-wide Skills remain available from Catalog.", nil)
+			cardHeader(c, icFolder, "No subscribed Projects", "Subscribe to or bind a Project first.", nil)
 			linkButton(c, "Open Projects", icArrowR).AlignSelf(ui.Start).OnClick(func() { d.navigateRoot(pageProjects) })
 		})
 		return false
@@ -92,31 +92,9 @@ func (d *desktop) projectOptions() []desktopOption {
 	return out
 }
 
-func (d *desktop) workspaceBreadcrumb() string {
-	parts := []string{"Local Workspace"}
-	switch d.route.Page {
-	case pageSecrets:
-		for _, p := range d.projects.items {
-			if p.ID == d.secrets.project {
-				parts = append(parts, p.Slug)
-				break
-			}
-		}
-		if b := d.secrets.selected(); b != nil {
-			parts = append(parts, b.Ref())
-		}
-	case pageFleet:
-		for _, p := range d.projects.items {
-			if p.ID == d.fleet.project {
-				parts = append(parts, p.Slug)
-				break
-			}
-		}
-		if s := d.fleet.data.Selected; s != nil {
-			parts = append(parts, s.Resource.Identity)
-		}
-	}
-	return strings.Join(parts, " / ")
+// onProjectTab reports that the route shows one tab of one Project.
+func (d *desktop) onProjectTab(tab int) bool {
+	return d.route.Page == pageProjects && d.route.ProjectID != "" && d.route.Section == tab
 }
 
 func optionPicker(c *ui.Context, title, selected string, options []desktopOption, disabled bool, onChange func(string)) {

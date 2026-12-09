@@ -1,0 +1,272 @@
+{
+  "spec": "plans/desktop-information-architecture.md",
+  "designer": "Opus 5.5 design sub-agent",
+  "roundLimit": 5,
+  "threshold": 9.0,
+  "seats": {
+    "Astra": {
+      "model": "gpt-6.2-astra",
+      "options": {
+        "reasoningEffort": "high"
+      },
+      "via": "codex exec -s read-only"
+    },
+    "Kimi": {
+      "model": "kimi-code/k3.1-pro",
+      "options": {
+        "thinking": "always"
+      },
+      "via": "kimi -p"
+    }
+  },
+  "rounds": [
+    {
+      "number": 1,
+      "snapshot": "round-01",
+      "archiveSha256": "593f20052227f6c8174863b39510e778d30d2611093253f9fdb4d1fd4c189495",
+      "specSha256": "66f39d5775b7cce9fd5283478c735746dee017b42a9a5e049c8feb8bed9ca0d0",
+      "frames": 42,
+      "reviewers": {
+        "Astra": {
+          "scores": [
+            8.9,
+            8.6,
+            8.5,
+            9.0,
+            8.8,
+            8.3,
+            7.2
+          ],
+          "inspected": 42,
+          "findings": [
+            "29b/10: device-scoped document labelled as applying 'in atlas-api'; device scope follows the device across Projects.",
+            "05/13: main Checkout shows 'Not required' though a persistent binding is reachable via exec --use; show PreviewTrust state per Checkout and variant.",
+            "22: store setup handoff names provider team-bw but references bitwarden://team/...; core would fail provider-not-found."
+          ]
+        },
+        "Kimi": {
+          "scores": [
+            9.0,
+            8.8,
+            8.4,
+            8.9,
+            8.7,
+            8.6,
+            7.6
+          ],
+          "inspected": 42,
+          "findings": [
+            "24: prune receipt reports site-page cleanup warnings for traces, which never have pages.",
+            "14: empty state says artifact add creates a run; only exec --run records one.",
+            "28: 'Remove everything' shows only the --dry-run uninstall; no apply step."
+          ]
+        }
+      }
+    },
+    {
+      "number": 2,
+      "snapshot": "round-02",
+      "archiveSha256": "8cf17f21dba5ca4c576302e5cdd253a2ab931be626a99eb0bd5002562900c77b",
+      "specSha256": "66f39d5775b7cce9fd5283478c735746dee017b42a9a5e049c8feb8bed9ca0d0",
+      "frames": 44,
+      "reviewers": {
+        "Astra": {
+          "scores": [
+            9.2,
+            8.8,
+            8.7,
+            9.2,
+            9.0,
+            8.7,
+            7.9
+          ],
+          "inspected": 44,
+          "findings": [
+            "33: backup exposure omits legacy artifact bytes in Git history and the local-only run linked to perf-baseline.",
+            "24: '3.1 GB unreferenced' overstated (blobs can be shared); offer artifact gc --dry-run first.",
+            "02/C1: Home hides 2 records waiting for publication; add a subdued Waiting link, reserve warning for intervention."
+          ]
+        },
+        "Kimi": {
+          "scores": [
+            8.9,
+            8.7,
+            8.2,
+            9.0,
+            8.8,
+            8.4,
+            8.0
+          ],
+          "inspected": 44,
+          "findings": [
+            "10: injection preview claims exact output but collapses sections; show verbatim Markdown, keep any summary separate.",
+            "18/19: uploads identified by series name only; show name@version on rows, review and receipt.",
+            "20: 'stored and published' vs 'PUBLISHED \u00b7 Not yet' conflates hosted page and sync; label SYNC PUBLISHED, consistently."
+          ]
+        }
+      }
+    },
+    {
+      "number": 3,
+      "snapshot": "round-03",
+      "archiveSha256": "1d8479141beab332053f9903c4c3ee252d83e4e600a210c5b2baf57b229270f9",
+      "specSha256": "66f39d5775b7cce9fd5283478c735746dee017b42a9a5e049c8feb8bed9ca0d0",
+      "frames": 44,
+      "reviewers": {
+        "Astra": {
+          "scores": [
+            9.1,
+            8.7,
+            8.6,
+            9.1,
+            8.9,
+            8.5,
+            8.0
+          ],
+          "inspected": 44,
+          "findings": [
+            "09b: 'Keep curl and enable trust' implies unattended curl, but STRIPE_KEY is confirm-each-run; state approval-required beside the choice.",
+            "15-16: 'stored while public' / 'before any site check passed' are historical claims the record cannot establish.",
+            "02/10/31-32/C1: runbooks/rollback.md is not a valid Context name; conflict headers show 'revision 8' instead of revision UUID prefixes."
+          ]
+        },
+        "Kimi": {
+          "scores": [
+            9.2,
+            9.1,
+            8.7,
+            9.3,
+            9.0,
+            8.9,
+            8.6
+          ],
+          "inspected": 44,
+          "findings": [
+            "22->21: store set handoff omits encryption flags but 21 shows encryption configured.",
+            "21: Problem asserts 'No Access application covers the host'; check only observes an anonymous success.",
+            "33: Never included omits shims and agent-delivery files."
+          ]
+        }
+      }
+    },
+    {
+      "number": 4,
+      "snapshot": "round-04",
+      "archiveSha256": "a23f4e93a7d75c60899aa684346d14ea7a46831c3c790e6ada6befe5f7545b64",
+      "specSha256": "66f39d5775b7cce9fd5283478c735746dee017b42a9a5e049c8feb8bed9ca0d0",
+      "frames": 44,
+      "reviewers": {
+        "Astra": {
+          "scores": [
+            9.1,
+            8.7,
+            8.6,
+            9.1,
+            8.9,
+            8.5,
+            8.0
+          ],
+          "inspected": 44,
+          "findings": [
+            "09b: 'PGPASSWORD is delivered unattended' is wrong; approval is checked before any secret resolves, so curl gets both only after approval or a grant.",
+            "25b: after a timeout, claims about who is served the page and a 12 Dec cleanup date are not established; say cleanup incomplete, URL may remain reachable, use gc dry run.",
+            "C3/C4: compact drops 'All versions' (15) and 'Turn shims off' (27)."
+          ]
+        },
+        "Kimi": {
+          "scores": [
+            9.3,
+            9.2,
+            9.0,
+            9.2,
+            9.1,
+            8.9,
+            8.6
+          ],
+          "inspected": 44,
+          "findings": [
+            "06: no visible edit/remove for existing env entries, variants, branch patterns or rules.",
+            "C4: compact drops 'Turn shims off' handoff.",
+            "09: trust grant command has no copy action."
+          ]
+        }
+      }
+    },
+    {
+      "number": 5,
+      "snapshot": "round-05",
+      "archiveSha256": "6e5ce71a05f99a878c97927a7170e98ace65deeb6d548ba793bed6d34103fd35",
+      "specSha256": "66f39d5775b7cce9fd5283478c735746dee017b42a9a5e049c8feb8bed9ca0d0",
+      "frames": 44,
+      "reviewers": {
+        "Astra": {
+          "scores": [
+            9.2,
+            8.5,
+            8.8,
+            9.1,
+            9.0,
+            8.8,
+            8.3
+          ],
+          "inspected": 44,
+          "findings": [
+            "02/15/C3: 'Hosted page live' and 'Readable by people the Access policy admits' imply current knowledge; say 'Page published' and show the last privacy-check state beside readership.",
+            "25b: artifact gc --dry-run reports aggregate counts and bytes, not per-object eligibility; keep this version's page status unconfirmed.",
+            "27/C4: put the npm PATH correction, relaunch and shim status beneath the npm row; make 'Turn shims off' a secondary disclosure."
+          ]
+        },
+        "Kimi": {
+          "scores": [
+            9.1,
+            9.2,
+            8.7,
+            8.5,
+            8.9,
+            8.9,
+            8.6
+          ],
+          "inspected": 44,
+          "findings": [
+            "18: Uploads lacks the Project filter; 'Upload all queued' is unscoped.",
+            "C1: compact Recent reports drops each report's Project label.",
+            "23/33: disabled 'Preview prune' and 'Write backup' labels are too faint."
+          ]
+        }
+      }
+    }
+  ],
+  "scoring": "score.py expects a Gemini seat; with two seats it never reports a fully scored round, so pass/fail is judged from the two means it prints.",
+  "result": {
+    "passed": false,
+    "selected": 5,
+    "reason": "Round limit (5) reached without both seats reaching 9.0. Ranked by highest minimum reviewer mean, then highest average, then latest round.",
+    "ranking": [
+      {
+        "round": 5,
+        "min": 8.8143,
+        "avg": 8.8286
+      },
+      {
+        "round": 4,
+        "min": 8.7,
+        "avg": 8.8714
+      },
+      {
+        "round": 3,
+        "min": 8.7,
+        "avg": 8.8357
+      },
+      {
+        "round": 2,
+        "min": 8.5714,
+        "avg": 8.6786
+      },
+      {
+        "round": 1,
+        "min": 8.4714,
+        "avg": 8.5214
+      }
+    ]
+  }
+}

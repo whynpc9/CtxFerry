@@ -4,7 +4,7 @@ title: 原生桌面应用
 
 [English](../desktop.md) · 简体中文
 
-CtxFerry 桌面应用只使用原生 MyGo 控件，打开与 CLI 相同的本地 Workspace。Home 回答哪些事项需要关注，Projects 解释 Project 在此设备上使用什么，Catalog 保存跨 Project 工具，Sync 显示哪些内容可以传到另一台设备。
+CtxFerry 桌面应用只使用原生 MyGo 控件，打开与 CLI 相同的本地 Workspace。它有五个目的地。Home 回答哪些事项需要关注。Projects 解释 Project 使用什么，每个关注点一个标签页。Artifacts 汇集跨 Project 的报告、运行记录和 Artifact 存储。This device 保存只属于本机的内容。Sync 显示哪些内容可以传到另一台设备。
 
 ## 启动应用
 
@@ -15,7 +15,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-窗口以 1280×800 启动，并支持 1024×680 的紧凑布局。紧凑布局使用图标栏，并将 env、Conflict 和 Backup 确认保留在滚动页面之外的固定操作栏中。
+窗口以 1280×800 启动，并支持 1024×680 的紧凑布局。紧凑布局使用带有各目的地关注数量的图标栏，并将 env、auto-exec 规则、Conflict 和 Backup 确认保留在滚动页面之外的固定操作栏中。
 
 要检查隔离的 Workspace，请为 CLI 和桌面应用设置相同数据根目录：
 
@@ -40,61 +40,89 @@ go run .
 
 ## Home
 
-Home 分别显示 **Waiting**、**Conflicts** 和 **Blocked** 数量。冲突不会同时被计入仅阻塞或等待。每个磁贴都会打开具有相应过滤条件的 Sync → Queue。
+Home 的 **Attention** 列表按负责方分组需要决定的事项，每一项都会打开解决它的位置：
 
-Bound Projects 卡片显示真实本地目录，并标记不可用路径。此设备分别显示 catalog 兼容性、本地读取时间、同步服务状态和最后确认的提交，不会与 Provider 或发布声明混为一谈。空 Workspace 会提供真实 `ctxferry project bind` 交接命令。
+- **Sync：** 冲突、阻塞记录和等待发布的记录，分别打开带有相应筛选条件的 Sync → Queue。冲突不会同时计入阻塞或等待。
+- **Trust：** 已审核执行定义发生变化（`execution-definition-changed`）的 Checkout，打开该 Project 在该 Checkout 上的 Environment 标签页。
+- **Artifacts：** 上传失败的排队 Artifact，以及最近一次隐私检查未通过的报告站点。
+- **This device：** 已关闭或未在 PATH 中生效的 shim，以及不完整的 Agent 交付。
 
-![原生 Home 显示一个冲突和已绑定的 atlas-api Project](../assets/desktop-workspace-overview.png)
+Recent reports 列出最多五个报告名称的最新版本及其 Project 和页面状态。Bound Projects 显示每个 Checkout 及其变体和信任状态。This device 分别显示 catalog 兼容性、同步服务状态和最后确认的提交，不会与 Provider 或发布声明混为一谈。空 Workspace 会提供真实 `ctxferry project bind` 交接命令。
 
-*示例 Workspace 中的 Home。Conflicts 磁贴打开队列，并筛选出需要决定的那一条记录。*
+![Home 显示一个冲突、staging 信任变化、未生效的 shim 和不完整的 Agent 交付](../assets/desktop-home-attention.png)
 
-## Projects 和 Environment
+*每个 Attention 事项都标明负责方，并打开解决它的标签页或区域。*
+
+## Projects
 
 Projects 先按订阅状态分组，再按名称分组。未订阅 Project 保留其身份，并提供 `ctxferry project subscribe`；应用绝不会改用另一个可写目标。
 
-已订阅 Project 的概览列出其本地 Checkout 和拓扑。所选 Checkout 的 Git 分支决定在那里生效的 env 变体。
+Project 页面在七个标签页上方标明其 Checkout、分支和变体。每个标签页都读取所选 Checkout；**Change Checkout** 在 Overview 中切换它。
 
-![Project 概览显示 atlas-api 的本地 Checkout、staging 变体、标签、远程仓库和关联的 atlas-web Project](../assets/desktop-project-topology.png)
+- **Overview：** 本地 Checkout 及其变体和信任状态、标签、远程仓库和关联 Project。
+- **Environment：** 基础 env 和各变体、auto-exec 规则，以及所选 Checkout 的信任。
+- **Context：** 按名称和作用域列出的文档，旁边是 `ctxferry context inject` 为此 Checkout 输出的私有 AGENTS.md overlay。
+- **Resources：** 每个 Resource 的共享服务 URI、此设备使用的端点及其来源，以及此设备的端点覆盖。应用绝不探测服务。
+- **Credentials：** SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它的变体，以及此设备上独立的身份验证、条目可读性和端点检查。Secret 值绝不会进入草稿、结果或复制的命令。
+- **Runs & artifacts：** 此 Project 的运行记录和 Library；尚未采集任何内容时，提供在 Checkout 中运行的 `exec --run` 和 `artifact add` 交接命令。
+- **Skills：** Project 的已批准 pin、安装回执，以及带逐文件差异的安装、更新、回滚和恢复预览。漂移会阻止确认，直到完成协调并重新扫描。
 
-Environment 提供：
+![Project 概览显示 atlas-api 位于 staging/preview 的 Checkout、需要审核信任的 staging 变体和关联的 atlas-web Project](../assets/desktop-project-topology.png)
 
-- 从所选 Checkout 读取的分支，以及 `exec` 在那里应用的变体；多个变体匹配时会给出警告；
-- 基础 env 和每个变体及其分支模式，每行一个模板；
-- 对条目、分支模式和整个变体的添加、编辑和删除，每次保存前都会审查变更，并给出 Written / Read back / Published 回执；
-- 私有 AGENTS.md 叠加层，可编辑每篇生效的文档，并预览 `ctxferry context inject` 为此 Checkout 打印的 Markdown。预览列出生效变体的 env 变量名和每个 Resource 生效的 SecretBinding 别名，并标明是否需要逐次确认。
+### Environment、auto-exec 规则和信任
 
-env 与 Project 的每台设备共享。写入先进入本地队列，直到某次已确认的同步包含它；它还会改变被审查的执行定义，因此已启用 Secret 交付的设备需要重新审查信任。
+Environment 显示从所选 Checkout 读取的分支，以及 `exec` 在那里应用的变体。条目、分支模式和整个变体的添加、编辑和删除都先审核变更，然后给出 Written / Read back / Published 回执。
 
-新建叠加层时，选择 **New overlay document…**，再在 **Applies to** 下选择作用域。Project、该 Project 的标签和 global 作用域会共享。选择 **This device only (never synced)** 即使用 `device` 作用域，文档在本机生效，也适用于已绑定 Project 之外的目录。先选择 **Review change** 核对文档的交付范围，再选择 **Save overlay**。
+**Auto-exec 规则**（ADR 0004）选择 shim 使用 Project env 运行的命令。**Add rule…** 先由核心检查规则：一到八个词，第一个是程序名而不是路径，最多 32 条规则。审核显示哪些命令匹配、哪些不匹配，说明每个变体的定义都会改变、哪些设备在重新启用信任前会停止交付 Secret，以及本机的 shim 状态。保存后，回执单独报告 shim 刷新结果：刷新失败不会撤销规则。shim 始终指向 `ctxferry` CLI，绝不指向桌面应用。
 
-Context 按名称和作用域列出所选 Checkout 的文档，标记叠加层和仅限本机的文档，打开时显示其作用域、修订和存储方式。Resources 列出 Project 的 Resource 及其用途和端点，每一项都可以在 Resources & endpoints 中打开。
+**Trust** 逐字段比较已启用的执行定义和当前定义。重新启用是终端交接：在 Checkout 中运行 `ctxferry trust preview`，然后运行 `ctxferry trust enable --preview <token>`。逐次确认的绑定提供 `ctxferry trust grant` 交接命令。
 
-![在 atlas-api 上移除变体条目的审查，指出之后生效的基础值](../assets/desktop-environment-preview.png)
+![Environment 显示 staging 变体、go test 规则，以及信任审查中从 debug 到 trace 的变化](../assets/desktop-environment-trust.png)
 
-*移除变体的条目时先进入审查。它会指出之后生效的基础 env 值。*
+![添加 auto-exec 规则 dotnet test 前的审核](../assets/desktop-rule-review.png)
 
-![审查 device 作用域内的 workstation-rules 叠加层，确认文档只保存在本机](../assets/desktop-device-overlay-review.png)
+env 和规则与 Project 的每台设备共享。写入会在本地排队，直到确认的同步包含它。
 
-![Context 标签页显示仅限本机的 workstation-rules 叠加层、共享的 house-rules 叠加层和部署手册](../assets/desktop-context.png)
+### Context 和 overlay
 
-## Catalog
+要创建 overlay，请选择 **New overlay document…**，并在 **Applies to** 下选择作用域。Project、其标签和全局作用域是共享的。**This device only (never synced)** 选择 `device` 作用域，它在此设备上生效，即使不在已绑定 Project 中。选择 **Review change**，然后选择 **Save overlay**。
 
-Catalog 将四种工具连接到显式的已订阅 Project 范围：
+![Context 在注入的 AGENTS.md overlay 预览旁列出文档](../assets/desktop-context.png)
 
-- **Resources & endpoints：**每个 Resource 的共享服务 URI、此设备使用的端点及其来源、属性、可在 env 中使用的模板字段，以及此设备端点覆盖的编辑器。应用从不探测服务。
-- **Credential bindings：**Project 的 SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它们的 env 或变体；新建绑定；以及此设备上独立的身份验证、条目可读性和端点检查。Secret 值绝不会进入草稿、结果或复制的命令。
-- **Skills：**已批准 pin、安装回执、候选项选择、安装/更新/回滚/恢复预览，以及逐文件 diff。发生漂移的文件同时提供 installed-to-local 漂移和 installed-to-candidate 比较。漂移在协调并重新扫描前会阻止确认。
-- **Artifacts：**按类型、运行和存储状态筛选，显示运行的来源信息，并可在浏览器中打开托管报告、打开本地副本、把校验过的文件包下载到新文件夹，或上传仍在本设备上的 Artifact。
+![device 作用域中 workstation-rules overlay 的审核，显示仅本机存储](../assets/desktop-device-overlay-review.png)
 
-设备级 Skill catalog 在没有 Project 时仍可使用。从 Project 进入的相关链接会自动提供其 ID，Back 恢复来源 Project 区域和选择。
+![Resources 显示 postgres-primary 的服务 URI 和此设备的端点覆盖](../assets/desktop-resource-endpoints.png)
 
-![Catalog 显示 atlas-api 的 Resources and endpoints、Credential bindings、Skills 和 Artifacts](../assets/desktop-catalog.png)
+![Credentials 显示 postgres-primary:password 的 Provider 引用、信任模式和使用它的 staging 变体](../assets/desktop-credential-bindings.png)
 
-*选择 atlas-api 后，Catalog 在该 Project 范围内打开每个工具。*
+## Artifacts
 
-![Resources and endpoints 显示 postgres-primary 的服务 URI 和此设备的端点覆盖](../assets/desktop-resource-endpoints.png)
+Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择的一个 Project。从 Project 标签页进入的链接会带上其 ID，Back 会恢复该标签页。
 
-![Credential bindings 显示 postgres-primary:password 的 Provider 引用、Resource 端点、信任模式和使用它的 staging 变体](../assets/desktop-credential-bindings.png)
+- **Library** 显示每个名称的最新版本，可按类型、存储和名称筛选，并显示内容、存储和页面结果。打开指向特定版本的链接时，会清除遮住该版本的类型、存储或名称筛选条件。每个版本都可打开其运行记录，也可在浏览器中打开托管页面、打开本地副本、将校验过的包下载到新文件夹，或在审核后删除该版本。删除会显示 `artifact gc --dry-run` 的总数，并将页面状态保持为未确认。
+- **Runs：** `exec --run` 记录的运行，含命令、退出码、修订、变体和设备、生成的 Artifact，以及可编辑的摘要。**Open in Library** 按该运行筛选 Library。
+- **Uploads：** 排队的版本，以及仅保存在此设备上的版本。仅本机的版本在审核后单独上传，审核会说明哪些内容将变为共享。**Upload all queued** 只覆盖所选 Project 的排队版本。
+- **Store** 显示共享的存储配置和报告站点最近一次隐私检查，凭据只显示为 Provider 引用。当本机的 Provider 配置能复现这些引用时，终端交接会提供替换存储配置的命令。
+- **Retention：** 每次针对一个 Project 的清理预览及其回执。
+
+**Hosted page live** 表示该版本有托管报告页面。详情显示最近一次站点隐私检查，**Sync → Queue** 显示 Artifact 记录是否已发布到共享 Git 历史。
+
+![Library 覆盖已订阅 Project，latency-review 有托管报告页面](../assets/desktop-library.png)
+
+![Runs 显示失败的 latency-bench 运行、其来源信息和采集结果](../assets/desktop-runs.png)
+
+## This device
+
+This device 保存永不同步的内容：
+
+- **Identity：** 名称、平台和标签；更改标签前先审核。
+- **Shims** 显示 shim 是否启用、是否位于桌面应用的 PATH 中，以及每个程序及其规则。未路由到 shim 的程序会在其下方显示 PATH 修复方法和 `ctxferry shim status`。PATH 在桌面应用的环境中读取，可能与终端不同。**Turn shims off…** 打开终端交接，其中会指明要清理的 shell 配置文件。
+- **Agent delivery：** 实际找到的 CtxFerry Skill、指令块和 SessionStart hook，以及添加或删除它们的 `--dry-run` 交接命令。桌面应用不写入这些文件。
+- **Providers：** 命名 Provider；采用 Provider 会话前先审核。
+- **Device context** 和 **Endpoint overrides** 显示 `device` 作用域文档、旧版仅本机文档，以及此设备在已订阅 Project 中的端点覆盖。没有本机 Checkout 的已订阅 Project 也会纳入。
+- **Device Skills** 和 **Artifact cache** 显示设备级 Skill 目录，以及 Artifact 缓存的大小和 pin。
+
+![shim 已启用但不在 PATH 中，界面显示 go 路由的修复方法及展开的关闭命令，命令中带有 shell 配置文件路径](../assets/desktop-device-shims.png)
 
 ## Sync 和发布恢复
 
@@ -143,4 +171,4 @@ go test -tags ctxferry_test ./...
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-本页截图采集自验证 ADR 0003 和 `device` 作用域 Context 时运行的 macOS 应用。场景数据和验证结果见 [ADR 0003 桌面实现评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0003.md#pr-83-and-pr-85-merge-verification)。
+本页使用 Linux 和 macOS 上以合成数据采集的原生截图。Home、Environment、Resources、Credentials、Library 和 Shims 的截图在验证 PR #88 时于 macOS 上更新。场景数据和评审见[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。

@@ -10,8 +10,6 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-func init() { desktopPages[pageFleet] = (*desktop).fleetPage }
-
 // fleetView is the Resources page: each Resource's shared service URI and
 // the endpoint this device uses. CtxFerry never probes a service; whether it
 // is reachable is the network's concern (ADR 0003).
@@ -50,7 +48,7 @@ func (d *desktop) loadFleet(project, resource string) {
 		return d.core.DesktopFleetView(ctx, project, resource)
 	}, func(data app.DesktopFleet, err error) {
 		if err == nil && data.Selected == nil && resource != "" {
-			if d.route.Page == pageFleet && d.route.RecordID == resource && d.validProject(valueOr(d.route.ProjectID, f.project)) == project {
+			if d.onProjectTab(projectResources) && d.route.RecordID == resource && d.validProject(valueOr(d.route.ProjectID, f.project)) == project {
 				d.route.RecordID = ""
 			}
 			if len(data.Resources) > 0 {
@@ -78,8 +76,9 @@ func (d *desktop) loadFleet(project, resource string) {
 	})
 }
 
-func (d *desktop) fleetPage(c *ui.Context) {
-	pageHeader(c, "Resources", "The services a Project uses: one credential-free URI each, and the endpoint this device uses.", nil)
+// fleetTab is Project · Resources: each Resource's shared service URI and
+// the endpoint this device uses, with its origin.
+func (d *desktop) fleetTab(c *ui.Context) {
 	if !d.managementReady(c) {
 		return
 	}
@@ -94,10 +93,6 @@ func (d *desktop) fleetPage(c *ui.Context) {
 	}
 	card(c).Children(func() {
 		ui.Row(c).FillWidth().Gap(sp3).Wrap().Children(func() {
-			optionPicker(c, "Project", f.project, d.projectOptions(), f.wait, func(id string) {
-				d.navigate(desktopRoute{Page: pageFleet, ProjectID: id})
-				d.loadFleet(id, "")
-			})
 			optionPicker(c, "Resource", f.resource, resources, f.wait, func(id string) {
 				d.selectResource(id)
 			})
@@ -125,20 +120,27 @@ func (d *desktop) fleetPage(c *ui.Context) {
 		return
 	}
 	if len(f.data.Resources) == 0 {
-		cliHandoff(c, handoff{
-			title:    "No Resources yet",
-			why:      "Register a service with one credential-free URI; secrets stay in SecretBindings.",
-			commands: []string{desktopCommand(d.core.DataDir, "resource", "add", "<name>", "--endpoint", "mysql://root@127.0.0.1:3306/app", "--purpose", "<what it is for>")},
-		})
+		d.resourceHandoff(c, "No Resources yet")
 		return
 	}
 	managementColumns(c, func() { d.fleetTable(c) }, func() { d.fleetInspector(c) })
+	d.resourceHandoff(c, "Add a Resource")
+}
+
+func (d *desktop) resourceHandoff(c *ui.Context, title string) {
+	d.handoffCard(c, handoff2{
+		title:    title,
+		why:      "Register a service with one credential-free URI; secrets stay in credential bindings. The app never probes a service.",
+		cwd:      d.project.checkoutPath(),
+		commands: []string{cdCommand(d.project.checkoutPath(), desktopCommand(d.core.DataDir, "resource", "add", "<name>", "--endpoint", "<scheme>://<host>:<port>/<path>", "--purpose", "<what it is for>"))},
+		after:    "After adding it, Refresh reads the new Resource.",
+	})
 }
 
 func (d *desktop) selectResource(id string) {
 	f := &d.fleet
 	f.saved = ""
-	d.navigate(desktopRoute{Page: pageFleet, ProjectID: f.project, RecordID: id})
+	d.route.RecordID = id
 	d.loadFleet(f.project, id)
 }
 
@@ -229,7 +231,7 @@ func (d *desktop) fleetInspector(c *ui.Context) {
 			Placeholder(valueOr(s.Resource.Endpoint, "scheme://user@host:port/path")).Disabled(f.wait).OnChange(func() { f.saveIssue, f.saved = "", "" })
 		showManagementError(c, f.saveIssue)
 		ui.Row(c).Gap(sp2).Children(func() {
-			ui.PrimaryButton(c, "Save override").Disabled(f.wait || strings.TrimSpace(f.override) == "" || f.override == s.Override).OnClick(func() {
+			legiblePrimary(ui.PrimaryButton(c, "Save override"), f.wait || strings.TrimSpace(f.override) == "" || f.override == s.Override).OnClick(func() {
 				d.saveOverride(strings.TrimSpace(f.override), false)
 			})
 			ui.Button(c, "Clear").Disabled(f.wait || s.Override == "").OnClick(func() { d.saveOverride("", true) })

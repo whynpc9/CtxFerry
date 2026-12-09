@@ -1,5 +1,8 @@
 package main
 
+// Ported from plans/desktop-reform/round-05/fixture/components.go, the
+// design the council selected; keep the two in step.
+
 import (
 	"strings"
 
@@ -104,14 +107,28 @@ func idChip(c *ui.Context, id string) ui.Element {
 	})
 }
 
+// ver is the immutable version a user acts on, as the CLI accepts it:
+// <name>@<id-prefix>.
+func ver(name, id string) string { return name + "@" + shortID(id) }
+
+// verLabel shows a version as its series name, then @ and the ID prefix
+// in quiet mono, so every list, review and receipt names the same version.
+func verLabel(c *ui.Context, name, id string) ui.Element {
+	// In a narrow column the name ellipsizes and the short ID stays whole.
+	return ui.Row(c).Gap(0).AlignItems(ui.Baseline).MinWidth(0).Tooltip(name + "@" + id).Children(func() {
+		cut(ui.Text(c, name).FontSize(fsBody).FontWeight(600)).MinWidth(0)
+		ui.Text(c, "@"+shortID(id)).Font(fontMono).FontSize(fsMono - 0.5).TextColor(tk.Muted).Shrink(0)
+	})
+}
+
+func cut(e ui.Element) ui.Element { return e.SingleLine() }
+
 func shortID(id string) string {
 	if len(id) <= 8 {
 		return id
 	}
 	return id[:8]
 }
-
-func cut(e ui.Element) ui.Element { return e.SingleLine() }
 
 func dot(c *ui.Context, col ui.Color) ui.Element {
 	return ui.Box(c).Size(8, 8).Radius(4).Background(col).Shrink(0)
@@ -297,9 +314,8 @@ func confirmButtons(c *ui.Context, cf confirmSpec) {
 // confirmFooter closes a preview panel: the token line directly above the
 // buttons it governs, so neither is ever truncated by the other.
 func confirmFooter(c *ui.Context, cf confirmSpec) {
-	ui.Column(c).Gap(sp2).Padding(sp3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Children(func() {
-		confirmToken(c, cf)
-		ui.Row(c).Gap(sp2).Justify(ui.End).Children(func() { confirmButtons(c, cf) })
+	ui.Row(c).Gap(sp2).Padding(sp3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
+		confirmBar(c, cf)
 	})
 }
 
@@ -313,12 +329,12 @@ func confirmBar(c *ui.Context, cf confirmSpec) {
 
 // effectRows lists what a preview will change, one target per row.
 func effectRows(c *ui.Context, effects []effect) {
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 1, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
+	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
 		for _, e := range effects {
 			ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
 				col, _ := e.t.colors()
 				ico(c, e.t.icon(), 15, col)
-				ui.Text(c, e.target).FontSize(fsBody).FontWeight(560).Width(196).Shrink(0)
+				ui.Text(c, e.target).FontSize(fsBody).FontWeight(560).Width(152).Shrink(0)
 				body(c, e.detail).TextColor(tk.Muted).Grow(1)
 			})
 		}
@@ -349,7 +365,7 @@ func stackedPreviewPanel(c *ui.Context, heading, scope string, effects []effect,
 }
 
 func stackedEffectRows(c *ui.Context, effects []effect) {
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 1, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
+	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
 		for _, e := range effects {
 			ui.Row(c).Gap(sp2).Padding(sp2, 0).AlignItems(ui.Start).Children(func() {
 				col, _ := e.t.colors()
@@ -425,13 +441,12 @@ func listFooter(c *ui.Context, text string, actions func()) ui.Element {
 }
 
 // evidence keeps the three facts a change can have apart, in one fixed
-// order and vocabulary: what was written locally, what a reread found, and
-// what a confirmed commit has published. Only the last means other devices
-// can see it.
-// evidence states what was written, what was read and what was published.
-// READ BACK is used only when the destination itself was read again after
-// the write. A write taken from an earlier read (a backup) names that read
-// as its SOURCE SNAPSHOT instead, before the write.
+// order and vocabulary: WRITTEN (saved locally), READ BACK (a reread of the
+// destination found it) and SYNC (the record is queued, or published at a
+// confirmed commit). Only a published record is visible to other devices.
+// SYNC never describes a hosted page: receipts say "Hosted page live" or
+// "No hosted page" for the site. A write taken from an earlier read (a
+// backup) names that read as its SOURCE SNAPSHOT instead of READ BACK.
 type evidence struct {
 	written, writtenDetail string
 	read, readDetail       string
@@ -469,7 +484,7 @@ func evidenceStrip(c *ui.Context, e evidence) ui.Element {
 			cell(icDrive, "WRITTEN", toneOk, e.written, e.writtenDetail)
 			cell(icEye, "READ BACK", toneOk, e.read, e.readDetail)
 		}
-		cell(icUpload, "PUBLISHED", e.pubTone, e.published, e.pubDetail)
+		cell(icSync, "SYNC", e.pubTone, e.published, e.pubDetail)
 	})
 }
 
@@ -497,11 +512,12 @@ func evidenceList(c *ui.Context, e evidence) ui.Element {
 		}
 		row(icDrive, "WRITTEN", toneOk, e.written, e.writtenDetail)
 		row(icEye, "READ BACK", toneOk, e.read, e.readDetail)
-		row(icUpload, "PUBLISHED", e.pubTone, e.published, e.pubDetail)
+		row(icSync, "SYNC", e.pubTone, e.published, e.pubDetail)
 	})
 }
 
 type receipt struct {
+	meta    string
 	heading string
 	rows    []kvRow
 	ev      evidence
@@ -514,10 +530,7 @@ func receiptPanel(c *ui.Context, r receipt) ui.Element {
 	return ui.Row(c).Radius(radiusCard).Border(1, tk.Border).Background(tk.Surface).Clip().Children(func() {
 		ui.Box(c).Width(4).FillHeight().Background(tk.Ok)
 		ui.Column(c).Grow(1).Padding(sp4).Gap(sp3).Children(func() {
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-				ico(c, icCheckCircle, 16, tk.Ok)
-				ui.Text(c, "RECEIPT").FontSize(fsOverline).FontWeight(650).LetterSpacing(0.6).TextColor(tk.Ok)
-			})
+			receiptOverline(c, toneOk, r.meta)
 			h2(c, r.heading)
 			kvGrid(c, r.rows)
 			evidenceStrip(c, r.ev)
@@ -525,6 +538,23 @@ func receiptPanel(c *ui.Context, r receipt) ui.Element {
 				ui.Row(c).Gap(sp2).Children(r.actions)
 			}
 		})
+	})
+}
+
+// receiptOverline opens every receipt: RECEIPT in the outcome's tone, then
+// the scope and the time of the write in one quiet line.
+func receiptOverline(c *ui.Context, t tone, meta string) ui.Element {
+	col, _ := t.colors()
+	icon := icCheckCircle
+	if t != toneOk {
+		icon = icAlert
+	}
+	return ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
+		ico(c, icon, 16, col)
+		ui.Text(c, "RECEIPT").FontSize(fsOverline).FontWeight(650).LetterSpacing(0.6).TextColor(col)
+		if meta != "" {
+			subtle(c, "· "+meta)
+		}
 	})
 }
 
@@ -647,4 +677,19 @@ func stepNumber(c *ui.Context, n string, t tone) ui.Element {
 			ui.Text(c, n).FontSize(fsMeta).FontWeight(650).TextColor(strongC)
 		}
 	})
+}
+
+// rowActions is the quiet, per-row pair every editable Environment object
+// carries: Edit… and Remove…, each opening a reviewed write. Icon-only,
+// muted, and named for assistive technology and the tooltip.
+func rowActions(c *ui.Context, subject string) ui.Element {
+	return ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
+		quietIcon(c, icPencil, "Edit "+subject+"…")
+		quietIcon(c, icTrash, "Remove "+subject+"…")
+	})
+}
+
+func quietIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	return ui.ButtonBase(c).Size(26, 26).Radius(radiusControl).Center().Cursor(ui.CursorPointer).Shrink(0).
+		Label(label).Tooltip(label).Children(func() { ico(c, icon, 14, tk.Muted) })
 }
