@@ -152,7 +152,7 @@ Kimi K3.1 Pro also inspected all 31 runtime captures and 44 Round 05 design fram
 | Medium | 02, 15, C1, C3 | The **Page published** label can be confused with Sync publication of the artifact record. The guides now explain where each status is shown. |
 | Low | 15 | Wide Library rows truncate some artifact names and metadata. For example, `latency-bench-results` appears as `latency-benc…`. |
 
-The reviewer advised holding macOS captures 02, 06 and 15 for guide use. The guides retain their existing captures for those screens, and the Environment caption describes the visible staging trust change. The replacement Resources and Credentials images come from the separately reviewed fresh-launch captures. The 32-DIP reduction in captured height on macOS leaves some content below the fold, where the page can still scroll.
+The reviewer advised holding macOS captures 02, 06 and 15 for guide use. The initial guide update kept the existing captures for those screens and used separately reviewed fresh-launch captures for Resources and Credentials. The 32-DIP reduction in captured height on macOS leaves some content below the fold, where the page can still scroll.
 
 ### Verification after the fixes
 
@@ -165,3 +165,5 @@ Implementation revision `b13b35b5811195faac027cff468354487264284f` addressed all
 The isolated macOS capture produced 31 images. It asserted that the save notice appears in Context and disappears after navigation to Resources, Credentials and Runs & artifacts. Wide and compact captures show the full `latency-bench-results` name and version prefix. The guides use the new Home, Environment, Resources, Credentials and Library images. The capture script scrolls Home, Environment and Library to show the documented state.
 
 A separate native check showed a 63-character artifact name with no separators wrapping in the Library table at both widths. The inspector title can abbreviate long names. The Reference field holds the full version reference.
+
+Kimi K3.1 Pro passed the static visual recheck of `b13b35b5811195faac027cff468354487264284f` with no publication blockers. It verified the hashes of frames 02, 06, 12–15, C1 and C3 against the native capture manifest and confirmed all three fixes in the screenshots. Frame 06 shows the staging trust change from `debug` to `trace` alongside the `go test` rule. The bottom of the compact Library inspector's Created value falls below the captured viewport and was outside this static review.
