@@ -77,7 +77,7 @@ Environment 显示从所选 Checkout 读取的分支，以及 `exec` 在那里�
 
 **Trust** 逐字段比较已启用的执行定义和当前定义。重新启用是终端交接：在 Checkout 中运行 `ctxferry trust preview`，然后运行 `ctxferry trust enable --preview <token>`。逐次确认的绑定提供 `ctxferry trust grant` 交接命令。
 
-![Environment 显示 staging 变体、go test 规则，以及 env.LOG_LEVEL 从 debug 变为 trace 的信任变化](../assets/desktop-environment-trust.png)
+![Environment 显示 staging 变体、go test 规则，以及信任审查中从 debug 到 trace 的变化](../assets/desktop-environment-trust.png)
 
 ![添加 auto-exec 规则 dotnet test 前的审核](../assets/desktop-rule-review.png)
 
@@ -99,15 +99,15 @@ env 和规则与 Project 的每台设备共享。写入会在本地排队，直�
 
 Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择的一个 Project。从 Project 标签页进入的链接会带上其 ID，Back 会恢复该标签页。
 
-- **Library：** 每个名称的最新版本，可按类型、存储和名称筛选，并显示内容、存储和页面结果。版本可打开其运行记录和操作：在浏览器中打开托管页面、打开本地副本、将校验过的包下载到新文件夹，或在审核后删除该版本。删除会显示 `artifact gc --dry-run` 的总数，并将页面状态保持为未确认。
+- **Library** 显示每个名称的最新版本，可按类型、存储和名称筛选，并显示内容、存储和页面结果。打开指向特定版本的链接时，会清除遮住该版本的类型、存储或名称筛选条件。每个版本都可打开其运行记录，也可在浏览器中打开托管页面、打开本地副本、将校验过的包下载到新文件夹，或在审核后删除该版本。删除会显示 `artifact gc --dry-run` 的总数，并将页面状态保持为未确认。
 - **Runs：** `exec --run` 记录的运行，含命令、退出码、修订、变体和设备、生成的 Artifact，以及可编辑的摘要。**Open in Library** 按该运行筛选 Library。
 - **Uploads：** 排队的版本，以及仅保存在此设备上的版本。仅本机的版本在审核后单独上传，审核会说明哪些内容将变为共享。**Upload all queued** 只覆盖所选 Project 的排队版本。
-- **Store：** 共享的存储配置（凭据只显示为 Provider 引用），以及报告站点最近一次隐私检查。更改存储是终端交接。
+- **Store** 显示共享的存储配置和报告站点最近一次隐私检查，凭据只显示为 Provider 引用。当本机的 Provider 配置能复现这些引用时，终端交接会提供替换存储配置的命令。
 - **Retention：** 每次针对一个 Project 的清理预览及其回执。
 
-页面显示为 **Page published**，并在可读者说明旁显示最近一次站点检查：桌面应用不会声称知道站点当前的访问策略。
+**Hosted page live** 表示该版本有托管报告页面。详情显示最近一次站点隐私检查，**Sync → Queue** 显示 Artifact 记录是否已发布到共享 Git 历史。
 
-![Library 覆盖已订阅 Project，latency-review 页面已发布](../assets/desktop-library.png)
+![Library 覆盖已订阅 Project，latency-review 有托管报告页面](../assets/desktop-library.png)
 
 ![Runs 显示失败的 latency-bench 运行、其来源信息和采集结果](../assets/desktop-runs.png)
 
@@ -116,12 +116,13 @@ Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择�
 This device 保存永不同步的内容：
 
 - **Identity：** 名称、平台和标签；更改标签前先审核。
-- **Shims：** shim 是否启用、是否位于桌面应用的 PATH 中，以及每个程序及其规则。未路由到 shim 的程序会在其下方显示 PATH 修复方法和 `ctxferry shim status`。PATH 在桌面应用的环境中读取，可能与终端不同。
+- **Shims** 显示 shim 是否启用、是否位于桌面应用的 PATH 中，以及每个程序及其规则。未路由到 shim 的程序会在其下方显示 PATH 修复方法和 `ctxferry shim status`。PATH 在桌面应用的环境中读取，可能与终端不同。**Turn shims off…** 打开终端交接，其中会指明要清理的 shell 配置文件。
 - **Agent delivery：** 实际找到的 CtxFerry Skill、指令块和 SessionStart hook，以及添加或删除它们的 `--dry-run` 交接命令。桌面应用不写入这些文件。
 - **Providers：** 命名 Provider；采用 Provider 会话前先审核。
-- **Device context、Endpoint overrides、Device Skills 和 Artifact cache：** `device` 作用域文档、此设备跨 Project 的端点覆盖、设备级 Skill 目录，以及 Artifact 缓存的大小和 pin。
+- **Device context** 和 **Endpoint overrides** 显示 `device` 作用域文档、旧版仅本机文档，以及此设备在已订阅 Project 中的端点覆盖。没有本机 Checkout 的已订阅 Project 也会纳入。
+- **Device Skills** 和 **Artifact cache** 显示设备级 Skill 目录，以及 Artifact 缓存的大小和 pin。
 
-![shim 已启用但不在 PATH 中，未路由的 go 程序下方显示修复方法](../assets/desktop-device-shims.png)
+![shim 已启用但不在 PATH 中，界面显示 go 路由的修复方法及展开的关闭命令，命令中带有 shell 配置文件路径](../assets/desktop-device-shims.png)
 
 ## Sync 和发布恢复
 
@@ -170,4 +171,4 @@ go test -tags ctxferry_test ./...
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-本页截图来自桌面改版（ADR 0004 和 0005）在 Linux 上使用合成数据的原生截图。场景数据和评审见[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。
+本页使用 Linux 和 macOS 上以合成数据采集的原生截图。Home、Environment、Resources、Credentials、Library 和 Shims 的截图在验证 PR #88 时于 macOS 上更新。场景数据和评审见[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。

@@ -100,8 +100,68 @@ The final recheck found one new minor issue: Context summaries were truncated (`
 - Store handoffs passed `--account ''` for an endpoint-only store. Empty flags are now omitted, and the grammar test checks both forms.
 - Notices from one Project tab no longer persist on another.
 
-## Known gaps
+## Gaps in the original capture
 
 - An auto-exec rule cannot be edited in place; remove it and add the new one.
 - Device context links each document to its Project's Context tab instead of editing it in place.
 - The trust handoff (09), upload receipt (20), prune receipt (24) and delete review and receipt (25, 25b) are neither captured nor driven by a test.
+
+## PR #88 macOS validation
+
+The implementation under test was `005b2e56c0d0e8912b873c6c99151e0b21a246e8` on macOS 26.6.2 (arm64). The production build opened the native Welcome window with **Create** and **Join** in a fresh isolated data directory. The `desktop_smoke,ctxferry_test` build drove the five destinations with synthetic Workspaces, a private Git fixture and a local fake object store. MyGo captured 27 wide images at 2560×1536 and four compact images at 2048×1296, including the native backing scale.
+
+- The device overlay saved in Context stayed local. Injection read back the saved overlay, the peer did not receive it, and the publication queue count stayed unchanged.
+- A named result opened in Library from Runs even when a previously set name filter hid that result.
+- With the synthetic `atlas-api` Checkout directory temporarily moved aside, Device context still listed the saved overlay, and Endpoint overrides showed both `atlas-api/postgres-primary` and `atlas-web/web-preview`. The subscribed `atlas-web` Project had no bound Checkout.
+- Deleting the reviewed local-only `deploy` version produced a native receipt with the catalog record deleted, no hosted page, and blobs marked as garbage. The CLI confirmed that the two other versions remained.
+- The Environment trust review opened the terminal handoff for the changed staging definition. Re-enabling trust itself remained a terminal step.
+- The Shims turn-off handoff displayed the absolute synthetic `.zshrc` path. Store displayed synthetic provider references and the replacement command.
+
+The standard and `ctxferry_test` desktop test suites passed, along with `internal/app` and `internal/cli` tests, `go vet` for both modules and a Windows desktop cross-vet. Four focused CLI integration tests verified run capture, upload retry and retention, the shim lifecycle, and device endpoint resolution. Windows PowerShell profile redirection did not run on this host.
+
+After saving an overlay in Context, directly selecting Resources or Credentials in the Project tab bar leaves the Context **Saved locally** receipt visible. The updated guide images use fresh launches so each shows the intended inspector. The Desktop upload and prune receipts, hosted-page deletion, and integration with a real provider and store remain outside this run's coverage.
+
+The initial English and Chinese guide update prepared these three native captures. For this revision, Resources and Credentials were taken after a fresh launch to show each inspector without a prior overlay receipt.
+
+| Guide screenshot | Fixture state | Matching design frame |
+| --- | --- | --- |
+| [Resources](../../content/assets/desktop-resource-endpoints.png) | Shared URI and device endpoint override for `postgres-primary` | [12](../../../plans/desktop-reform/round-05/frames/12-resources-override.png) |
+| [Credentials](../../content/assets/desktop-credential-bindings.png) | Staging uses `postgres-primary:password`; provider authentication and entry readability are unknown | [13](../../../plans/desktop-reform/round-05/frames/13-credentials-checks.png) |
+| [Shims](../../content/assets/desktop-device-shims.png) | `go` is unrouted and the turn-off handoff is expanded | [27](../../../plans/desktop-reform/round-05/frames/27-device-shims.png) |
+
+Kimi K3.1 Pro independently checked the three guide PNGs against those frames and the fixture states for `005b2e5`. It confirmed that the English and Chinese captions match the screenshots, the command and status text is readable, and all three assets match the capture hashes. It found no publication blockers.
+
+### Full macOS capture review
+
+Kimi K3.1 Pro also inspected all 31 runtime captures and 44 Round 05 design frames for `005b2e56c0d0e8912b873c6c99151e0b21a246e8`.
+
+| Dimension | Score |
+| --- | ---: |
+| Typography | 8.4 |
+| Hierarchy | 8.3 |
+| Spacing and density | 7.6 |
+| Color and contrast | 8.8 |
+| Iconography | 8.6 |
+| Consistency and polish | 7.4 |
+| Clarity | 7.3 |
+| Overall | 8.06 |
+
+| Severity | Frames | Finding |
+| --- | --- | --- |
+| Medium | 12, 13, 14 | The Context overlay receipt remains on Resources, Credentials and Runs & artifacts after a tab switch. |
+| Medium | 02, 15, C1, C3 | The **Page published** label can be confused with Sync publication of the artifact record. The guides now explain where each status is shown. |
+| Low | 15 | Wide Library rows truncate some artifact names and metadata. For example, `latency-bench-results` appears as `latency-benc…`. |
+
+The reviewer advised holding macOS captures 02, 06 and 15 for guide use. The guides retain their existing captures for those screens, and the Environment caption describes the visible staging trust change. The replacement Resources and Credentials images come from the separately reviewed fresh-launch captures. The 32-DIP reduction in captured height on macOS leaves some content below the fold, where the page can still scroll.
+
+### Verification after the fixes
+
+Implementation revision `b13b35b5811195faac027cff468354487264284f` addressed all three findings:
+
+- Changes through the Project tab bar and cross-links now clear the previous tab's notice and environment receipt. The regression test saves a Context overlay, then verifies that the notice disappears on Resources.
+- Home, Library and upload receipts refer to **Hosted page live**. Sync uses publication language for the artifact record in the shared Git history.
+- Library rows wrap the full artifact name, version prefix and metadata. The date and time remain visible in the wide table.
+
+The isolated macOS capture produced 31 images. It asserted that the save notice appears in Context and disappears after navigation to Resources, Credentials and Runs & artifacts. Wide and compact captures show the full `latency-bench-results` name and version prefix. The guides use the new Home, Environment, Resources, Credentials and Library images. The capture script scrolls Home, Environment and Library to show the documented state.
+
+A separate native check showed a 63-character artifact name with no separators wrapping in the Library table at both widths. The inspector title can abbreviate long names. The Reference field holds the full version reference.

@@ -77,7 +77,7 @@ Environment shows the branch read from the selected Checkout and the variant `ex
 
 **Trust** compares the enabled execution definition with the current one, field by field. Enabling it again is a terminal handoff: `ctxferry trust preview`, then `ctxferry trust enable --preview <token>`, in the Checkout. Confirm-each-run bindings get a `ctxferry trust grant` handoff.
 
-![Environment with the staging variant, the go test rule, and trust showing env.LOG_LEVEL changed from debug to trace](assets/desktop-environment-trust.png)
+![Environment showing the staging variant, the go test rule and a trust review for the change from debug to trace](assets/desktop-environment-trust.png)
 
 ![Review of adding the auto-exec rule dotnet test](assets/desktop-rule-review.png)
 
@@ -99,15 +99,15 @@ To create an overlay, choose **New overlay document…** and select a scope unde
 
 Artifacts works across every subscribed Project, or one chosen with the **Project** filter. Links from a Project tab supply its ID, and Back restores the tab.
 
-- **Library:** the newest version of each name, filtered by kind, storage and name, with contents, storage and page outcome. A version opens its run and its actions: open a hosted page in the browser, open a local copy, download a verified bundle into a new folder, or delete the version after a review. Delete shows the `artifact gc --dry-run` totals and leaves the page's state unconfirmed.
+- **Library** shows the newest version of each name, filtered by kind, storage and name, with contents, storage and page outcome. A link to a specific version clears any kind, storage or name filters that hide it. A version opens its run and its actions: open a hosted page in the browser, open a local copy, download a verified bundle into a new folder, or delete the version after a review. Delete shows the `artifact gc --dry-run` totals and leaves the page's state unconfirmed.
 - **Runs:** recorded `exec --run` runs with their command, exit code, revision, variant and device, the artifacts they produced, and an editable summary. **Open in Library** filters the Library by the run.
 - **Uploads:** queued versions, and versions kept on this device only. A version kept on this device is uploaded alone after a review naming what becomes shared. **Upload all queued** covers only queued versions of the selected Project.
-- **Store:** the shared store configuration, with credentials shown as provider references only, and the report site's last privacy check. Changing the store is a terminal handoff.
+- **Store** shows the shared store configuration, with credentials shown as provider references only, and the report site's last privacy check. The terminal handoff offers a replacement command when the references can be reproduced using this device's provider settings.
 - **Retention:** a prune preview and its receipt, for one Project at a time.
 
-A page is described as **Page published**, with the last site check beside who can read it: the desktop does not claim to know the site's current access policy.
+**Hosted page live** identifies a version with a hosted report page. The inspector shows the last site privacy check, and **Sync → Queue** shows whether the artifact record has been published to the shared Git history.
 
-![Library across subscribed Projects with the latency-review page published](assets/desktop-library.png)
+![Library across subscribed Projects with a hosted page for latency-review](assets/desktop-library.png)
 
 ![Runs showing the failed latency-bench run, its provenance and collected results](assets/desktop-runs.png)
 
@@ -116,12 +116,13 @@ A page is described as **Page published**, with the last site check beside who c
 This device holds what never syncs:
 
 - **Identity:** name, platform and tags, with a review before changing tags.
-- **Shims:** whether shims are enabled and on the desktop's PATH, and each program with its rules. A program not routed to its shim shows the PATH fix and `ctxferry shim status` underneath it. PATH is read in the desktop's environment, which can differ from a terminal's.
+- **Shims** shows whether shims are enabled and on the desktop's PATH, along with each program and its rules. An unrouted program shows the PATH fix and `ctxferry shim status` underneath it. PATH is read in the desktop's environment, which can differ from a terminal's. **Turn shims off…** opens a terminal handoff that names the shell profile to clean up.
 - **Agent delivery:** the CtxFerry Skill, instruction blocks and SessionStart hook as found, with `--dry-run` handoffs to add or remove them. The desktop writes none of these files.
 - **Providers:** named providers, with a review before adopting a provider session.
-- **Device context, Endpoint overrides, Device Skills and Artifact cache:** device-scope documents, this device's endpoint overrides across Projects, the device-wide Skill catalog, and the artifact cache's size and pins.
+- **Device context and Endpoint overrides** show device-scope documents, legacy local documents, and this device's endpoint overrides across subscribed Projects, including Projects without a local Checkout.
+- **Device Skills and Artifact cache** show the device-wide Skill catalog and the artifact cache's size and pins.
 
-![Shims enabled but not on PATH, with the fix under the unrouted go program](assets/desktop-device-shims.png)
+![Shims enabled but not on PATH, with the go routing fix and the expanded turn-off command naming the shell profile](assets/desktop-device-shims.png)
 
 ## Sync and publication recovery
 
@@ -170,4 +171,4 @@ The native capture scenario creates isolated data through real CLI/core operatio
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-The screenshots on this page come from the native capture of the desktop reform (ADR 0004 and 0005) on Linux, with synthetic data. See the fixture and review in the [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
+The screenshots use synthetic data from native captures on Linux and macOS. Home, Environment, Resources, Credentials, Library and Shims were refreshed on macOS during PR #88 validation. See the fixtures and review in the [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
