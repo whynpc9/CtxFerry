@@ -205,6 +205,14 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 		workMessage(c, "The artifact list could not be read", a.err)
 		ui.Button(c, "Retry").AlignSelf(ui.Start).OnClick(d.loadArtifacts)
 		return
+	case d.route.RecordID != "" && !slices.ContainsFunc(a.items, func(item app.Artifact) bool {
+		return item.ID == d.route.RecordID
+	}):
+		muted(c, "The selected artifact is unavailable in this Project scope.")
+		ui.Button(c, "Show available artifacts").AlignSelf(ui.Start).Disabled(a.busy).OnClick(func() {
+			d.selectArtifact("")
+		})
+		return
 	case len(a.items) == 0:
 		if !embedded {
 			card(c).Children(func() {
@@ -620,19 +628,26 @@ func (d *desktop) deleteArtifact(item app.Artifact) {
 		return d.core.DeleteArtifact(ctx, item.ProjectID, "", item.ID)
 	}, func(result app.ArtifactDeleteResult, err error) {
 		a.busy = false
+		// A deletion can commit before the core reports an error.
+		d.reloadArtifactViews()
 		if err != nil {
-			// Reread before offering a retry: the deletion may have been
-			// committed before the error.
 			a.actionErr = err
-			d.loadArtifacts()
 			return
 		}
 		a.deleting, a.selected = "", ""
 		a.deleted = &deleteReceipt{item: item, warning: result.Warning, at: time.Now()}
 		d.route.RecordID = ""
-		d.loadArtifacts()
 		d.loadEvidence()
 	})
+}
+
+func (d *desktop) reloadArtifactViews() {
+	if d.artifacts.loaded || d.artifacts.loading {
+		d.loadArtifacts()
+	}
+	if d.runs.loaded || d.runs.loading {
+		d.loadRuns()
+	}
 }
 
 // deleteReceiptView reports the catalog deletion and the site cleanup as

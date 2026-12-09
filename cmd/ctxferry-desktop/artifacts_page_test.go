@@ -62,6 +62,15 @@ func TestLibraryWaitsForTheRoutedVersion(t *testing.T) {
 	if d.artifacts.selected != target.ID {
 		t.Fatalf("Library selected %q, want %q", d.artifacts.selected, target.ID)
 	}
+	d.route.RecordID = target.ID
+	d.artifacts.items = []app.Artifact{other}
+	window.Frame()
+	if _, ok := window.Access("Show available artifacts"); !ok {
+		t.Fatal("missing the unavailable artifact state")
+	}
+	if _, ok := window.Access("Delete this version…"); ok {
+		t.Fatal("the missing target exposed another version's delete action")
+	}
 }
 
 func TestRunDurationAndVariant(t *testing.T) {

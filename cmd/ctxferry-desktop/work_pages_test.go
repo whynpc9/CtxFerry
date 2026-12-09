@@ -191,6 +191,19 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 			t.Fatalf("%s left this device: %s", a.Name, a.State)
 		}
 	}
+
+	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsRuns, ProjectID: projectID, RecordID: older.RunID})
+	window.Frame()
+	click("Open " + older.Name + " in the Library")
+	d.deleteArtifact(older)
+	d.back()
+	window.Frame()
+	if _, ok := window.Access("Open " + older.Name + " in the Library"); ok {
+		t.Fatal("the deleted version remains linked from its run")
+	}
+	if _, ok := d.runs.byID[older.ID]; ok || len(d.runs.produced[older.RunID]) != 0 {
+		t.Fatal("deleting the artifact left it in the Runs snapshot")
+	}
 	_ = init
 }
 

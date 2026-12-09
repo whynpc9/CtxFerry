@@ -343,6 +343,9 @@ func (d *desktop) prune(confirm string) {
 		return d.core.PruneArtifacts(ctx, project, "", kind, age, confirm)
 	}, func(result app.ArtifactPrunePreview, err error) {
 		r.busy = false
+		if confirm != "" {
+			d.reloadArtifactViews()
+		}
 		if r.project != project {
 			return
 		}
@@ -362,9 +365,6 @@ func (d *desktop) prune(confirm string) {
 		}
 		r.preview, r.receipt, r.at = nil, &result, time.Now()
 		d.loadEvidence()
-		if d.artifacts.loaded {
-			d.loadArtifacts()
-		}
 	})
 }
 
