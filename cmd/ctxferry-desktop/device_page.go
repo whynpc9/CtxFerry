@@ -40,6 +40,7 @@ type devicePage struct {
 	extras       deviceExtras
 	extrasLoaded bool
 	extrasBusy   bool
+	extrasReadID uint64
 	shimsOff     bool
 }
 
@@ -60,13 +61,15 @@ type deviceOverride struct {
 }
 
 func (d *desktop) enterDevice(section int, refresh bool) {
+	p := &d.device
 	if refresh {
 		d.loadEvidence()
-		d.device.extrasLoaded = false
+		p.extrasReadID++
+		p.extrasLoaded, p.extrasBusy = false, false
 	}
 	switch section {
 	case deviceContext, deviceOverrides:
-		if !d.device.extrasLoaded && !d.device.extrasBusy {
+		if !p.extrasLoaded && !p.extrasBusy {
 			d.loadDeviceExtras()
 		}
 	case deviceSkills:
@@ -79,6 +82,7 @@ func (d *desktop) enterDevice(section int, refresh bool) {
 // Unsubscribed Projects are not read: their records are not shown.
 func (d *desktop) loadDeviceExtras() {
 	p := &d.device
+	readID := p.extrasReadID
 	p.extrasBusy = true
 	desktopJob(d, func(ctx context.Context) (deviceExtras, error) {
 		var out deviceExtras
@@ -134,6 +138,9 @@ func (d *desktop) loadDeviceExtras() {
 		}
 		return out, nil
 	}, func(out deviceExtras, err error) {
+		if p.extrasReadID != readID {
+			return
+		}
 		out.err = err
 		p.extras, p.extrasLoaded, p.extrasBusy = out, true, false
 	})

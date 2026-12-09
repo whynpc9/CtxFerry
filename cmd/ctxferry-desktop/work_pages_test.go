@@ -267,7 +267,8 @@ func TestDeviceExtrasSkipUnsubscribedProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.loadDeviceExtras()
+	d.device.extrasBusy = true // a read started before the changes above
+	d.enterDevice(deviceContext, true)
 	if x := d.device.extras; x.err != nil || len(x.docs) != 121 {
 		t.Fatalf("extras: %d documents, err %v", len(x.docs), x.err)
 	}
