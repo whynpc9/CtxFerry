@@ -271,3 +271,57 @@ func TestTrustAffectedCountsChangedRecords(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A route to another Project's Checkout reads that Checkout in its first
+// read: with reads running in the background, a second read is dropped.
+func TestProjectRouteReadsRequestedCheckout(t *testing.T) {
+	ctx := t.Context()
+	core := app.App{DataDir: t.TempDir()}
+	if _, err := core.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := core.BindProject(ctx, first, "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.BindProjectWith(ctx, second, "", bound.Project.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	d := desktop{core: core, data: app.DesktopSnapshot{ReadAt: time.Now()}}
+	d.project = projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }}
+	d.project.refresh()
+	if projects := d.project.projects; len(projects) != 1 || len(projects[0].Checkouts) != 2 {
+		t.Fatalf("projects %+v", projects)
+	}
+
+	var reads []string
+	var pending func() func()
+	d.project.run = func(work func() func()) {
+		reads = append(reads, d.project.checkoutPath())
+		pending = work
+	}
+	d.route = desktopRoute{Page: pageProjects, ProjectID: bound.Project.ID, Section: projectEnv, Checkout: second}
+	d.applyProjectRoute()
+	if len(reads) != 1 || reads[0] != second {
+		t.Fatalf("reads %q, want one read of %s", reads, second)
+	}
+	// Finishing the env read starts the Context read, for the same Checkout.
+	pending()()
+	d.applyProjectRoute()
+	for _, read := range reads {
+		if read != second {
+			t.Fatalf("reads %q, want only %s", reads, second)
+		}
+	}
+	if d.project.checkoutPath() != second || d.route.Checkout != second || d.project.tab != projectEnv {
+		t.Fatalf("checkout %q tab %d route %+v", d.project.checkoutPath(), d.project.tab, d.route)
+	}
+}

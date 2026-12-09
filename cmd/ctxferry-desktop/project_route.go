@@ -56,7 +56,7 @@ func (d *desktop) applyProjectRoute() {
 	if r.ProjectID != p.target.ProjectID {
 		for _, project := range p.projects {
 			if project.ID == r.ProjectID {
-				p.selectProject(r.ProjectID)
+				p.selectProjectAt(r.ProjectID, r.Checkout)
 				break
 			}
 		}

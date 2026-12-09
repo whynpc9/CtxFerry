@@ -113,6 +113,12 @@ func (p *projectPage) refresh() {
 }
 
 func (p *projectPage) selectProject(id string) {
+	p.selectProjectAt(id, "")
+}
+
+// selectProjectAt selects a Project and, when checkout names one of its
+// Checkouts, that Checkout too, so the first read covers both.
+func (p *projectPage) selectProjectAt(id, checkout string) {
 	p.target = projectTarget{ProjectID: id}
 	if p.onSelect != nil {
 		p.onSelect(id)
@@ -121,6 +127,13 @@ func (p *projectPage) selectProject(id string) {
 	p.notice, p.receipt, p.ruleReceipt, p.rule, p.trustHandoff = "", nil, nil, ruleEditor{}, false
 	if project := p.currentProject(); project != nil && len(project.Checkouts) == 1 {
 		p.target.CheckoutID = project.Checkouts[0].ID
+	}
+	if project := p.currentProject(); project != nil && checkout != "" {
+		for _, b := range project.Checkouts {
+			if b.Path == checkout {
+				p.target.CheckoutID = b.ID
+			}
+		}
 	}
 	p.readSelection()
 }
