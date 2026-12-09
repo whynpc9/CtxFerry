@@ -112,12 +112,12 @@ func TestReformCommandBuildersMatchCLIGrammar(t *testing.T) {
 		all = append(all, args)
 	}
 	for _, goos := range []string{"linux", "darwin", "windows"} {
-		profile := shellProfile(goos, "/bin/zsh", "/home/u")
+		profile := shellProfile(goos, "/bin/zsh", "/home/u", "/srv/redirected/Documents")
 		if !filepath.IsAbs(profile) || strings.Contains(profile, "~") {
 			t.Errorf("%s: profile %q is not an absolute path", goos, profile)
 		}
-		if goos == "windows" && !strings.HasSuffix(profile, ".ps1") {
-			t.Errorf("windows profile %q is not a PowerShell profile", profile)
+		if goos == "windows" && (!strings.HasSuffix(profile, ".ps1") || !strings.HasPrefix(profile, "/srv/redirected/Documents")) {
+			t.Errorf("windows profile %q is not the PowerShell profile in the Documents folder", profile)
 		}
 		all = append(all, []string{"shim", "enable", "--profile", profile, "--dry-run"}, []string{"shim", "disable", "--profile", profile})
 	}

@@ -234,4 +234,20 @@ func TestDeviceExtrasSkipUnsubscribedProjects(t *testing.T) {
 	if x := d.device.extras; x.err != nil || len(x.docs) != 121 {
 		t.Fatalf("extras: %d documents, err %v", len(x.docs), x.err)
 	}
+
+	// A Checkout whose directory was deleted is read by ID, not as a failure.
+	moved, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.BindProject(ctx, moved, "moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(moved); err != nil {
+		t.Fatal(err)
+	}
+	d.loadDeviceExtras()
+	if x := d.device.extras; x.err != nil || len(x.docs) != 121 {
+		t.Fatalf("with a deleted Checkout: %d documents, err %v", len(x.docs), x.err)
+	}
 }

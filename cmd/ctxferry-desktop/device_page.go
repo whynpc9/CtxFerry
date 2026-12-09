@@ -97,6 +97,11 @@ func (d *desktop) loadDeviceExtras() {
 			}
 			for cursor := ""; ; {
 				docs, err := d.core.ShowContext(ctx, project.ID, cwd, "", cursor)
+				if err != nil && cwd != d.core.DataDir && app.Classify(err).Code == "invalid-path" {
+					// The Checkout's directory is gone: read the Project by ID.
+					cwd = d.core.DataDir
+					docs, err = d.core.ShowContext(ctx, project.ID, cwd, "", cursor)
+				}
 				if err != nil {
 					return out, err
 				}
@@ -276,7 +281,7 @@ func (d *desktop) shimsView(c *ui.Context) {
 	}
 	s := e.shims
 	home, _ := os.UserHomeDir()
-	profile := shellProfile(runtime.GOOS, os.Getenv("SHELL"), home)
+	profile := shellProfile(runtime.GOOS, os.Getenv("SHELL"), home, documentsDir(home))
 	if !s.Enabled {
 		d.handoffCard(c, handoff2{
 			title: "Shims are off",
@@ -355,11 +360,12 @@ func (d *desktop) shimsView(c *ui.Context) {
 // shellProfile is the absolute path of the profile the shim commands name:
 // the shell passes a quoted path through unexpanded, so no ~. Windows gets
 // the profile of Windows PowerShell (powershell.exe), which every Windows
-// has; its .ps1 name tells ctxferry to write PowerShell.
-func shellProfile(goos, shell, home string) string {
+// has, under the Documents folder however it is redirected; its .ps1 name
+// tells ctxferry to write PowerShell.
+func shellProfile(goos, shell, home, documents string) string {
 	switch {
 	case goos == "windows":
-		return filepath.Join(home, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1")
+		return filepath.Join(documents, "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1")
 	case strings.HasSuffix(shell, "/bash"):
 		return filepath.Join(home, ".bashrc")
 	case strings.HasSuffix(shell, "/fish"):
