@@ -71,7 +71,7 @@ func TestPushOutcomeReportsPages(t *testing.T) {
 	plain := app.Artifact{ID: "22222222-0000"}
 	plain.Name = "bench"
 	done, warning, err := pushOutcome(app.ArtifactPushResult{Stored: []app.Artifact{stored, plain}, Warnings: []string{"site check public"}})
-	if err != nil || !strings.Contains(done, "published at https://r.example.com/x/") || !strings.Contains(done, "bench@22222222: stored, no hosted page") || warning != "site check public" {
+	if err != nil || !strings.Contains(done, "hosted page live at https://r.example.com/x/") || !strings.Contains(done, "bench@22222222: stored, no hosted page") || warning != "site check public" {
 		t.Fatalf("%q %q %v", done, warning, err)
 	}
 	_, _, err = pushOutcome(app.ArtifactPushResult{Failed: []app.ArtifactFailure{{Error: &app.Error{Code: "artifact-store-missing"}}}})

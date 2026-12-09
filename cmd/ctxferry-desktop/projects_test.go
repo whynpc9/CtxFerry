@@ -146,6 +146,12 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		t.Fatal("the overlay preview was not reread")
 	}
 
+	clickProjectTab(t, window, "Resources")
+	if _, ok := window.Access("Saved locally"); ok {
+		t.Fatal("the Context save notice is still shown on Resources")
+	}
+	clickProjectTab(t, window, "Context")
+
 	// A new overlay never replaces a document of the same name, such as a
 	// reference document the overlay list does not show.
 	if _, err := core.PutContext(ctx, project.Project.ID, checkout, app.ContextInput{Name: "runbook", Body: "Deploy from main."}); err != nil {

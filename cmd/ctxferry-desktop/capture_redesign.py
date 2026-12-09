@@ -323,6 +323,8 @@ def capture_wide(binary, data_dir, home, root, images, states):
         w.label("Home")
         w.label("Attention")
         wait_for(lambda: not w.has("reading device evidence…"))
+        w.label("Hosted page live")
+        w.reveal("Sync service")
         w.capture(root, "02-home-attention", "Home: one conflict, waiting records, staging trust changed, shims not routed")
         w.nav("Projects")
         w.label("atlas-api")
@@ -333,6 +335,7 @@ def capture_wide(binary, data_dir, home, root, images, states):
 
         w.click("Environment")
         w.label("Add rule…")
+        w.reveal("Matches go test · go test --more-args")
         w.capture(root, "06-environment-trust-changed", "Base env and staging variant, auto-exec rule go test, trust changed by the peer's LOG_LEVEL edit")
         w.click("Add rule…")
         w.set_value("Program and leading arguments", "dotnet test")
@@ -354,19 +357,25 @@ def capture_wide(binary, data_dir, home, root, images, states):
         w.capture(root, "11-context-overlay-review", "Review before saving an overlay that stays on this device")
         w.click("Save overlay")
         w.label("Edit overlay document device/" + DEVICE_OVERLAY)
+        w.label("Saved locally")
 
         w.click("Resources")
         w.label("Endpoint on this device")
+        assert not w.has("Saved locally"), "Context receipt persisted on Resources"
         w.capture(root, "12-resources-override", "postgres-primary with its shared URI and this device's endpoint override")
         w.click("Credentials")
         w.label("postgres-primary:password")
+        assert not w.has("Saved locally"), "Context receipt persisted on Credentials"
         w.capture(root, "13-credentials-checks", "SecretBinding with its source, the staging variant using it and unknown sign-in")
         w.click("Runs & artifacts")
         w.label_prefix("latency-bench")
+        assert not w.has("Saved locally"), "Context receipt persisted on Runs & artifacts"
         w.capture(root, "14-runs-artifacts", "atlas-api runs and artifacts on this device")
 
         w.nav("Artifacts")
         w.label("Library")
+        w.label("Hosted page live")
+        w.reveal("Delete this version…")
         w.capture(root, "15-library-all-projects", "Library across subscribed Projects, newest version first")
         w.click("Runs")
         w.label_prefix("latency-bench")

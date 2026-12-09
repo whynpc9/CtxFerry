@@ -257,8 +257,8 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 	})
 }
 
-// artifactTable follows frame 15: a two-line name (kind, Project or run,
-// time), contents, storage and the page outcome with its reason.
+// artifactTable follows frame 15 with a version reference, metadata,
+// contents, storage and the page outcome with its reason.
 func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected int) {
 	a := &d.artifacts
 	cols := []tcol{{head: "NAME"}, {head: "CONTENTS", width: 76}, {head: "STORAGE", width: 132}, {head: "PAGE", width: 132}}
@@ -276,7 +276,10 @@ func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected in
 			case 0:
 				ico(c, kindIcon(item.Kind), 14, tk.Muted).Shrink(0)
 				ui.Column(c).Gap(1).MinWidth(0).Grow(1).Children(func() {
-					verLabel(c, item.Name, item.ID)
+					ui.Row(c).Gap(0).Wrap().AlignItems(ui.Baseline).Tooltip(item.Name + "@" + item.ID).Children(func() {
+						strong(c, item.Name).MinWidth(0).Multiline(true)
+						monoMuted(c, "@"+shortID(item.ID)).Shrink(0)
+					})
 					meta := []string{item.Kind}
 					if item.Run != nil {
 						meta = append(meta, runTitle(*item.Run))
@@ -288,10 +291,11 @@ func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected in
 					}
 					if d.compact {
 						meta = append(meta, artifactSize(item.Tree.Bytes))
-					} else {
-						meta = append(meta, workTime(item.CreatedAt))
 					}
-					cut(ui.Text(c, strings.Join(meta, " · ")).FontSize(fsMeta).TextColor(tk.Muted)).MinWidth(0)
+					muted(c, strings.Join(meta, " · ")).MinWidth(0).Multiline(true)
+					if !d.compact {
+						muted(c, workTime(item.CreatedAt))
+					}
 				})
 			case 1:
 				ui.Column(c).Gap(1).Children(func() {
@@ -310,7 +314,7 @@ func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected in
 			case 3:
 				if item.URL != "" {
 					ico(c, icGlobe, 13, tk.Accent).Shrink(0)
-					ui.Text(c, "Page published").FontSize(fsMeta).TextColor(tk.Accent)
+					ui.Text(c, hostedPageLive).FontSize(fsMeta).TextColor(tk.Accent)
 					return
 				}
 				icon, why := pageReason(item, d.evidence.store)
@@ -570,7 +574,7 @@ func (d *desktop) retryUpload(item app.Artifact) {
 	})
 }
 
-// pushOutcome words an upload result: stored, published or not, and any
+// pushOutcome words an upload result: storage, hosted page and any
 // warning. A failure carries the core's error.
 func pushOutcome(result app.ArtifactPushResult) (done, warning string, err error) {
 	if len(result.Failed) > 0 {
@@ -580,7 +584,7 @@ func pushOutcome(result app.ArtifactPushResult) (done, warning string, err error
 	for _, s := range result.Stored {
 		page := "no hosted page"
 		if s.URL != "" {
-			page = "published at " + s.URL
+			page = "hosted page live at " + s.URL
 		}
 		parts = append(parts, s.Name+"@"+shortID(s.ID)+": stored, "+page)
 	}

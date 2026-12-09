@@ -294,7 +294,7 @@ func (d *desktop) uploadReceiptView(c *ui.Context, r uploadReceipt) {
 				page := "No hosted page"
 				detail := artifactPageNote(s, d.evidence.store)
 				if s.URL != "" {
-					page, detail = "Page published", s.URL
+					page, detail = hostedPageLive, s.URL
 				}
 				fact(c.Key(s.ID), s.Name+"@"+shortID(s.ID), func() { chipStored(c) }, page+". "+detail)
 			}

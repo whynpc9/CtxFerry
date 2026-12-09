@@ -319,10 +319,10 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 	if !p.editor.open && p.actionErr != nil {
 		projectError(c, p.actionErr)
 	}
-	before := p.tab
-	ui.Tabs(c, &p.tab, projectTabs...).Label("Project tabs").Disabled(p.busy || p.editor.open || p.overlay.open)
-	if p.tab != before && p.onTab != nil {
-		p.onTab(p.tab)
+	tab := p.tab
+	ui.Tabs(c, &tab, projectTabs...).Label("Project tabs").Disabled(p.busy || p.editor.open || p.overlay.open)
+	if tab != p.tab {
+		p.setTab(tab)
 	}
 	if p.tab == projectContext {
 		p.loadRelated()
@@ -401,13 +401,17 @@ func (p *projectPage) variantOrigin() string {
 }
 
 func (p *projectPage) setTab(tab int) {
+	p.applyTab(tab)
+	if p.onTab != nil {
+		p.onTab(tab)
+	}
+}
+
+func (p *projectPage) applyTab(tab int) {
 	if tab != p.tab {
 		// A notice or receipt belongs to the tab whose change it reports.
 		p.notice, p.receipt = "", nil
-	}
-	p.tab = tab
-	if p.onTab != nil {
-		p.onTab(tab)
+		p.tab = tab
 	}
 }
 

@@ -444,7 +444,7 @@ func listFooter(c *ui.Context, text string, actions func()) ui.Element {
 // order and vocabulary: WRITTEN (saved locally), READ BACK (a reread of the
 // destination found it) and SYNC (the record is queued, or published at a
 // confirmed commit). Only a published record is visible to other devices.
-// SYNC never describes a hosted page: receipts say "Page published" or
+// SYNC never describes a hosted page: receipts say "Hosted page live" or
 // "No hosted page" for the site. A write taken from an earlier read (a
 // backup) names that read as its SOURCE SNAPSHOT instead of READ BACK.
 type evidence struct {

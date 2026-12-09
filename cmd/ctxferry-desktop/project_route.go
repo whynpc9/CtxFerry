@@ -77,7 +77,7 @@ func (d *desktop) applyProjectRoute() {
 		}
 	}
 	if r.Section != p.tab {
-		p.tab = r.Section
+		p.applyTab(r.Section)
 		d.enterWorkPage(false)
 	}
 }

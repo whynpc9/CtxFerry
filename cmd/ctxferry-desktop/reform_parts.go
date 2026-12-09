@@ -27,7 +27,9 @@ func chipEnc(c *ui.Context) ui.Element     { return chip(c, toneNeutral, icLock,
 func chipShared(c *ui.Context) ui.Element  { return chip(c, toneNeutral, icSync, "Shared") }
 func chipRouted(c *ui.Context) ui.Element  { return chip(c, toneOk, icRoute, "Routed") }
 func chipNotRout(c *ui.Context) ui.Element { return chip(c, toneAttention, icRoute, "Not routed") }
-func chipPage(c *ui.Context) ui.Element    { return chip(c, toneAccent, icGlobe, "Page published") }
+func chipPage(c *ui.Context) ui.Element    { return chip(c, toneAccent, icGlobe, hostedPageLive) }
+
+const hostedPageLive = "Hosted page live"
 
 // chipState is the storage chip of an upload state.
 func chipState(c *ui.Context, state string) ui.Element {
