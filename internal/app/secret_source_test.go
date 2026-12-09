@@ -26,10 +26,30 @@ func TestFormatSecretSourceRoundTrips(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		formatted := FormatSecretSource(profile, loc, providers)
+		formatted, ok := FormatSecretSource(profile, loc, providers)
 		again, loc2, err := parseSecretSource(formatted, providers)
-		if err != nil || again != profile || loc2 != loc {
-			t.Fatalf("%s → %s → %+v %+v %v", raw, formatted, again, loc2, err)
+		if !ok || err != nil || again != profile || loc2 != loc {
+			t.Fatalf("%s → %s (ok %v) → %+v %+v %v", raw, formatted, ok, again, loc2, err)
+		}
+	}
+}
+
+// A locator that no URI reads back to is reported, never spelled as one
+// that would resolve elsewhere: after the provider's defaults change, or
+// when the provider is not known here.
+func TestFormatSecretSourceRefusesWhatCannotRoundTrip(t *testing.T) {
+	stored := map[string]NamedProvider{"app": {Provider: infisical.Name, Method: "personal", ProjectID: "p1", Environment: "prod"}}
+	profile, loc, err := parseSecretSource("infisical://app/r2#SECRET", stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, providers := range map[string]map[string]NamedProvider{
+		"defaults changed": {"app": {Provider: infisical.Name, Method: "personal", ProjectID: "p2", Environment: "prod"}},
+		"unknown provider": {},
+		"other type":       {"app": {Provider: bitwarden.Name, Method: "personal"}},
+	} {
+		if uri, ok := FormatSecretSource(profile, loc, providers); ok {
+			t.Errorf("%s: %s reported as exact", name, uri)
 		}
 	}
 }

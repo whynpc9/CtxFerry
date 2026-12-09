@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -260,10 +262,8 @@ func (d *desktop) shimsView(c *ui.Context) {
 		return
 	}
 	s := e.shims
-	profile := "~/.zshrc"
-	if strings.HasSuffix(os.Getenv("SHELL"), "bash") {
-		profile = "~/.bashrc"
-	}
+	home, _ := os.UserHomeDir()
+	profile := shellProfile(runtime.GOOS, os.Getenv("SHELL"), home)
 	if !s.Enabled {
 		d.handoffCard(c, handoff2{
 			title: "Shims are off",
@@ -332,11 +332,26 @@ func (d *desktop) shimsView(c *ui.Context) {
 			d.handoffCard(c, handoff2{
 				title:    "Turn shims off",
 				why:      "Removes the shims and the profile block; bare commands then run unchanged.",
-				commands: []string{desktopCommand(d.core.DataDir, "shim", "disable")},
+				commands: []string{desktopCommand(d.core.DataDir, "shim", "disable", "--profile", profile)},
 				after:    "Then Refresh.",
 			})
 		}
 	}
+}
+
+// shellProfile is the absolute path of the profile the shim commands name:
+// the shell passes a quoted path through unexpanded, so no ~. Windows gets
+// the PowerShell profile, whose name tells ctxferry to write PowerShell.
+func shellProfile(goos, shell, home string) string {
+	switch {
+	case goos == "windows":
+		return filepath.Join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")
+	case strings.HasSuffix(shell, "/bash"):
+		return filepath.Join(home, ".bashrc")
+	case strings.HasSuffix(shell, "/fish"):
+		return filepath.Join(home, ".config", "fish", "config.fish")
+	}
+	return filepath.Join(home, ".zshrc")
 }
 
 // ---------- Agent delivery ----------

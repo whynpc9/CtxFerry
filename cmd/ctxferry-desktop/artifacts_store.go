@@ -27,16 +27,28 @@ func (d *desktop) enterStore(refresh bool) {
 }
 
 // secretSource spells a store credential as the source URI the CLI reads,
-// using the provider settings to omit defaults. Never a value.
-func (d *desktop) secretSource(s app.SecretSource) string {
+// using the provider settings to omit defaults. Never a value. ok is false
+// when that URI would not read back to the stored locator.
+func (d *desktop) secretSource(s app.SecretSource) (uri string, ok bool) {
 	if s.Provider.Name == "" {
-		return "—"
+		return "—", false
 	}
 	providers := map[string]app.NamedProvider{}
 	for _, p := range d.evidence.providers.Providers {
 		providers[p.Name] = p.NamedProvider
 	}
 	return app.FormatSecretSource(s.Provider, s.Locator, providers)
+}
+
+// sourceText is a store credential for display: the URI when it is exact,
+// otherwise the stored fields spelled out.
+func (d *desktop) sourceText(s app.SecretSource) string {
+	uri, ok := d.secretSource(s)
+	if ok || s.Provider.Name == "" || s.Locator.EntryID != "" {
+		return uri
+	}
+	l := s.Locator
+	return fmt.Sprintf("%s://%s · project %s · env %s · %s#%s", s.Provider.Provider, s.Provider.Name, l.ProjectID, l.Environment, l.Path, l.Key)
 }
 
 func (d *desktop) storeView(c *ui.Context) {
@@ -74,8 +86,8 @@ func (d *desktop) storeView(c *ui.Context) {
 				rows = append(rows, []kvRow{
 					{k: "Endpoint", v: e.store.Endpoint, mono: true},
 					{k: "Blob bucket", v: spec.Bucket, mono: true},
-					{k: "Access key ID", v: d.secretSource(spec.AccessKeyID), mono: true},
-					{k: "Secret key", v: d.secretSource(spec.SecretAccessKey), mono: true},
+					{k: "Access key ID", v: d.sourceText(spec.AccessKeyID), mono: true},
+					{k: "Secret key", v: d.sourceText(spec.SecretAccessKey), mono: true},
 				}...)
 				if spec.Site != nil {
 					rows = append(rows, kvRow{k: "Site bucket", v: spec.Site.Bucket, mono: true}, kvRow{k: "Site URL", v: spec.Site.URL, mono: true})
@@ -88,30 +100,44 @@ func (d *desktop) storeView(c *ui.Context) {
 						def = "by default"
 					}
 					rows = append(rows, kvRow{k: "Encryption", v: shortID(enc.Recipient) + "… · " + def},
-						kvRow{k: "Identity", v: d.secretSource(enc.Identity), mono: true})
+						kvRow{k: "Identity", v: d.sourceText(enc.Identity), mono: true})
 				} else {
 					rows = append(rows, kvRow{k: "Encryption", v: "Not configured"})
 				}
 				kvGrid(c, rows)
 			})
-			d.handoffCard(c, handoff2{
-				title:    "Replace the configuration",
-				why:      "Built from the current values. Changing the store is a terminal step because it names credential sources.",
-				commands: []string{desktopCommand(d.core.DataDir, d.storeSetArgs(spec)...)},
-				after:    "After it changes, Refresh and Check now.",
-			})
+			if args, ok := d.storeSetArgs(spec); ok {
+				d.handoffCard(c, handoff2{
+					title:    "Replace the configuration",
+					why:      "Built from the current values. Changing the store is a terminal step because it names credential sources.",
+					commands: []string{desktopCommand(d.core.DataDir, args...)},
+					after:    "After it changes, Refresh and Check now.",
+				})
+			} else {
+				banner(c, toneNeutral, "No replace command is offered",
+					"A credential source cannot be written as a URI that reads back to the stored one with this device's provider settings. Write the sources by hand with ctxferry artifact store set.", nil)
+			}
 		})
 		stack(c, sp3, func() { d.siteCheckPanel(c, spec) })
 	})
 }
 
-func (d *desktop) storeSetArgs(spec *app.ArtifactStoreSpec) []string {
-	args := []string{"artifact", "store", "set"}
+// storeSetArgs rebuilds the store's set command. ok is false when a
+// credential source would not read back to the stored one, so the command
+// would retarget the shared store.
+func (d *desktop) storeSetArgs(spec *app.ArtifactStoreSpec) (args []string, ok bool) {
+	ok = true
+	source := func(s app.SecretSource) string {
+		uri, exact := d.secretSource(s)
+		ok = ok && exact
+		return uri
+	}
+	args = []string{"artifact", "store", "set"}
 	if spec.AccountID != "" { // a custom endpoint stands in for the account
 		args = append(args, "--account", spec.AccountID)
 	}
 	args = append(args, "--bucket", spec.Bucket,
-		"--access-key-id-from", d.secretSource(spec.AccessKeyID), "--secret-access-key-from", d.secretSource(spec.SecretAccessKey))
+		"--access-key-id-from", source(spec.AccessKeyID), "--secret-access-key-from", source(spec.SecretAccessKey))
 	if spec.Endpoint != "" {
 		args = append(args, "--endpoint", spec.Endpoint)
 	}
@@ -119,12 +145,12 @@ func (d *desktop) storeSetArgs(spec *app.ArtifactStoreSpec) []string {
 		args = append(args, "--site-bucket", spec.Site.Bucket, "--site-url", spec.Site.URL)
 	}
 	if enc := spec.Encryption; enc != nil {
-		args = append(args, "--encryption-recipient", enc.Recipient, "--encryption-identity-from", d.secretSource(enc.Identity))
+		args = append(args, "--encryption-recipient", enc.Recipient, "--encryption-identity-from", source(enc.Identity))
 		if enc.Default {
 			args = append(args, "--encrypt-by-default")
 		}
 	}
-	return args
+	return args, ok
 }
 
 func siteTone(state string) tone {

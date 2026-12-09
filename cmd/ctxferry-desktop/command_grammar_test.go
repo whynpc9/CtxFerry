@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -94,13 +95,31 @@ func TestReformCommandBuildersMatchCLIGrammar(t *testing.T) {
 		Encryption:      &app.ArtifactEncryption{Recipient: "age1abc", Default: true, Identity: app.SecretSource{Provider: provider.Profile{Provider: "infisical", Name: "team"}, Locator: provider.Locator{ProjectID: "p", Environment: "e", Path: "/", Key: "I"}}},
 	}
 	d := desktop{}
-	all = append(all, d.storeSetArgs(spec))
+	if _, ok := d.storeSetArgs(spec); ok {
+		t.Error("a store command is offered without the provider settings to spell its sources")
+	}
+	d.evidence.providers.Providers = []app.ProviderEntry{{Name: "team", NamedProvider: app.NamedProvider{Provider: "infisical", Method: "personal"}}}
+	args, ok := d.storeSetArgs(spec)
+	if !ok {
+		t.Errorf("no store command with known providers: %v", args)
+	}
+	all = append(all, args)
 	endpointOnly := *spec
 	endpointOnly.AccountID = ""
-	if args := d.storeSetArgs(&endpointOnly); slices.Contains(args, "--account") {
+	if args, _ := d.storeSetArgs(&endpointOnly); slices.Contains(args, "--account") {
 		t.Errorf("an empty account is passed: %v", args)
 	} else {
 		all = append(all, args)
+	}
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		profile := shellProfile(goos, "/bin/zsh", "/home/u")
+		if !filepath.IsAbs(profile) || strings.Contains(profile, "~") {
+			t.Errorf("%s: profile %q is not an absolute path", goos, profile)
+		}
+		if goos == "windows" && !strings.HasSuffix(profile, ".ps1") {
+			t.Errorf("windows profile %q is not a PowerShell profile", profile)
+		}
+		all = append(all, []string{"shim", "enable", "--profile", profile, "--dry-run"}, []string{"shim", "disable", "--profile", profile})
 	}
 	for _, args := range all {
 		if err := ctxcli.Validate(append(slices.Clone(args), "--data-dir", "/data")); err != nil {
