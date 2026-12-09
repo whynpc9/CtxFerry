@@ -53,3 +53,23 @@ func TestFormatSecretSourceRefusesWhatCannotRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// Characters that mean something in a URI are escaped, so the source still
+// names the same path and key.
+func TestFormatSecretSourceEscapes(t *testing.T) {
+	providers := map[string]NamedProvider{"app": {Provider: infisical.Name, Method: "personal", ProjectID: "p1", Environment: "prod"}}
+	profile, loc, err := parseSecretSource("infisical://app/r2%23backup/a%20b#KEY%23ONE", providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc.Path != "/r2#backup/a b" || loc.Key != "KEY#ONE" {
+		t.Fatalf("parsed %+v", loc)
+	}
+	uri, ok := FormatSecretSource(profile, loc, providers)
+	if !ok {
+		t.Fatalf("%s not reported as exact", uri)
+	}
+	if _, back, err := parseSecretSource(uri, providers); err != nil || back != loc {
+		t.Fatalf("%s → %+v %v", uri, back, err)
+	}
+}

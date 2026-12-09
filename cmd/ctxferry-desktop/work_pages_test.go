@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -220,5 +221,17 @@ func TestDeviceExtrasSkipUnsubscribedProjects(t *testing.T) {
 	d.loadDeviceExtras()
 	if x := d.device.extras; x.err != nil || len(x.docs) != 1 || x.docs[0].doc.Name != "machine" {
 		t.Fatalf("extras %+v", x)
+	}
+
+	// Past one page of Context, every device document is still listed.
+	for i := range 120 {
+		name := "machine-" + strconv.Itoa(i)
+		if _, err := core.PutContext(ctx, kept.Project.ID, kept.Binding.Path, app.ContextInput{Name: name, Scope: scope, Body: "Note."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.loadDeviceExtras()
+	if x := d.device.extras; x.err != nil || len(x.docs) != 121 {
+		t.Fatalf("extras: %d documents, err %v", len(x.docs), x.err)
 	}
 }

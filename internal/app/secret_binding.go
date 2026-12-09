@@ -329,27 +329,28 @@ func parseSecretSource(raw string, providers map[string]NamedProvider) (provider
 // FormatSecretSource writes a provider entry as the source URI that
 // parseSecretSource reads back, for commands the desktop hands off. A
 // project and environment the named provider supplies by default are left
-// out, as parsing would take them from the provider. ok is false when no
-// URI reads back to loc: the provider is unknown or of another type, or
-// its defaults differ from loc's project or environment, which a URI
-// cannot override.
+// out, as parsing would take them from the provider. Path and key are
+// escaped. ok is true only when the URI parses back to this provider entry:
+// not when the provider is unknown or of another type, or its defaults
+// differ from loc's project or environment, which a URI cannot override.
 func FormatSecretSource(profile provider.Profile, loc provider.Locator, providers map[string]NamedProvider) (uri string, ok bool) {
-	base := profile.Provider + "://" + profile.Name
-	named, known := providers[profile.Name]
-	ok = known && named.Provider == profile.Provider
+	u := url.URL{Scheme: profile.Provider, Host: profile.Name}
 	if loc.EntryID != "" {
-		return base + "/" + loc.EntryID, ok
+		u.Path = "/" + loc.EntryID
+	} else {
+		named := providers[profile.Name]
+		path := strings.Trim(loc.Path, "/")
+		if named.ProjectID == "" || named.Environment == "" {
+			path = strings.Trim(loc.ProjectID+"/"+loc.Environment+"/"+path, "/")
+		}
+		if path != "" {
+			u.Path = "/" + path
+		}
+		u.Fragment = loc.Key
 	}
-	path := strings.Trim(loc.Path, "/")
-	if named.ProjectID == "" || named.Environment == "" {
-		path = strings.Trim(loc.ProjectID+"/"+loc.Environment+"/"+path, "/")
-	} else if named.ProjectID != loc.ProjectID || named.Environment != loc.Environment {
-		ok = false
-	}
-	if path != "" {
-		base += "/" + path
-	}
-	return base + "#" + loc.Key, ok
+	uri = u.String()
+	again, back, err := parseSecretSource(uri, providers)
+	return uri, err == nil && back == loc && again.Provider == profile.Provider && again.Name == profile.Name
 }
 
 type SecretList struct {

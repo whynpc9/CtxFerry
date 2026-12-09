@@ -75,47 +75,55 @@ func (d *desktop) enterDevice(section int, refresh bool) {
 }
 
 // loadDeviceExtras reads device-only Context and endpoint overrides across
-// the Projects bound on this device.
+// every Project subscribed on this device, with or without a Checkout.
+// Unsubscribed Projects are not read: their records are not shown.
 func (d *desktop) loadDeviceExtras() {
 	p := &d.device
 	p.extrasBusy = true
-	bindings := d.data.Bindings
 	desktopJob(d, func(ctx context.Context) (deviceExtras, error) {
 		var out deviceExtras
+		projects, err := d.core.ReadDesktopProjects(ctx)
+		if err != nil {
+			return out, err
+		}
 		seen := map[string]bool{}
-		for _, b := range bindings {
-			if seen[b.ProjectID] {
+		for _, project := range projects {
+			if !project.Subscribed {
 				continue
 			}
-			seen[b.ProjectID] = true
-			docs, err := d.core.ShowContext(ctx, b.ProjectID, b.Path, "", "")
-			if err != nil && app.Classify(err).Code == "not-subscribed" {
-				// An unsubscribed Project keeps its Checkout but is not
-				// read; it must not hide the other Projects' records.
-				continue
+			cwd := d.core.DataDir // a Project without a Checkout is read by ID
+			if len(project.Checkouts) > 0 {
+				cwd = project.Checkouts[0].Path
 			}
-			if err != nil {
-				return out, err
-			}
-			for _, doc := range docs.Documents {
-				switch {
-				case doc.Scope == "device":
-					// One document for every Project: list it once.
-					if !seen["device/"+doc.Name] {
-						seen["device/"+doc.Name] = true
-						out.docs = append(out.docs, deviceDoc{b.ProjectID, "", doc})
-					}
-				case doc.Local: // legacy --local keeps its Project
-					out.docs = append(out.docs, deviceDoc{b.ProjectID, b.Project, doc})
+			for cursor := ""; ; {
+				docs, err := d.core.ShowContext(ctx, project.ID, cwd, "", cursor)
+				if err != nil {
+					return out, err
 				}
+				for _, doc := range docs.Documents {
+					switch {
+					case doc.Scope == "device":
+						// One document for every Project: list it once.
+						if !seen["device/"+doc.Name] {
+							seen["device/"+doc.Name] = true
+							out.docs = append(out.docs, deviceDoc{project.ID, "", doc})
+						}
+					case doc.Local: // legacy --local keeps its Project
+						out.docs = append(out.docs, deviceDoc{project.ID, project.Slug, doc})
+					}
+				}
+				if !docs.Truncated || docs.NextCursor == "" || docs.NextCursor == cursor {
+					break
+				}
+				cursor = docs.NextCursor
 			}
-			fleet, err := d.core.DesktopFleetView(ctx, b.ProjectID, "")
+			fleet, err := d.core.DesktopFleetView(ctx, project.ID, "")
 			if err != nil {
 				return out, err
 			}
 			for _, r := range fleet.Resources {
 				if r.Override != "" {
-					out.overrides = append(out.overrides, deviceOverride{b.ProjectID, b.Project, r})
+					out.overrides = append(out.overrides, deviceOverride{project.ID, project.Slug, r})
 				}
 			}
 		}
