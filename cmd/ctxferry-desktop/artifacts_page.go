@@ -76,6 +76,7 @@ type artifactsState struct {
 	items           []app.Artifact
 	projects        map[string]string
 	selected        string
+	reveal          string // a routed artifact the filters must not hide
 	loading, loaded bool
 	readID          uint64
 	busy            bool
@@ -102,7 +103,7 @@ func (d *desktop) enterLibrary(project, run, selected string, refresh bool) {
 	}
 	a.run = run
 	if selected != "" {
-		a.selected = selected
+		a.selected, a.reveal = selected, selected
 	}
 	if project != a.project || refresh || !a.loaded && !a.loading {
 		if project != a.project {
@@ -145,6 +146,22 @@ func (a *artifactsState) visible() []app.Artifact {
 		out = append(out, item)
 	}
 	return out
+}
+
+// revealSelected clears the kind, storage and name filters once the list
+// holds an artifact a route named but they hide, so a link opens what it
+// names. The run filter is the route's own and stays.
+func (a *artifactsState) revealSelected() {
+	if a.reveal == "" || a.loading || !a.loaded {
+		return
+	}
+	id := a.reveal
+	a.reveal = ""
+	if slices.ContainsFunc(a.visible(), func(x app.Artifact) bool { return x.ID == id }) ||
+		!slices.ContainsFunc(a.items, func(x app.Artifact) bool { return x.ID == id }) {
+		return
+	}
+	a.kind, a.state, a.name = allKinds, allStates, ""
 }
 
 func (a *artifactsState) filtered() bool {
@@ -195,6 +212,7 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 		}
 		return
 	}
+	a.revealSelected()
 	shown := a.visible()
 	if len(shown) == 0 {
 		card(c).Children(func() {

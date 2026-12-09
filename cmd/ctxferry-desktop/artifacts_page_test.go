@@ -79,3 +79,27 @@ func TestPushOutcomeReportsPages(t *testing.T) {
 		t.Fatalf("failure: %v", err)
 	}
 }
+
+// A link that names an artifact opens it even when the Library's filters
+// would hide it; filters that already show it stay.
+func TestLibraryRouteRevealsNamedArtifact(t *testing.T) {
+	report, fixture := app.Artifact{ID: "r1"}, app.Artifact{ID: "f1"}
+	report.Kind, fixture.Kind = "report", "fixture"
+	a := artifactsState{kind: "report", state: allStates, name: "", items: []app.Artifact{report, fixture}, loaded: true}
+
+	a.reveal = "r1"
+	a.revealSelected()
+	if a.kind != "report" || a.reveal != "" {
+		t.Fatalf("a visible artifact cleared the filters: %+v", a)
+	}
+	a.reveal, a.name = "f1", "nightly"
+	a.revealSelected()
+	if a.kind != allKinds || a.name != "" || len(a.visible()) != 2 {
+		t.Fatalf("the named fixture is still hidden: kind %q name %q", a.kind, a.name)
+	}
+	a.kind, a.reveal, a.loading = "report", "f1", true
+	a.revealSelected()
+	if a.kind != "report" || a.reveal != "f1" {
+		t.Fatal("filters changed before the list was read")
+	}
+}

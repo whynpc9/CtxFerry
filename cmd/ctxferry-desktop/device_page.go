@@ -89,6 +89,11 @@ func (d *desktop) loadDeviceExtras() {
 			}
 			seen[b.ProjectID] = true
 			docs, err := d.core.ShowContext(ctx, b.ProjectID, b.Path, "", "")
+			if err != nil && app.Classify(err).Code == "not-subscribed" {
+				// An unsubscribed Project keeps its Checkout but is not
+				// read; it must not hide the other Projects' records.
+				continue
+			}
 			if err != nil {
 				return out, err
 			}
@@ -341,11 +346,12 @@ func (d *desktop) shimsView(c *ui.Context) {
 
 // shellProfile is the absolute path of the profile the shim commands name:
 // the shell passes a quoted path through unexpanded, so no ~. Windows gets
-// the PowerShell profile, whose name tells ctxferry to write PowerShell.
+// the profile of Windows PowerShell (powershell.exe), which every Windows
+// has; its .ps1 name tells ctxferry to write PowerShell.
 func shellProfile(goos, shell, home string) string {
 	switch {
 	case goos == "windows":
-		return filepath.Join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")
+		return filepath.Join(home, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1")
 	case strings.HasSuffix(shell, "/bash"):
 		return filepath.Join(home, ".bashrc")
 	case strings.HasSuffix(shell, "/fish"):

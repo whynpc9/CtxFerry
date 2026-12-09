@@ -186,3 +186,39 @@ func TestRunsAndArtifactsEmptyOffersCapture(t *testing.T) {
 		t.Fatalf("missing the exec --run handoff %q", want)
 	}
 }
+
+// An unsubscribed Project keeps its Checkout; it must not blank Device
+// context and Endpoint overrides for the Projects still subscribed.
+func TestDeviceExtrasSkipUnsubscribedProjects(t *testing.T) {
+	ctx := t.Context()
+	core := app.App{DataDir: t.TempDir()}
+	if _, err := core.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := core.BindProject(ctx, t.TempDir(), "gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := core.BindProject(ctx, t.TempDir(), "kept")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := app.ParseContextScope("device")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.PutContext(ctx, kept.Project.ID, kept.Binding.Path, app.ContextInput{Name: "machine", Scope: scope, Body: "Use the local GPU."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.Subscribe(ctx, gone.Project.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	d := desktop{core: core, data: app.DesktopSnapshot{Bindings: []app.DesktopBinding{
+		{ProjectID: gone.Project.ID, Project: "gone", Path: gone.Binding.Path},
+		{ProjectID: kept.Project.ID, Project: "kept", Path: kept.Binding.Path},
+	}}}
+	d.loadDeviceExtras()
+	if x := d.device.extras; x.err != nil || len(x.docs) != 1 || x.docs[0].doc.Name != "machine" {
+		t.Fatalf("extras %+v", x)
+	}
+}
