@@ -4,7 +4,7 @@ title: Native desktop
 
 English · [简体中文](zh-CN/desktop.md)
 
-CtxFerry desktop opens the same local Workspace as the CLI, using native MyGo widgets only. Home answers what needs attention, Projects explain what a Project uses on this device, Catalog holds cross-Project tools, and Sync shows what can travel to another device.
+CtxFerry desktop opens the same local Workspace as the CLI, using native MyGo widgets only. It has five destinations. Home answers what needs attention. Projects explain what a Project uses, one tab per concern. Artifacts collects reports, runs and the artifact store across Projects. This device holds what belongs to this machine alone. Sync shows what can travel to another device.
 
 ## Start the app
 
@@ -15,7 +15,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-The window starts at 1280×800 and supports a compact 1024×680 layout. The compact layout uses an icon rail and keeps env, Conflict and Backup confirmations in a pinned action bar outside the scrolling page.
+The window starts at 1280×800 and supports a compact 1024×680 layout. The compact layout uses an icon rail with each destination's attention count. It keeps env, auto-exec rule, Conflict and Backup confirmations in a pinned action bar outside the scrolling page.
 
 To inspect an isolated Workspace, set the same data root for the CLI and desktop:
 
@@ -40,61 +40,88 @@ After a failed refresh, the last successful snapshot remains visible but stale. 
 
 ## Home
 
-Home separates **Waiting**, **Conflicts**, and **Blocked** counts. A conflict is not also counted as blocked-only or waiting. Each tile opens Sync → Queue with the matching filter.
+Home's **Attention** list groups what needs a decision by owner, and each item opens the place to resolve it:
 
-The Bound Projects card shows real local directories and flags unavailable paths. This device shows catalog compatibility, local read time, sync service state and the last confirmed commit separately from provider or publication claims. An empty Workspace includes a real `ctxferry project bind` handoff.
+- **Sync:** conflicts, blocked records and records waiting for publication, each opening Sync → Queue with the matching filter. A conflict is not also counted as blocked or waiting.
+- **Trust:** a Checkout whose reviewed execution definition changed (`execution-definition-changed`) opens that Project's Environment tab on that Checkout.
+- **Artifacts:** a queued upload that failed, and a report site whose last privacy check did not pass.
+- **This device:** shims that are off or not routed on PATH, and incomplete agent delivery.
 
-![Native Home with one conflict and the bound atlas-api Project](assets/desktop-workspace-overview.png)
+Recent reports lists the newest version of up to five report names with their Project and page state. Bound Projects shows each Checkout with its variant and trust state. This device shows catalog compatibility, sync service state and the last confirmed commit, separately from provider or publication claims. An empty Workspace includes a real `ctxferry project bind` handoff.
 
-*Home in the example workspace. The Conflicts tile opens the queue filtered to the one record that needs a decision.*
+![Home with a conflict, a staging trust change, an unrouted shim and incomplete agent delivery](assets/desktop-home-attention.png)
 
-## Projects and Environment
+*Each Attention item names its owner and opens the tab or section that resolves it.*
 
-Projects are grouped by subscription and then name. An unsubscribed Project retains its identity and offers `ctxferry project subscribe`; the app never substitutes another writable target.
+## Projects
 
-A subscribed Project overview lists its local Checkouts and its topology. The selected Checkout's Git branch decides which env variant applies there.
+Projects are grouped by subscription and then name. An unsubscribed Project keeps its identity and offers `ctxferry project subscribe`; the app never substitutes another writable target.
 
-![Project Overview showing atlas-api’s local Checkout, the staging variant, tags, remote and linked atlas-web Project](assets/desktop-project-topology.png)
+A Project page names its Checkout, branch and variant above seven tabs. Every tab reads from the selected Checkout; **Change Checkout** switches it on Overview.
 
-Environment provides:
+- **Overview:** local Checkouts with their variant and trust state, tags, remotes and linked Projects.
+- **Environment:** the base env and each variant, auto-exec rules, and trust for the selected Checkout.
+- **Context:** documents by name and scope beside the private AGENTS.md overlay that `ctxferry context inject` prints for this Checkout.
+- **Resources:** each Resource's shared service URI, the endpoint this device uses and where it comes from, and this device's endpoint override. The app never probes a service.
+- **Credentials:** SecretBindings with their `--from` source, Resource, trust mode and the variants that use them, plus separate authentication, entry-readability and endpoint checks on this device. Secret values never enter drafts, results or copied commands.
+- **Runs & artifacts:** this Project's runs and Library, with `exec --run` and `artifact add` handoffs in the Checkout when nothing is captured yet.
+- **Skills:** the Project's approved pins, installed receipts, and install, update, rollback and recovery previews with per-file diffs. Drift blocks confirmation until reconciled and rescanned.
 
-- the branch read from the selected Checkout and the variant `exec` applies there, with a warning when several variants match;
-- the base env and each variant with its branch patterns, one template per row;
-- add, edit and remove for entries, branch patterns and whole variants, each with a review of the change before saving, and a Written / Read back / Published receipt;
-- the private AGENTS.md overlay, with an editor for each applicable document and the Markdown `ctxferry context inject` prints for this Checkout. The preview includes the active variant's env names and each Resource's effective SecretBinding aliases, including any confirmation requirement.
+![Project Overview showing atlas-api’s Checkout on staging/preview, the staging variant with trust needing review, and the linked atlas-web Project](assets/desktop-project-topology.png)
 
-The env is shared with every device of the Project. A write is queued locally until a confirmed sync includes it, and it changes the reviewed execution definition, so devices with secret delivery enabled review trust again.
+### Environment, auto-exec rules and trust
 
-To create an overlay, choose **New overlay document…** and select a scope under **Applies to**. The Project, its tags and global scopes are shared. **This device only (never synced)** selects the `device` scope, which applies on this device even outside a bound Project. Choose **Review change** to check who receives the overlay, then **Save overlay**.
+Environment shows the branch read from the selected Checkout and the variant `exec` applies there. Entries, branch patterns and whole variants are added, edited and removed through a review of the change, then a Written / Read back / Published receipt.
 
-Context lists documents by name and scope for the selected Checkout, marks overlays and local-only documents, and opens a document with its scope, revision and storage. Resources lists the Project's Resources with their purpose and endpoint, and each opens in Resources & endpoints.
+**Auto-exec rules** (ADR 0004) choose the commands a shim runs with the Project's env. **Add rule…** checks the rule with the core first: one to eight words, a program name rather than a path, and at most 32 rules. The review shows what matches and what does not, that every variant's definition changes, which devices lose secret delivery until trust is enabled again, and the shim state here. After saving, the receipt reports the shim refresh separately: a failed refresh does not undo the rule. Shims always point at the `ctxferry` CLI, never at the desktop.
 
-![Review of removing a variant entry on atlas-api, naming the base value that applies afterwards](assets/desktop-environment-preview.png)
+**Trust** compares the enabled execution definition with the current one, field by field. Enabling it again is a terminal handoff: `ctxferry trust preview`, then `ctxferry trust enable --preview <token>`, in the Checkout. Confirm-each-run bindings get a `ctxferry trust grant` handoff.
 
-*Removing a variant's entry is a review first. It names the base env value that applies afterwards.*
+![Environment with the staging variant, the go test rule, and trust showing env.LOG_LEVEL changed from debug to trace](assets/desktop-environment-trust.png)
+
+![Review of adding the auto-exec rule dotnet test](assets/desktop-rule-review.png)
+
+The env and rules are shared with every device of the Project. A write is queued locally until a confirmed sync includes it.
+
+### Context and overlays
+
+To create an overlay, choose **New overlay document…** and select a scope under **Applies to**. The Project, its tags and global scopes are shared. **This device only (never synced)** selects the `device` scope, which applies on this device even outside a bound Project. Choose **Review change**, then **Save overlay**.
+
+![Context listing documents beside the injected AGENTS.md overlay preview](assets/desktop-context.png)
 
 ![Review of the workstation-rules overlay in the device scope, showing local-only storage](assets/desktop-device-overlay-review.png)
 
-![Context tab listing the device-only workstation-rules overlay, the shared house-rules overlay and the deployment runbook](assets/desktop-context.png)
+![Resources showing postgres-primary’s service URI and this device’s endpoint override](assets/desktop-resource-endpoints.png)
 
-## Catalog
+![Credentials showing the provider reference, trust mode and the staging variant that uses postgres-primary:password](assets/desktop-credential-bindings.png)
 
-Catalog links four tools with an explicit subscribed-Project scope:
+## Artifacts
 
-- **Resources & endpoints:** each Resource's shared service URI, the endpoint this device uses and where it comes from, attributes, the template fields to use in env, and an editor for this device's endpoint override. The app never probes a service.
-- **Credential bindings:** the Project's SecretBindings with their `--from` source, Resource, trust mode and the env or variants that use them; new bindings; and separate authentication, entry-readability and endpoint checks on this device. Secret values never enter drafts, results or copied commands.
-- **Skills:** approved pins, installed receipts, candidate selection, install/update/rollback/recovery previews, and per-file diffs. A drifted file offers both installed-to-local drift and installed-to-candidate comparisons. Drift blocks confirmation until reconciled and rescanned.
-- **Artifacts:** kind, run and storage filters, the run's provenance, and actions to open a hosted report in the browser, open a local copy, download a verified bundle into a new folder, or upload an artifact still on this device.
+Artifacts works across every subscribed Project, or one chosen with the **Project** filter. Links from a Project tab supply its ID, and Back restores the tab.
 
-The device-wide Skill catalog remains available without a Project. Related links from a Project supply its ID automatically, and Back restores the originating Project section and selection.
+- **Library:** the newest version of each name, filtered by kind, storage and name, with contents, storage and page outcome. A version opens its run and its actions: open a hosted page in the browser, open a local copy, download a verified bundle into a new folder, or delete the version after a review. Delete shows the `artifact gc --dry-run` totals and leaves the page's state unconfirmed.
+- **Runs:** recorded `exec --run` runs with their command, exit code, revision, variant and device, the artifacts they produced, and an editable summary. **Open in Library** filters the Library by the run.
+- **Uploads:** queued versions, and versions kept on this device only. A version kept on this device is uploaded alone after a review naming what becomes shared. **Upload all queued** covers only queued versions of the selected Project.
+- **Store:** the shared store configuration, with credentials shown as provider references only, and the report site's last privacy check. Changing the store is a terminal handoff.
+- **Retention:** a prune preview and its receipt, for one Project at a time.
 
-![Catalog showing Resources and endpoints, Credential bindings, Skills and Artifacts for atlas-api](assets/desktop-catalog.png)
+A page is described as **Page published**, with the last site check beside who can read it: the desktop does not claim to know the site's current access policy.
 
-*With atlas-api selected, Catalog opens each tool in that Project’s scope.*
+![Library across subscribed Projects with the latency-review page published](assets/desktop-library.png)
 
-![Resources and endpoints showing postgres-primary’s service URI and this device’s endpoint override](assets/desktop-resource-endpoints.png)
+![Runs showing the failed latency-bench run, its provenance and collected results](assets/desktop-runs.png)
 
-![Credential bindings showing the provider reference, Resource endpoint, trust mode and the staging variant that uses postgres-primary:password](assets/desktop-credential-bindings.png)
+## This device
+
+This device holds what never syncs:
+
+- **Identity:** name, platform and tags, with a review before changing tags.
+- **Shims:** whether shims are enabled and on the desktop's PATH, and each program with its rules. A program not routed to its shim shows the PATH fix and `ctxferry shim status` underneath it. PATH is read in the desktop's environment, which can differ from a terminal's.
+- **Agent delivery:** the CtxFerry Skill, instruction blocks and SessionStart hook as found, with `--dry-run` handoffs to add or remove them. The desktop writes none of these files.
+- **Providers:** named providers, with a review before adopting a provider session.
+- **Device context, Endpoint overrides, Device Skills and Artifact cache:** device-scope documents, this device's endpoint overrides across Projects, the device-wide Skill catalog, and the artifact cache's size and pins.
+
+![Shims enabled but not on PATH, with the fix under the unrouted go program](assets/desktop-device-shims.png)
 
 ## Sync and publication recovery
 
@@ -143,4 +170,4 @@ The native capture scenario creates isolated data through real CLI/core operatio
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 ```
 
-The screenshots on this page were captured from the macOS build used to verify ADR 0003 and device-scoped Context. See the fixture and verification results in the [ADR 0003 desktop implementation review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-adr-0003.md#pr-83-and-pr-85-merge-verification).
+The screenshots on this page come from the native capture of the desktop reform (ADR 0004 and 0005) on Linux, with synthetic data. See the fixture and review in the [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).

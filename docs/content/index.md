@@ -19,7 +19,7 @@ device keeps its own provider login and execution-trust decisions.
 - [Follow the coding-agent tutorial](tutorial.md): connect an agent on two
   machines, discover private Context and run a command with a vault secret.
 - [Open the native desktop](desktop.md) to follow a conflict from Home to the
-  queue, edit a Project’s env and variants or find tools in Catalog.
+  queue, edit a Project’s env, rules and trust, or browse artifacts across Projects.
 
 ### Work in a project
 

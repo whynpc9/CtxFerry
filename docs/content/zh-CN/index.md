@@ -12,7 +12,7 @@ CtxFerry 为每台机器上的编码代理提供你的私有 `AGENTS.md` 叠加�
 
 - [安装并绑定检出目录](getting-started.md)：从源码构建 CLI，初始化本地 Workspace，并在无网络的情况下检查 Project。
 - [跟随编码代理教程](tutorial.md)：连接两台机器上的代理，发现私有 Context，并运行使用保管库 Secret 的命令。
-- [打开原生桌面应用](desktop.md)：从 Home 跟踪冲突到队列，编辑 Project 的 env 和变体，或在 Catalog 中查找工具。
+- [打开原生桌面应用](desktop.md)：从 Home 跟踪冲突到队列，编辑 Project 的 env、规则和信任，或跨 Project 浏览 Artifact。
 
 ### 在项目中工作
 

@@ -1,21 +1,54 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"fmt"
 
+	"github.com/egoist/mygo/ui"
+)
+
+// The five primary destinations, in reading order
+// (plans/desktop-information-architecture.md, "Destination map").
 const (
 	pageOverview  = "overview"
 	pageProjects  = "projects"
-	pageCatalog   = "catalog"
-	pageFleet     = "fleet"
-	pageSecrets   = "secrets"
-	pageSkills    = "skills"
 	pageArtifacts = "artifacts"
+	pageDevice    = "device"
 	pageSync      = "sync"
 	pageConflict  = "conflict"
 )
 
+// Artifacts sections.
+const (
+	artifactsLibrary = iota
+	artifactsRuns
+	artifactsUploads
+	artifactsStore
+	artifactsRetention
+)
+
+var artifactSections = []string{"Library", "Runs", "Uploads", "Store", "Retention"}
+
+// This device sections.
+const (
+	deviceIdentity = iota
+	deviceShims
+	deviceDelivery
+	deviceProviders
+	deviceContext
+	deviceOverrides
+	deviceSkills
+	deviceCache
+)
+
+var deviceSections = []string{"Identity", "Shims", "Agent delivery", "Providers", "Device context", "Endpoint overrides", "Device Skills", "Artifact cache"}
+
+// desktopRoute is a destination with its scope: Project, Checkout (by
+// directory, which the core resolves), section or tab, a filter and a
+// selected record. Back restores every field.
 type desktopRoute struct {
 	Page, ProjectID, RecordID string
+	Checkout, Filter          string
+	Section                   int
 }
 
 var desktopPages = map[string]func(*desktop, *ui.Context){}
@@ -25,18 +58,7 @@ func init() {
 	desktopPages[pageSync] = (*desktop).syncPage
 }
 
-func catalogTool(page string) bool {
-	switch page {
-	case pageFleet, pageSecrets, pageSkills, pageArtifacts:
-		return true
-	}
-	return false
-}
-
 func primaryPage(page string) string {
-	if catalogTool(page) {
-		return pageCatalog
-	}
 	if page == pageConflict {
 		return pageSync
 	}
@@ -53,8 +75,19 @@ func (d *desktop) pushOrigin(route desktopRoute) {
 	d.origins = append(d.origins, route)
 }
 
-func (d *desktop) navigate(route desktopRoute) {
-	if desktopPages[route.Page] == nil || d.route == route || d.writingConflict() || d.syncState.backingUp {
+func (d *desktop) blocked() bool { return d.writingConflict() || d.syncState.backingUp }
+
+// navigate replaces the current route. Selections, filters and section
+// switches inside a view use it; they push nothing.
+func (d *desktop) navigate(route desktopRoute) { d.goTo(route, false) }
+
+// crossLink pushes the current route, so Back returns to the exact row it
+// left: a Home item, Run → Library, a fixture input, an artifact's run,
+// Credential → Resource and Endpoint overrides → Project · Resources.
+func (d *desktop) crossLink(route desktopRoute) { d.goTo(route, true) }
+
+func (d *desktop) goTo(route desktopRoute, push bool) {
+	if desktopPages[route.Page] == nil || d.route == route || d.blocked() {
 		return
 	}
 	if route.Page == pageConflict {
@@ -63,22 +96,8 @@ func (d *desktop) navigate(route desktopRoute) {
 		d.openConflict(route.RecordID)
 		return
 	}
-
-	origin := d.route
-	preserveOrigin := false
-	switch {
-	case catalogTool(route.Page) && origin.Page != pageCatalog:
-		d.pushOrigin(origin)
-		preserveOrigin = true
-	case route.Page == pageProjects && catalogTool(origin.Page):
-		d.pushOrigin(origin)
-		preserveOrigin = true
-	case route.Page == pageSync && origin.Page == pageOverview:
-		d.pushOrigin(origin)
-		preserveOrigin = true
-	}
-	if !preserveOrigin && (route.Page == pageOverview || route.Page == pageProjects || route.Page == pageCatalog || route.Page == pageSync) {
-		d.origins = nil
+	if push {
+		d.pushOrigin(d.route)
 	}
 	d.route = route
 	d.conflict = nil
@@ -95,7 +114,7 @@ func (d *desktop) navigateRoot(page string) {
 }
 
 func (d *desktop) back() {
-	if d.writingConflict() || d.syncState.backingUp {
+	if d.blocked() {
 		return
 	}
 	if d.route.Page == pageConflict {
@@ -119,38 +138,41 @@ func (d *desktop) back() {
 		d.enterWorkPage(false)
 		return
 	}
-	if catalogTool(d.route.Page) {
-		d.route = desktopRoute{Page: pageCatalog}
-		d.enterWorkPage(false)
-		return
-	}
 	if d.route.Page == pageProjects && d.route.ProjectID != "" {
-		d.route.ProjectID = ""
+		d.route = desktopRoute{Page: pageProjects}
 		d.project.selectProject("")
 	}
 }
 
-func originRouteLabel(route desktopRoute) string {
+func (d *desktop) projectSlug(id string) string {
+	for _, p := range d.project.projects {
+		if p.ID == id {
+			return p.Slug
+		}
+	}
+	for _, b := range d.data.Bindings {
+		if b.ProjectID == id {
+			return b.Project
+		}
+	}
+	return "Project"
+}
+
+func (d *desktop) routeLabel(route desktopRoute) string {
 	switch route.Page {
 	case pageOverview:
 		return "Home"
 	case pageProjects:
-		if route.ProjectID != "" {
-			return "Project"
+		if route.ProjectID == "" {
+			return "Projects"
 		}
-		return "Projects"
-	case pageFleet:
-		return "Resources & endpoints"
-	case pageSecrets:
-		return "Credential bindings"
-	case pageSkills:
-		return "Skills"
+		return d.projectSlug(route.ProjectID) + " · " + projectTabs[min(route.Section, len(projectTabs)-1)]
 	case pageArtifacts:
-		return "Artifacts"
+		return "Artifacts · " + artifactSections[min(route.Section, len(artifactSections)-1)]
+	case pageDevice:
+		return "This device · " + deviceSections[min(route.Section, len(deviceSections)-1)]
 	case pageSync:
 		return "Sync"
-	case pageCatalog:
-		return "Catalog"
 	}
 	return "Back"
 }
@@ -169,10 +191,7 @@ func (d *desktop) backLabel() string {
 		}
 	}
 	if len(d.origins) > 0 {
-		return originRouteLabel(d.origins[len(d.origins)-1])
-	}
-	if catalogTool(d.route.Page) {
-		return "Catalog"
+		return d.routeLabel(d.origins[len(d.origins)-1])
 	}
 	if d.route.Page == pageProjects && d.route.ProjectID != "" {
 		return "Projects"
@@ -181,78 +200,75 @@ func (d *desktop) backLabel() string {
 }
 
 func (d *desktop) breadcrumbs() []string {
-	page := d.route.Page
-	switch page {
+	r := d.route
+	switch r.Page {
 	case pageOverview:
 		return []string{"Home"}
 	case pageProjects:
 		crumbs := []string{"Projects"}
-		if d.route.ProjectID != "" {
-			name := d.route.ProjectID
-			if project := d.project.currentProject(); project != nil {
-				name = project.Slug
-			}
-			crumbs = append(crumbs, name)
+		if r.ProjectID != "" {
+			crumbs = append(crumbs, d.projectSlug(r.ProjectID), projectTabs[min(r.Section, len(projectTabs)-1)])
 		}
 		return crumbs
-	case pageCatalog:
-		return []string{"Catalog"}
-	case pageFleet:
-		return []string{"Catalog", "Resources & endpoints"}
-	case pageSecrets:
-		return []string{"Catalog", "Credential bindings"}
-	case pageSkills:
-		return []string{"Catalog", "Skills"}
 	case pageArtifacts:
-		return []string{"Catalog", "Artifacts"}
+		return []string{"Artifacts", artifactSections[min(r.Section, len(artifactSections)-1)]}
+	case pageDevice:
+		return []string{"This device", deviceSections[min(r.Section, len(deviceSections)-1)]}
 	case pageConflict:
 		return []string{"Sync", "Queue", "Resolve conflict"}
 	case pageSync:
-		crumbs := []string{"Sync"}
-		crumbs = append(crumbs, []string{"Repository", "Queue", "Backup"}[d.syncState.tab])
-		return crumbs
+		return []string{"Sync", []string{"Repository", "Queue", "Backup"}[d.syncState.tab]}
 	}
 	return nil
+}
+
+type navItem struct {
+	page, title string
+	icon        *ui.SVG
+}
+
+var navItems = []navItem{
+	{pageOverview, "Home", icHome},
+	{pageProjects, "Projects", icFolder},
+	{pageArtifacts, "Artifacts", icPackage},
+	{pageDevice, "This device", icLaptop},
+	{pageSync, "Sync", icSync},
+}
+
+// navBadge is the open attention count of a destination, with its tone:
+// conflict colour only for conflicts and blocked records.
+func (d *desktop) navBadge(page string, counts map[string]int) (int, tone) {
+	n := counts[page]
+	if page == pageSync {
+		if d.attentionCount() > 0 {
+			return n, toneConflict
+		}
+		// Waiting records are information, never a warning.
+		return n, toneNeutral
+	}
+	return n, toneAttention
 }
 
 func (d *desktop) sidebar(c *ui.Context) {
 	selected := primaryPage(d.route.Page)
 	previous := selected
-	items := []struct {
-		id, title string
-		icon      *ui.SVG
-	}{
-		{pageOverview, "Home", icHome},
-		{pageProjects, "Projects", icFolder},
-		{pageCatalog, "Catalog", icGrid},
-		{pageSync, "Sync", icSync},
-	}
+	counts := d.attentionByPage()
 	ui.Sidebar(c, &selected, func() {
 		ui.SidebarSection(c, "", nil, func() {
-			for _, item := range items {
-				entry := ui.SidebarItem(c, item.id, item.icon, item.title).Disabled(d.data.ReadAt.IsZero())
-				if previous == item.id {
+			for _, item := range navItems {
+				entry := ui.SidebarItem(c, item.page, item.icon, item.title).Disabled(d.data.ReadAt.IsZero())
+				if previous == item.page {
 					entry.BorderWidth(0, 0, 0, 3).BorderColor(tk.Accent)
 				}
-				if item.id == pageSync {
+				if n, t := d.navBadge(item.page, counts); n > 0 {
+					strongC, soft := t.colors()
+					label := fmt.Sprintf("%s: %s", item.title, plural(n, "item needs attention", "items need attention"))
 					entry.Children(func() {
-						if n := d.attentionCount(); n > 0 {
-							ui.Badge(c, d.attentionText()).Background(tk.ConflictSoft).TextColor(tk.Conflict).
-								Label(d.attentionText() + ": " + d.attentionDetail()).Tooltip(d.attentionDetail())
-						}
+						ui.Badge(c, fmt.Sprint(n)).Background(soft).TextColor(strongC).Label(label).Tooltip(label)
 					})
 				}
 				if entry.Clicked() {
-					switch {
-					case item.id == pageCatalog && catalogTool(d.route.Page):
-						d.navigateRoot(pageCatalog)
-					case item.id == pageSync && d.route.Page == pageConflict:
-						d.back()
-					case item.id == pageCatalog && d.route.Page == pageCatalog:
-					case item.id == previous && d.route.Page == item.id:
-					default:
-						d.navigateRoot(item.id)
-					}
+					d.navigateRoot(item.page)
 				}
 			}
 		})

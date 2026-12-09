@@ -326,6 +326,26 @@ func parseSecretSource(raw string, providers map[string]NamedProvider) (provider
 	return profile, loc, nil
 }
 
+// FormatSecretSource writes a provider entry as the source URI that
+// parseSecretSource reads back, for commands the desktop hands off. A
+// project and environment the named provider supplies by default are left
+// out, as parsing would take them from the provider.
+func FormatSecretSource(profile provider.Profile, loc provider.Locator, providers map[string]NamedProvider) string {
+	base := profile.Provider + "://" + profile.Name
+	if loc.EntryID != "" {
+		return base + "/" + loc.EntryID
+	}
+	named := providers[profile.Name]
+	path := strings.Trim(loc.Path, "/")
+	if named.ProjectID == "" || named.Environment == "" {
+		path = strings.Trim(loc.ProjectID+"/"+loc.Environment+"/"+path, "/")
+	}
+	if path != "" {
+		base += "/" + path
+	}
+	return base + "#" + loc.Key
+}
+
 type SecretList struct {
 	Project  Project         `json:"project"`
 	Bindings []SecretBinding `json:"bindings"`

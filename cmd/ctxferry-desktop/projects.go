@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -11,14 +13,18 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
+// Project tabs, in reading order.
 const (
 	projectOverview = iota
 	projectEnv
 	projectContext
 	projectResources
+	projectCredentials
+	projectRuns
 	projectSkills
-	projectArtifacts
 )
+
+var projectTabs = []string{"Overview", "Environment", "Context", "Resources", "Credentials", "Runs & artifacts", "Skills"}
 
 // projectTarget is the Project and the local Checkout the page reads from.
 type projectTarget struct{ ProjectID, CheckoutID string }
@@ -31,7 +37,9 @@ type projectPage struct {
 
 	observedAt                    time.Time
 	onSelect                      func(string)
-	managementLink                func(*ui.Context, int)
+	onTab                         func(int)
+	onCheckout                    func(string)
+	tabView                       func(*ui.Context, int)
 	started, busy                 bool
 	projectChoice, checkoutChoice string
 	projects                      []app.DesktopProject
@@ -43,11 +51,14 @@ type projectPage struct {
 	actionErr                     error
 	notice                        string
 
-	related projectRelated
-	editor  projectEditor
-	overlay overlayEditor
-	receipt *envReceiptState
-	device  string
+	related      projectRelated
+	rule         ruleEditor
+	ruleReceipt  *ruleReceipt
+	trustHandoff bool
+	editor       projectEditor
+	overlay      overlayEditor
+	receipt      *envReceiptState
+	device       string
 }
 
 func (p *projectPage) work(read func() func()) {
@@ -107,7 +118,7 @@ func (p *projectPage) selectProject(id string) {
 		p.onSelect(id)
 	}
 	p.tab = projectOverview
-	p.notice, p.receipt = "", nil
+	p.notice, p.receipt, p.ruleReceipt, p.rule, p.trustHandoff = "", nil, nil, ruleEditor{}, false
 	if project := p.currentProject(); project != nil && len(project.Checkouts) == 1 {
 		p.target.CheckoutID = project.Checkouts[0].ID
 	}
@@ -196,6 +207,10 @@ func (p *projectPage) projectList(c *ui.Context) {
 	muted(c, "Grouped by subscription, then by name")
 	p.projectGroup(c, "SUBSCRIBED ON "+strings.ToUpper(p.device), true)
 	p.projectGroup(c, "NOT SUBSCRIBED", false)
+	if d := p.host; d != nil {
+		d.handoffCard(c, handoff2{title: "Bind a directory…", why: "Binding a repository creates a Project, or adds a Checkout of one with --project.",
+			commands: []string{desktopCommand(d.core.DataDir, "project", "bind", ".")}, steps: []string{"Run in the repository"}, after: "Then Refresh."})
+	}
 }
 
 func (p *projectPage) projectGroup(c *ui.Context, label string, subscribed bool) {
@@ -228,6 +243,9 @@ func (p *projectPage) projectGroup(c *ui.Context, label string, subscribed bool)
 						}
 						muted(c, state)
 					})
+					if n := p.attentionFor(project.ID); n > 0 {
+						pill(c, toneAttention, plural(n, "item needs attention", "items need attention"))
+					}
 					ui.Button(c, "Open").Label("Open Project " + project.Slug).OnClick(func() { p.selectProject(project.ID) })
 				})
 			}
@@ -235,8 +253,37 @@ func (p *projectPage) projectGroup(c *ui.Context, label string, subscribed bool)
 	})
 }
 
+// attentionFor counts Home's Attention items owned by one Project.
+func (p *projectPage) attentionFor(id string) int {
+	if p.host == nil {
+		return 0
+	}
+	n := 0
+	for _, item := range p.host.attention() {
+		if item.projectID == id {
+			n += item.count
+		}
+	}
+	return n
+}
+
 func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
-	pageHeader(c, project.Slug, projectBindingStatus(project), nil)
+	ui.Row(c).Gap(sp3).AlignItems(ui.Center).Wrap().Children(func() {
+		title(c, project.Slug)
+		idChip(c, project.ID)
+		for _, t := range project.Tags {
+			tag(c, t)
+		}
+		ui.Spacer(c)
+		if project.Subscribed {
+			chip(c, toneNeutral, icCheck, "Subscribed")
+		} else {
+			chip(c, toneUnknown, icDashed, "Not subscribed")
+		}
+	})
+	if project.Summary != "" {
+		muted(c, project.Summary)
+	}
 	if !project.Subscribed {
 		card(c).Children(func() {
 			cardHeader(c, icFolder, "Not subscribed on this device", "The shared Project identity remains inspectable without substituting another writable target.", nil)
@@ -249,7 +296,9 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 		return
 	}
 	p.scopeLine(c, project)
-	if p.receipt != nil && p.receipt.target == p.target {
+	if p.ruleReceipt != nil && p.ruleReceipt.target == p.target && p.tab == projectEnv {
+		p.ruleReceiptView(c)
+	} else if p.receipt != nil && p.receipt.target == p.target {
 		p.envReceiptView(c)
 	} else if p.notice != "" {
 		banner(c, toneOk, "Saved locally", p.notice, nil)
@@ -257,8 +306,12 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 	if !p.editor.open && p.actionErr != nil {
 		projectError(c, p.actionErr)
 	}
-	ui.Segmented(c, &p.tab, "Overview", "Environment", "Context", "Resources", "Skills", "Artifacts").Label("Project sections").Disabled(p.busy)
-	if p.tab != projectOverview && p.tab != projectEnv {
+	before := p.tab
+	ui.Tabs(c, &p.tab, projectTabs...).Label("Project tabs").Disabled(p.busy || p.editor.open || p.overlay.open)
+	if p.tab != before && p.onTab != nil {
+		p.onTab(p.tab)
+	}
+	if p.tab == projectContext {
 		p.loadRelated()
 	}
 	switch p.tab {
@@ -273,95 +326,159 @@ func (p *projectPage) projectDetail(c *ui.Context, project app.DesktopProject) {
 		} else {
 			p.environmentView(c)
 		}
-	default:
-		if p.managementLink != nil {
-			p.managementLink(c, p.tab)
-		}
+	case projectContext:
 		p.relatedView(c)
+	default:
+		if p.tabView != nil {
+			p.tabView(c, p.tab)
+		}
 	}
 }
 
+// scopeLine is the Checkout every tab uses, its branch and the variant
+// the branch selects, with how it was chosen.
 func (p *projectPage) scopeLine(c *ui.Context, project app.DesktopProject) {
-	items := []scopeItem{{label: "Project", value: project.Slug, id: project.ID, icon: icFolder}}
-	if p.target.CheckoutID != "" {
-		items = append(items, scopeItem{label: "Checkout", value: p.checkoutChoice, id: p.target.CheckoutID, icon: icFolder})
+	if p.target.CheckoutID == "" {
+		items := []scopeItem{{label: "Checkout", value: "None selected", icon: icFolder}}
+		scopeBar(c, items, func() {
+			if len(project.Checkouts) > 0 {
+				linkButton(c, "Choose a Checkout", nil).OnClick(func() { p.setTab(projectOverview) })
+			}
+		})
+		return
 	}
-	if v := p.env.Active; v != nil {
-		items = append(items, scopeItem{label: "Variant", value: v.Name, icon: icLayers})
+	items := []scopeItem{{label: "Checkout", value: p.checkoutChoice, id: p.target.CheckoutID, icon: icFolder}}
+	if p.env.Branch != "" {
+		items = append(items, scopeItem{label: "Branch", value: p.env.Branch, icon: icBranch})
 	}
-	scopeBar(c, items, nil)
+	variant := "Base env"
+	switch {
+	case p.env.ActiveProblem == "ambiguous-variant":
+		variant = "Ambiguous"
+	case p.env.Active != nil:
+		variant = p.env.Active.Name
+	}
+	items = append(items, scopeItem{label: "Variant", value: variant, icon: icLayers})
+	scopeBar(c, items, func() {
+		if why := p.variantOrigin(); why != "" && (p.host == nil || !p.host.compact) {
+			subtle(c, why)
+		}
+		if len(project.Checkouts) > 1 {
+			linkButton(c, "Change Checkout", nil).OnClick(func() { p.setTab(projectOverview) })
+		}
+	})
+}
+
+// variantOrigin says why the variant applies: chosen explicitly, or the
+// branch pattern that matched, as resolveVariant decides.
+func (p *projectPage) variantOrigin() string {
+	v := p.env.Active
+	if v == nil {
+		return ""
+	}
+	if v.Origin == "explicit" {
+		return "chosen explicitly"
+	}
+	for _, pattern := range p.env.Project.Variants[v.Name].BranchPatterns {
+		if ok, _ := path.Match(pattern, p.env.Branch); ok {
+			return "matches " + pattern
+		}
+	}
+	return v.Origin
+}
+
+func (p *projectPage) setTab(tab int) {
+	if tab != p.tab {
+		// A notice or receipt belongs to the tab whose change it reports.
+		p.notice, p.receipt = "", nil
+	}
+	p.tab = tab
+	if p.onTab != nil {
+		p.onTab(tab)
+	}
 }
 
 func (p *projectPage) overviewView(c *ui.Context, project app.DesktopProject) {
-	ui.Grid(c).ColumnTracks(ui.Fr(1.15), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
+	columns(c, p.host != nil && p.host.compact, 1.15, 1, func() {
 		card(c).Children(func() {
-			cardHeader(c, icFolder, "Checkouts on this device", "The branch of the selected Checkout chooses the env variant.", nil)
+			cardHeader(c, icFolder, "Checkouts on this device", "Every tab uses the selected Checkout. Its branch chooses the env variant.", nil)
 			if len(project.Checkouts) == 0 {
-				muted(c, "This subscribed Project has no local Checkout. Shared records remain available where the core permits them.")
+				muted(c, "No local Checkout. Shared records stay readable; Environment trust and branch, and the Context injection preview, need one.")
+				if p.host != nil {
+					p.host.commandBlock(c, desktopCommand(p.host.core.DataDir, "project", "bind", ".", "--project", project.ID), true)
+					p.host.afterRun(c, "Run it in the repository's directory, then Refresh.")
+				}
 			}
-			ui.Column(c).Gap(sp2).Children(func() {
+			ui.Column(c).Gap(sp1).Children(func() {
 				for _, checkout := range project.Checkouts {
 					checkout := checkout
 					selected := checkout.ID == p.target.CheckoutID
-					listRow(c, selected, func() {
-						ui.Column(c).Grow(1).Gap(3).Children(func() {
-							ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-								mono(c, checkout.Path)
-								if selected {
-									pill(c, toneAccent, "Selected")
-								}
-							})
-							ui.Row(c).Gap(sp2).Children(func() {
-								idChip(c, checkout.ID)
-								if selected && p.env.CheckoutProblem == "checkout-unavailable" {
+					info, statErr := os.Stat(checkout.Path)
+					available := statErr == nil && info.IsDir()
+					row := listRow(c.Key(checkout.ID), selected, func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+							cut(mono(c, checkout.Path)).Tooltip(checkout.Path)
+							ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
+								if !available {
 									pill(c, toneAttention, "Directory unavailable")
+									return
+								}
+								if t, ok := p.checkoutTrust(checkout.Path); ok {
+									chip(c, toneNeutral, icLayers, runVariant(t.Review.Variant))
+									trustChip(c, t)
 								}
 							})
 						})
-					}).OnClick(func() {
-						p.target.CheckoutID = checkout.ID
-						p.readSelection()
 					})
+					if available {
+						row.Cursor(ui.CursorPointer).Label("Select Checkout " + checkout.Path).OnClick(func() {
+							if p.busy {
+								return
+							}
+							p.target.CheckoutID = checkout.ID
+							if p.onCheckout != nil {
+								p.onCheckout(checkout.Path)
+							}
+							p.readSelection()
+						})
+					}
 				}
 			})
 		})
-		card(c).Children(func() {
-			cardHeader(c, icSliders, "Project tools", "Environment and Context keep this Checkout.", nil)
-			p.overviewTool(c, icSliders, "Environment", "The env exec renders, its branch variants and the private AGENTS.md overlay.", projectEnv)
-			p.overviewTool(c, icFile, "Context", "Read Context documents by name and scope.", projectContext)
-		})
+	}, func() {
+		p.topologyCard(c, project)
 	})
-	p.topologyCard(c, project)
-	card(c).Children(func() {
-		cardHeader(c, icGrid, "Related Catalog records", "Open the same tool with this Project ID; Back restores this Project.", nil)
-		ui.Row(c).Gap(sp3).Wrap().Children(func() {
-			for _, tool := range []struct {
-				page  int
-				icon  *ui.SVG
-				title string
-			}{{projectResources, icServer, "Resources & endpoints"}, {projectSkills, icSkill, "Skills"}, {projectArtifacts, icPackage, "Artifacts"}} {
-				tool := tool
-				linkButton(c, tool.title, icArrowR).OnClick(func() {
-					if p.host == nil {
-						return
-					}
-					page := pageFleet
-					if tool.page == projectSkills {
-						page = pageSkills
-					} else if tool.page == projectArtifacts {
-						page = pageArtifacts
-					}
-					p.tab = tool.page
-					p.host.navigate(desktopRoute{Page: page, ProjectID: project.ID})
-				})
-			}
-			if p.host != nil {
-				linkButton(c, "Credential bindings", icArrowR).OnClick(func() {
-					p.host.navigate(desktopRoute{Page: pageSecrets, ProjectID: project.ID})
-				})
-			}
-		})
-	})
+}
+
+// checkoutTrust is the device evidence's trust preview for a Checkout.
+func (p *projectPage) checkoutTrust(path string) (app.CheckoutTrust, bool) {
+	if p.host == nil {
+		return app.CheckoutTrust{}, false
+	}
+	for _, t := range p.host.evidence.trust {
+		if t.Path == path && t.ProjectID == p.target.ProjectID {
+			return t, true
+		}
+	}
+	return app.CheckoutTrust{}, false
+}
+
+// trustChip states execution trust for commands that deliver secrets.
+func trustChip(c *ui.Context, t app.CheckoutTrust) ui.Element {
+	if t.Error != nil {
+		return chip(c, toneAttention, icShield, t.Error.Code)
+	}
+	switch t.Review.State {
+	case "enabled":
+		return chip(c, toneOk, icShield, "Trust enabled")
+	case "not-enabled":
+		return chip(c, toneNeutral, icShield, "Trust not enabled")
+	case "execution-definition-changed":
+		return chip(c, toneAttention, icShield, "Secret delivery needs review")
+	case "not-required":
+		return chip(c, toneNeutral, icShield, "No secrets delivered")
+	}
+	return chip(c, toneUnknown, icShield, t.Review.State)
 }
 
 // topologyCard shows where the Project lives: its summary, tags, remotes and
@@ -401,6 +518,12 @@ func (p *projectPage) topologyCard(c *ui.Context, project app.DesktopProject) {
 						}
 						muted(c, detail)
 					})
+					if p.host != nil && link.TargetProjectID != "" {
+						target := link.TargetProjectID
+						linkButton(c, "Open", icChevR).Label("Open linked Project " + valueOr(link.TargetSlug, target)).OnClick(func() {
+							p.host.crossLink(desktopRoute{Page: pageProjects, ProjectID: target})
+						})
+					}
 					switch link.Status {
 					case "bound":
 						pill(c, toneOk, "Checked out")
@@ -412,17 +535,6 @@ func (p *projectPage) topologyCard(c *ui.Context, project app.DesktopProject) {
 				})
 			}
 		})
-	})
-}
-
-func (p *projectPage) overviewTool(c *ui.Context, icon *ui.SVG, name, description string, tab int) {
-	ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-		ico(c, icon, 16, tk.Accent)
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			strong(c, name)
-			muted(c, description)
-		})
-		linkButton(c, "Open", icChevR).OnClick(func() { p.tab = tab })
 	})
 }
 

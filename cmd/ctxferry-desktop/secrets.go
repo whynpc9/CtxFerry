@@ -13,8 +13,6 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/provider/infisical"
 )
 
-func init() { desktopPages[pageSecrets] = (*desktop).secretsPage }
-
 // secretsView lists one Project's SecretBindings and checks the selected one
 // on this device. Values never reach the page.
 type secretsView struct {
@@ -75,8 +73,9 @@ func (d *desktop) chooseBinding(id string) {
 	s.authSeen, s.entrySeen, s.draft, s.confirm = "", "", nil, false
 }
 
-func (d *desktop) secretsPage(c *ui.Context) {
-	pageHeader(c, "Credential bindings", "Shared references to provider entries. Values stay in the provider and are checked on this device only.", nil)
+// secretsTab is Project · Credentials: SecretBindings by reference, with
+// separate session and entry checks on this device. Values never appear.
+func (d *desktop) secretsTab(c *ui.Context) {
 	if !d.managementReady(c) {
 		return
 	}
@@ -87,10 +86,7 @@ func (d *desktop) secretsPage(c *ui.Context) {
 	}
 	card(c).Children(func() {
 		ui.Row(c).FillWidth().Gap(sp3).Wrap().AlignItems(ui.End).Children(func() {
-			optionPicker(c, "Project", s.project, d.projectOptions(), s.wait, func(id string) {
-				d.navigate(desktopRoute{Page: pageSecrets, ProjectID: id})
-				d.loadCredentials(id)
-			})
+			muted(c, "Shared references to provider entries. Values stay in the provider.").Grow(1)
 			ui.Button(c, "New binding…").Disabled(s.wait || len(s.catalog.Providers) == 0).OnClick(func() {
 				s.draft, s.confirm = newBindingDraft(s.catalog), false
 			})
@@ -211,7 +207,7 @@ func (d *desktop) secretInspector(c *ui.Context) {
 	if b.ResourceID != "" {
 		card(c).Children(func() {
 			linkButton(c, "Open Resource "+b.Resource, icArrowR).AlignSelf(ui.Start).Disabled(d.fleet.wait).OnClick(func() {
-				d.navigate(desktopRoute{Page: pageFleet, ProjectID: s.project, RecordID: b.ResourceID})
+				d.crossLink(desktopRoute{Page: pageProjects, ProjectID: s.project, Section: projectResources, Checkout: d.route.Checkout, RecordID: b.ResourceID})
 				d.loadFleet(s.project, b.ResourceID)
 			})
 		})

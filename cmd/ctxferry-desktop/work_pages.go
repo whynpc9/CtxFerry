@@ -8,76 +8,6 @@ import (
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
-func init() {
-	desktopPages[pageCatalog] = (*desktop).catalogPage
-	desktopPages[pageSkills] = func(d *desktop, c *ui.Context) {
-		d.workHeading(c, "Skills", "Compare approved pins, local installations and candidate file changes.", d.skills.project)
-		d.skillsPage(c)
-	}
-	desktopPages[pageArtifacts] = func(d *desktop, c *ui.Context) {
-		d.workHeading(c, "Artifacts", "Reports, results, traces and fixtures, with the runs that produced them.", d.artifacts.project)
-		d.artifactsPage(c)
-	}
-}
-
-func (d *desktop) catalogPage(c *ui.Context) {
-	pageHeader(c, "Catalog", "Tools and records shared across Projects.", nil)
-	if d.workProjects.err != nil {
-		workMessage(c, "The Project directory could not be read", d.workProjects.err)
-	}
-	card(c).Children(func() {
-		cardHeader(c, icFolder, "Project scope", "Scoped tools use subscribed Projects only. Device-wide Skills remain available without a Project.", nil)
-		if len(d.workProjects.items) == 0 && !d.workProjects.loading {
-			muted(c, "No subscribed Projects yet. Open Projects to subscribe or bind one; the device Skill catalog is still available below.")
-			linkButton(c, "Open Projects", icArrowR).AlignSelf(ui.Start).OnClick(func() { d.navigateRoot(pageProjects) })
-		} else {
-			d.projectPicker(c, d.catalogProject, false, d.workProjects.loading, func(id string) { d.catalogProject = id })
-		}
-	})
-	ui.Grid(c).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapX(sp4).GapY(sp4).AlignItems(ui.Stretch).Children(func() {
-		d.catalogToolCard(c, pageFleet, icServer, "Resources & endpoints", "Each Resource's service URI and the endpoint this device uses, with local overrides.", true)
-		d.catalogToolCard(c, pageSecrets, icKey, "Credential bindings", "Map provider references without exposing values, then check authentication and entry readability separately.", true)
-		d.catalogToolCard(c, pageSkills, icSkill, "Skills", "Compare approved pins with installed files, inspect candidate and drift diffs, and confirm local changes.", true)
-		d.catalogToolCard(c, pageArtifacts, icPackage, "Artifacts", "Open hosted reports, inspect runs and download verified copies of results, traces and fixtures.", true)
-	})
-	card(c).Children(func() {
-		cardHeader(c, icSkill, "Device Skill catalog", "Includes local packages and installation receipts outside a single Project selection.", nil)
-		linkButton(c, "Open device-wide Skills", icArrowR).AlignSelf(ui.Start).OnClick(func() {
-			d.navigate(desktopRoute{Page: pageSkills})
-		})
-	})
-}
-
-func (d *desktop) catalogToolCard(c *ui.Context, page string, icon *ui.SVG, title, description string, scoped bool) {
-	card(c).Children(func() {
-		cardHeader(c, icon, title, description, nil)
-		if scoped && d.catalogProject == "" {
-			muted(c, "Choose a subscribed Project above to open this tool with an explicit scope.")
-			return
-		}
-		linkButton(c, "Open "+title, icArrowR).AlignSelf(ui.Start).OnClick(func() {
-			d.navigate(desktopRoute{Page: page, ProjectID: d.catalogProject})
-		})
-	})
-}
-
-func (d *desktop) workHeading(c *ui.Context, title, subtitle, project string) {
-	pageHeader(c, title, subtitle, func() {
-		if project != "" && desktopPages[pageProjects] != nil {
-			linkButton(c, "Open Project", icArrowR).OnClick(func() { d.navigate(desktopRoute{Page: pageProjects, ProjectID: project}) })
-		}
-	})
-	if project != "" {
-		name := project
-		for _, p := range d.workProjects.items {
-			if p.ID == project {
-				name = p.Slug
-			}
-		}
-		scopeBar(c, []scopeItem{{label: "Project", value: name, id: project, icon: icFolder}}, nil)
-	}
-}
-
 type workProjects struct {
 	items           []app.Project
 	loading, loaded bool
@@ -98,26 +28,54 @@ func desktopJob[T any](d *desktop, read func(context.Context) (T, error), done f
 	})
 }
 
+// enterWorkPage loads what the current route shows. refresh rereads it
+// after Refresh; otherwise a read that already happened is kept.
 func (d *desktop) enterWorkPage(refresh bool) {
 	if d.data.ReadAt.IsZero() {
 		return
 	}
-	switch d.route.Page {
-	case pageSkills:
-		// An empty route Project is the device-wide Skill catalog.
-		if d.route.ProjectID != d.skills.project {
-			d.setSkillProject(d.route.ProjectID)
-		} else if !d.skills.loading && !d.skills.busy && (refresh || !d.skills.loaded) {
-			d.loadSkills()
+	d.loadWorkProjects(refresh)
+	r := d.route
+	switch r.Page {
+	case pageProjects:
+		if r.ProjectID == "" {
+			return
+		}
+		switch r.Section {
+		case projectSkills:
+			d.enterSkills(r.ProjectID, refresh)
+		case projectRuns:
+			d.enterLibrary(r.ProjectID, r.Filter, r.RecordID, refresh)
+			d.enterRuns(r.ProjectID, "", refresh)
+		case projectCredentials, projectResources:
+			if refresh {
+				d.refreshManagement()
+			}
 		}
 	case pageArtifacts:
-		if d.route.ProjectID != "" && d.route.ProjectID != d.artifacts.project {
-			d.setArtifactProject(d.route.ProjectID)
-		} else if !d.artifacts.loading && !d.artifacts.busy && (refresh || !d.artifacts.loaded) {
-			d.loadArtifacts()
+		switch r.Section {
+		case artifactsLibrary:
+			d.enterLibrary(r.ProjectID, r.Filter, r.RecordID, refresh)
+		case artifactsRuns:
+			d.enterRuns(r.ProjectID, r.RecordID, refresh)
+		case artifactsUploads:
+			d.enterUploads(r.ProjectID, refresh)
+		case artifactsStore:
+			d.enterStore(refresh)
+		case artifactsRetention:
+			d.enterRetention(r.ProjectID)
 		}
+	case pageDevice:
+		d.enterDevice(r.Section, refresh)
 	}
-	d.loadWorkProjects(refresh)
+}
+
+func (d *desktop) enterSkills(project string, refresh bool) {
+	if project != d.skills.project || !d.skills.loaded && !d.skills.loading {
+		d.setSkillProject(project)
+	} else if refresh && !d.skills.loading && !d.skills.busy {
+		d.loadSkills()
+	}
 }
 
 func (d *desktop) loadWorkProjects(refresh bool) {
@@ -126,24 +84,14 @@ func (d *desktop) loadWorkProjects(refresh bool) {
 		return
 	}
 	p.loading = true
-	// Scoped tools require a subscription, so offer subscribed Projects only.
+	// Artifacts and Retention scopes need a subscription, so offer
+	// subscribed Projects only.
 	desktopJob(d, func(ctx context.Context) ([]app.Project, error) { return d.core.ReadProjects(ctx, false) }, func(projects []app.Project, err error) {
 		p.items, p.err, p.loading, p.loaded = projects, err, false, true
-		if err != nil {
-			return
-		}
-		if !slices.ContainsFunc(projects, func(p app.Project) bool { return p.ID == d.catalogProject }) {
-			d.catalogProject = ""
-		}
-		if d.catalogProject == "" && len(projects) > 0 {
-			d.catalogProject = projects[0].ID
-		}
-		a := &d.artifacts
-		if d.route.Page == pageArtifacts && a.project == "" && len(projects) > 0 {
-			d.setArtifactProject(projects[0].ID)
-		}
 	})
 }
+
+const allProjects = "All Projects"
 
 func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled bool, changed func(string)) {
 	if d.workProjects.err != nil {
@@ -151,7 +99,7 @@ func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled boo
 		return
 	}
 	options := make([]string, 0, len(d.workProjects.items)+1)
-	allLabel := "Device catalog"
+	allLabel := allProjects
 	if allowAll {
 		options = append(options, allLabel)
 	}
@@ -168,7 +116,7 @@ func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled boo
 	if id != "" && label == "Select Project" {
 		label = "Project unavailable"
 	}
-	workPicker(c, "Project scope", &label, options, disabled || d.workProjects.loading, func() {
+	workPicker(c, "Project", &label, options, disabled || d.workProjects.loading, func() {
 		index := slices.IndexFunc(d.workProjects.items, func(p app.Project) bool { return p.Slug == label })
 		if index >= 0 {
 			changed(d.workProjects.items[index].ID)

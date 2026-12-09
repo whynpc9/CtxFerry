@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -23,80 +25,246 @@ type overviewProject struct {
 }
 
 func (d *desktop) overview(c *ui.Context) {
-	pageHeader(c, "Home", "What needs attention on this device.", nil)
-	ui.Row(c).Gap(sp4).AlignItems(ui.Stretch).Children(func() {
-		d.homeAttentionTile(c, tonePending, d.waitingCount(), "Waiting", "Saved here, not yet published.", queuePending)
-		d.homeAttentionTile(c, toneConflict, d.conflictCount(), "Conflicts", "Keep a side or replace the document.", queueConflicts)
-		d.homeAttentionTile(c, toneBlocked, d.blockedCount(), "Blocked", "Needs a fix before it can publish.", queueBlocked)
-	})
+	pageHeader(c, "Home", "What needs attention on "+valueOr(d.data.Device.Name, "this device")+".", nil)
 	if d.data.SyncErr != nil {
-		banner(c, toneAttention, "Sync evidence is unavailable", "Project bindings remain readable. Queue counts are unknown until Refresh succeeds; no empty state is inferred.", nil)
+		banner(c, toneAttention, "Sync evidence is unavailable", "Queue counts are unknown until Refresh succeeds; no empty state is inferred.", nil)
 	} else if message := syncProblem(d.data.LastOutcome); message != "" {
 		banner(c, toneAttention, "Publication needs attention", message, nil)
 	}
+	d.attentionCard(c)
+	if d.compact { // reports keep their place after Attention (frame C1)
+		stack(c, sp3, func() {
+			d.recentReports(c)
+			d.boundProjects(c)
+			d.deviceSummary(c)
+		})
+		return
+	}
+	split(c, 1.3, 1, func() {
+		stack(c, sp3, func() { d.recentReports(c) })
+		stack(c, sp3, func() {
+			d.boundProjects(c)
+			d.deviceSummary(c)
+		})
+	})
+}
 
-	ui.Grid(c).ColumnTracks(ui.Fr(1.3), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
-		card(c).Gap(sp2).Children(func() {
-			cardHeader(c, icFolder, "Bound Projects", "Directories connected to this device.", func() {
-				linkButton(c, "All Projects", icArrowR).OnClick(func() { d.navigateRoot(pageProjects) })
+// attentionCard is the one Attention list, grouped by owner.
+func (d *desktop) attentionCard(c *ui.Context) {
+	items := d.attention()
+	read := d.data.ReadAt.Local().Format("15:04:05")
+	card(c).Padding(0).Children(func() {
+		ui.Row(c).Padding(sp4).Gap(sp3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+			icon, t := icAlert, toneAttention
+			if len(items) == 0 {
+				icon, t = icCheckCircle, toneOk
+			}
+			strongC, soft := t.colors()
+			ui.Box(c).Size(32, 32).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, icon, 17, strongC) })
+			h2(c, "Attention").Grow(1)
+			if !d.evidence.loaded {
+				subtle(c, "reading device evidence…")
+			} else {
+				subtle(c, plural(len(items), "item", "items")+" · grouped by owner · read "+read)
+			}
+		})
+		if len(items) == 0 {
+			ui.Column(c).Padding(sp4).Gap(sp1).Children(func() {
+				strong(c, "Nothing needs attention on this device")
+				muted(c, "Last read "+read+". Items clear here after Refresh, without a receipt.")
 			})
-			switch {
-			case d.data.BindingsErr != nil:
-				banner(c, toneBlocked, "Project bindings could not be read", "Refresh to retry. No Project list has been substituted.", nil)
-			case len(d.data.Bindings) == 0:
-				ui.Column(c).Gap(sp2).Padding(sp3, 0).Children(func() {
-					strong(c, "No bound directories yet")
-					muted(c, "Bind a directory with ctxferry project bind ., then Refresh to open its Project here.")
-					d.commandBlock(c, desktopCommand(d.core.DataDir, "project", "bind", "."), true)
-					d.afterRun(c, "After binding, Refresh reads the new Project and Checkout.")
+			return
+		}
+		ui.Column(c).Dividers(1, tk.Border).Children(func() {
+			for _, owner := range attentionOwners {
+				var group []attentionItem
+				total := 0
+				for _, item := range items {
+					if item.owner == owner {
+						group = append(group, item)
+						total += item.count
+					}
+				}
+				if len(group) == 0 {
+					continue
+				}
+				ui.Row(c.Key(owner)).Padding(sp3, sp4).Gap(sp3).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Width(152).Shrink(0).Gap(sp2).Padding(4, 0, 0, 0).Children(func() {
+						overline(c, strings.ToUpper(owner))
+						ui.Text(c, strconv.Itoa(total)).FontSize(fsOverline).FontWeight(650).TextColor(tk.Conflict)
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Gap(sp3).Children(func() {
+						for i, item := range group {
+							item := item
+							strongC, soft := item.tone.colors()
+							ui.Row(c.Key(i)).Gap(sp3).AlignItems(ui.Start).Children(func() {
+								ui.Box(c).Size(28, 28).Shrink(0).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, item.icon, 15, strongC) })
+								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+									strong(c, item.title)
+									muted(c, item.reason)
+								})
+								linkButton(c, item.target, icArrowR).Shrink(0).Tooltip(item.title).OnClick(item.open)
+							})
+						}
+					})
 				})
-			default:
-				ui.Column(c).Gap(0).Dividers(1, tk.Border).Children(func() {
-					for _, project := range overviewProjects(d.data) {
-						project := project
-						ui.Row(c).Gap(sp3).Padding(sp3, 0).AlignItems(ui.Start).Children(func() {
-							ui.Column(c).Width(140).Shrink(0).Gap(3).AlignItems(ui.Start).Children(func() {
-								strong(c, project.name)
-								idChip(c, project.id)
-							})
-							ui.Column(c).Grow(1).Gap(6).Children(func() {
-								for _, path := range project.paths {
-									ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-										ico(c, icFolder, 13, tk.Muted)
-										cut(mono(c, path).Grow(1)).Tooltip(path)
-										if info, err := os.Stat(path); err != nil || !info.IsDir() {
-											pill(c, toneAttention, "Directory missing")
-										}
-									})
-								}
-							})
-							linkButton(c, "Open", icChevR).Label("Open Project " + project.name).OnClick(func() {
-								d.navigate(desktopRoute{Page: pageProjects, ProjectID: project.id})
-							})
-						})
+			}
+		})
+	})
+}
+
+// recentReports is the newest version of up to five report names across
+// subscribed Projects.
+func (d *desktop) recentReports(c *ui.Context) {
+	e := &d.evidence
+	panel(c, icFile, "Recent reports", "Newest version of up to five report names, all subscribed Projects", func() {
+		linkButton(c, "Library", icArrowR).OnClick(func() { d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary}) })
+	}, func() {
+		switch {
+		case !e.loaded:
+			muted(c, "Reading artifacts…")
+			return
+		case e.artifactsErr != nil:
+			workMessage(c, "Artifacts could not be read", e.artifactsErr)
+			return
+		}
+		seen := map[string]bool{}
+		var reports []app.Artifact
+		list := slices.Clone(e.artifacts.Artifacts)
+		slices.SortStableFunc(list, func(x, y app.Artifact) int { return strings.Compare(y.CreatedAt, x.CreatedAt) })
+		for _, a := range list {
+			key := a.ProjectID + "/" + a.Name
+			if a.Kind != "report" || seen[key] || len(reports) == 5 {
+				continue
+			}
+			seen[key] = true
+			reports = append(reports, a)
+		}
+		if len(reports) == 0 {
+			muted(c, "No reports yet. Agents add them with ctxferry artifact add <path> in a Project.")
+			return
+		}
+		if d.artifacts.actionErr != nil {
+			workMessage(c, "The report could not be opened", d.artifacts.actionErr)
+		}
+		facts(c, func() {
+			for _, a := range reports {
+				a := a
+				ui.Row(c.Key(a.ID)).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Grow(1).MinWidth(0).Gap(sp2).AlignItems(ui.Baseline).Children(func() {
+						cut(strong(c, a.Name))
+						cut(muted(c, e.artifacts.Projects[a.ProjectID]))
+					})
+					if !d.compact {
+						muted(c, workTime(a.CreatedAt)).Shrink(0)
+					}
+					switch {
+					case a.URL != "":
+						chipPage(c)
+					case a.Encrypted:
+						chipEnc(c)
+					case a.State == "stored":
+						chip(c, toneNeutral, icCloudOff, "No hosted page")
+					default:
+						chipState(c, a.State)
+					}
+					if a.URL != "" {
+						linkButton(c, "Open page", icExternal).Shrink(0).Label("Open the hosted page of " + a.Name).OnClick(func() { d.openArtifact(a, false) })
+					} else {
+						linkButton(c, "Local copy", icFolderOp).Shrink(0).Label("Open a local copy of " + a.Name).Disabled(d.artifacts.busy).OnClick(func() { d.openArtifact(a, true) })
 					}
 				})
 			}
 		})
-		card(c).Children(func() {
-			cardHeader(c, icLaptop, "This device", "Local evidence, separate from publication.", nil)
-			kvGrid(c, []kvRow{
-				{k: "Device", fn: func() { strong(c, d.data.Device.Name); idChip(c, d.data.Device.ID) }},
-				{k: "System", v: d.data.Device.OS + " · " + d.data.Device.Arch},
-				{k: "Data root", v: d.core.DataDir, mono: true},
-				{k: "Catalog", v: "Schema " + strconv.Itoa(store.SchemaVersion) + " · compatible"},
-				{k: "Last local read", v: d.data.ReadAt.Local().Format("2006-01-02 15:04:05")},
-				{k: "Sync service", fn: func() { pill(c, d.serviceTone(), d.serviceLabel()) }},
-				{k: "Last confirmed", fn: func() {
-					if d.data.Sync.Head == "" {
-						body(c, "No confirmed publication")
-					} else {
-						mono(c, shortCommit(d.data.Sync.Head))
-						subtle(c, "·")
-						body(c, observedTime(d.data.Sync.LastSyncAt))
-					}
-				}},
+	})
+}
+
+func (d *desktop) boundProjects(c *ui.Context) {
+	panel(c, icFolder, "Bound Projects", "Checkouts on this device · variant · trust", func() {
+		linkButton(c, "All Projects", icArrowR).OnClick(func() { d.navigateRoot(pageProjects) })
+	}, func() {
+		switch {
+		case d.data.BindingsErr != nil:
+			banner(c, toneBlocked, "Project bindings could not be read", "Refresh to retry. No Project list has been substituted.", nil)
+			return
+		case len(d.data.Bindings) == 0:
+			strong(c, "No bound directories yet")
+			muted(c, "Bind a repository to create or join a Project, then Refresh.")
+			d.commandBlock(c, desktopCommand(d.core.DataDir, "project", "bind", "."), true)
+			return
+		}
+		for _, b := range d.data.Bindings {
+			b := b
+			well(c.Key(b.Path)).Cursor(ui.CursorPointer).Label("Open " + b.Project + " at " + b.Path).OnClick(func() {
+				d.crossLink(desktopRoute{Page: pageProjects, ProjectID: b.ProjectID, Checkout: b.Path})
+			}).Children(func() {
+				// Name and path on one line, chips below: the card is narrow.
+				ui.Column(c).Gap(sp1).MinWidth(0).Children(func() {
+					ui.Row(c).Gap(sp2).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
+						strong(c, b.Project).Shrink(0)
+						cut(monoMuted(c, b.Path)).MinWidth(0).Tooltip(b.Path)
+					})
+					ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
+						if info, err := os.Stat(b.Path); err != nil || !info.IsDir() {
+							pill(c, toneAttention, "Directory missing")
+						}
+						for _, t := range d.evidence.trust {
+							if t.Path == b.Path && t.ProjectID == b.ProjectID {
+								if t.Error == nil {
+									chip(c, toneNeutral, icLayers, runVariant(t.Review.Variant))
+								}
+								trustChip(c, t)
+							}
+						}
+					})
+				})
 			})
+		}
+	})
+}
+
+func (d *desktop) deviceSummary(c *ui.Context) {
+	e := &d.evidence
+	panel(c, icLaptop, "This device", d.data.Device.Name+" · "+d.data.Device.OS+"/"+d.data.Device.Arch, func() {
+		linkButton(c, "Open", icChevR).OnClick(func() { d.navigateRoot(pageDevice) })
+	}, func() {
+		if !e.loaded {
+			muted(c, "Reading…")
+			return
+		}
+		ui.Row(c).Gap(sp2).Wrap().Children(func() {
+			switch {
+			case e.shimsErr != nil:
+				chip(c, toneUnknown, icRoute, "Shims unknown")
+			case len(e.shims.Shims) == 0:
+				chip(c, toneNeutral, icRoute, "No rules need shims")
+			case !e.shims.Enabled:
+				chip(c, toneAttention, icRoute, "Shims disabled · "+plural(ruleCount(e.shims), "rule", "rules"))
+			case notRouted(e.shims) > 0:
+				chip(c, toneAttention, icRoute, plural(notRouted(e.shims), "program not routed", "programs not routed"))
+			default:
+				chipRouted(c)
+			}
+			if e.deliveryErr == nil {
+				mode := deliveryMode(e.delivery)
+				t := toneOk
+				if deliveryAttention(e.delivery) != "" {
+					t = toneAttention
+				}
+				chip(c, t, icBot, "Agent delivery: "+mode)
+			}
+			if e.siteFound && e.siteErr == nil {
+				t := toneOk
+				if siteAttention(e.site) != "" {
+					t = toneAttention
+				}
+				chip(c, t, icGlobe, "Site "+siteStateLabel(e.site))
+			}
+		})
+		kvGrid(c, []kvRow{
+			{k: "Data root", v: d.core.DataDir, mono: true},
+			{k: "Local catalog", v: "Schema " + strconv.Itoa(store.SchemaVersion) + " · compatible"},
+			{k: "Sync service", fn: func() { pill(c, d.serviceTone(), d.serviceLabel()) }},
 		})
 	})
 }

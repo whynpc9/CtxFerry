@@ -199,6 +199,9 @@ func renderAutoExec(w io.Writer, r app.AutoExecReceipt) error {
 	if r.Shims != nil {
 		p.line("Shims refreshed in %s", r.Shims.Dir)
 	}
+	if r.ShimError != nil {
+		p.line("Shims not refreshed (%s): %s", r.ShimError.Code, r.ShimError.Message)
+	}
 	return p.flush(w)
 }
 

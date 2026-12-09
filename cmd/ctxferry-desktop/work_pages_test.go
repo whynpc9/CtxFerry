@@ -64,7 +64,8 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := desktop{core: core, route: desktopRoute{Page: pageOverview}, data: snapshot}
+	d := desktop{core: core, route: desktopRoute{Page: pageOverview}, data: snapshot,
+		project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }}}
 	window := ui.NewTester(d.view, 1280, 1400)
 	click := func(label string) {
 		t.Helper()
@@ -75,27 +76,21 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	see := func(label string) {
 		t.Helper()
 		if _, ok := window.Access(label); !ok {
-			t.Fatalf("missing %q · route=%+v catalog=%s skills=%+v target=%+v", label, d.route, d.catalogProject, d.skills, d.skills.targetState)
+			t.Fatalf("missing %q · route=%+v skills=%+v", label, d.route, d.skills.project)
 		}
 	}
-	click("Catalog")
-	click("Open device-wide Skills")
+	// Device Skills live in This device and keep no Project scope.
+	d.navigate(desktopRoute{Page: pageDevice, Section: deviceSkills})
+	window.Frame()
 	see("Preview install…")
-	d.navigate(desktopRoute{Page: pageSkills, ProjectID: projectID})
-	window.Frame()
-	if d.skills.project != projectID || d.skills.name != "sample-skill" {
-		t.Fatalf("Skills route did not retain Project ID: %+v", d.skills.entries)
-	}
-	// Device-wide Skills must not keep the Project scope viewed before it.
-	click("Catalog")
-	click("Open device-wide Skills")
 	if d.skills.project != "" {
-		t.Fatalf("device-wide Skills kept Project %s", d.skills.project)
+		t.Fatalf("device Skills kept Project %s", d.skills.project)
 	}
-	d.navigate(desktopRoute{Page: pageSkills, ProjectID: projectID})
+	d.navigate(desktopRoute{Page: pageProjects, ProjectID: projectID, Section: projectSkills})
+	window.Frame()
 	window.Frame()
 	if d.skills.project != projectID || d.skills.name != "sample-skill" {
-		t.Fatalf("Skills route did not return to the Project: %+v", d.skills.entries)
+		t.Fatalf("Project Skills did not take the Project ID: %q %+v", d.skills.project, d.skills.entries)
 	}
 	click("Preview install…")
 	see("install plan")
@@ -114,69 +109,55 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	if d.skills.targetState.Installed == nil {
 		t.Fatal("view did not reload the installation receipt")
 	}
-	see("Candidate pin")
-	if err := os.WriteFile(skillFile, []byte(first+"Approved change\n"), 0600); err != nil {
-		t.Fatal(err)
+
+	// Library across one Project, then Run → Library filtered by the run.
+	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: projectID})
+	window.Frame()
+	see("2 versions · newest version first")
+	if d.artifacts.project != projectID || len(d.artifacts.items) != 2 {
+		t.Fatal("Library did not take the Project ID")
 	}
-	approved, err := core.AddSkill(ctx, app.SkillImport{Local: source, Share: "private"})
+	older := d.artifacts.items[1]
+	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsRuns, ProjectID: projectID, RecordID: older.RunID})
+	window.Frame()
+	click("Open in Library")
+	window.Frame()
+	see("1 version · newest version first")
+	if d.route.Filter != older.RunID || d.backLabel() != "Artifacts · Runs" {
+		t.Fatalf("run filter route %+v back %q", d.route, d.backLabel())
+	}
+	d.back()
+	window.Frame()
+	if d.route.Section != artifactsRuns || d.route.RecordID != older.RunID {
+		t.Fatalf("Back did not restore the run: %+v", d.route)
+	}
+
+	// Both versions are local: Uploads offers no bulk action for them, and
+	// one is uploaded only after its review.
+	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsUploads, ProjectID: projectID})
+	window.Frame()
+	if _, ok := window.Access("Upload all queued · sample"); ok {
+		t.Fatal("bulk upload offered for local versions")
+	}
+	d.uploads.reviewing = older.ID
+	window.Frame()
+	see("Upload this artifact")
+	click("Upload this artifact")
+	see("No artifact store is configured. Set one with ctxferry artifact store set. · artifact-store-missing")
+	list, err := core.ListArtifacts(ctx, projectID, "", app.ArtifactFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.loadSkills()
-	window.Frame()
-	click("Preview update…")
-	click("Confirm update")
-	prior := d.skills.targetState.Previous
-	if prior == nil {
-		t.Fatal("update did not retain the previous pin")
-	}
-	click("Shared · " + skillShortPin(&approved))
-	click("Previous local · " + skillShortPin(prior))
-	click("Preview rollback…")
-	see("rollback plan")
-	if d.skills.preview.After == nil || d.skills.preview.After.Digest != prior.Digest {
-		t.Fatal("rollback did not preview the selected pin")
-	}
-	click("Confirm rollback")
-	if got, err := os.ReadFile(filepath.Join(target, "SKILL.md")); err != nil || string(got) != first {
-		t.Fatalf("rollback bytes %q: %v", got, err)
-	}
-
-	d.navigate(desktopRoute{Page: pageArtifacts, ProjectID: projectID})
-	window.Frame()
-	see("2 artifacts · newest first")
-	see("synthetic second.txt")
-	if d.artifacts.project != projectID || len(d.artifacts.items) != 2 {
-		t.Fatal("Artifacts route did not retain Project ID")
-	}
-	d.artifacts.run = artifactRunLabel(d.artifacts.items[1])
-	d.artifacts.filterArtifacts()
-	window.Frame()
-	see("1 artifact · newest first")
-	see("This device only")
-	see("Upload to the artifact store")
-	if v := d.artifacts.visible[0]; v.Name != "first" || v.Run == nil || v.Run.DeviceID != init.Device.ID {
-		t.Fatalf("artifact lost its run: %+v", v)
-	}
-	click("Upload to the artifact store")
-	see("No artifact store is configured. Set one with ctxferry artifact store set. · artifact-store-missing")
-	linked := desktop{core: core, route: desktopRoute{Page: pageOverview}, data: snapshot}
-	linked.navigate(desktopRoute{Page: pageArtifacts, ProjectID: projectID})
-	if linked.artifacts.project != projectID || len(linked.artifacts.items) != 2 {
-		t.Fatal("initial route lost its explicit Project ID to the default")
-	}
-	for _, control := range window.AccessAll() {
-		if control.Name == "Project scope" && control.Bounds.H > 20 {
-			box := control.Bounds
-			window.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-			break
+	for _, a := range list.Artifacts {
+		if a.State != "local" {
+			t.Fatalf("%s left this device: %s", a.Name, a.State)
 		}
 	}
-	click("alternate")
-	see("This Project has no artifacts. Agents add reports, results, traces and fixtures from the checkout:")
+	_ = init
 }
 
-func TestActualProjectLinksToSkillsAndArtifacts(t *testing.T) {
+// An empty Project offers both capture handoffs in its Checkout.
+func TestRunsAndArtifactsEmptyOffersCapture(t *testing.T) {
 	ctx := t.Context()
 	core := app.App{DataDir: t.TempDir()}
 	if _, err := core.Init(ctx); err != nil {
@@ -186,49 +167,22 @@ func TestActualProjectLinksToSkillsAndArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.BindProject(ctx, t.TempDir(), "alternate"); err != nil {
-		t.Fatal(err)
-	}
 	snapshot, err := core.ReadDesktopSnapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, task := range []struct{ page, tab, link, empty string }{
-		{pageSkills, "Skills", "Open Skills", "This Project has no shared Skills selected."},
-		{pageArtifacts, "Artifacts", "Open Artifacts", "This Project has no artifacts. Agents add reports, results, traces and fixtures from the checkout:"},
-	} {
-		t.Run(task.page, func(t *testing.T) {
-			d := desktop{
-				core: core, data: snapshot,
-				route:   desktopRoute{Page: pageProjects, ProjectID: bound.Project.ID},
-				project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }},
-			}
-			window := ui.NewTester(d.view, 1180, 750)
-			for _, control := range window.AccessAll() {
-				if control.Segment && control.Name == task.tab {
-					box := control.Bounds
-					window.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-					break
-				}
-			}
-			if err := window.Click(task.link); err != nil {
-				t.Fatal(err)
-			}
-			if d.route.ProjectID != bound.Project.ID || d.route.Page != task.page {
-				t.Fatalf("route=%+v", d.route)
-			}
-			if _, ok := window.Access(task.empty); !ok {
-				t.Fatalf("missing scoped state %q", task.empty)
-			}
-			if err := window.Click("Open Project"); err != nil {
-				t.Fatal(err)
-			}
-			if d.route.Page != pageProjects || d.route.ProjectID != bound.Project.ID || d.project.target.CheckoutID != bound.Binding.ID {
-				t.Fatalf("return route=%+v, checkout=%s", d.route, d.project.target.CheckoutID)
-			}
-			if _, ok := window.Access(task.link); !ok {
-				t.Fatal("return did not retain the Project tab")
-			}
-		})
+	d := desktop{
+		core: core, data: snapshot,
+		route:   desktopRoute{Page: pageProjects, ProjectID: bound.Project.ID, Section: projectRuns},
+		project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }},
+	}
+	window := ui.NewTester(d.view, 1180, 900)
+	window.Frame()
+	if _, ok := window.Access("Nothing captured yet"); !ok {
+		t.Fatalf("missing the empty state; route %+v", d.route)
+	}
+	want := cdCommand(bound.Binding.Path, execCommand(core.DataDir, []string{"--run", "--label", "<label>", "--capture-output", "--collect", "<glob>"}, "<command>"))
+	if _, ok := window.Access("Copy command: " + want); !ok {
+		t.Fatalf("missing the exec --run handoff %q", want)
 	}
 }

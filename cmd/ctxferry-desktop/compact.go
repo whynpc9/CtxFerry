@@ -16,6 +16,19 @@ func (d *desktop) compactActionBar(c *ui.Context) {
 			ui.Button(c, "Cancel").OnClick(func() { p.editor.open = false })
 			ui.PrimaryButton(c, p.editorAction()).Disabled(p.busy).OnClick(p.applyChange)
 		}
+	case d.route.Page == pageProjects && d.project.rule.open && d.project.rule.review:
+		p := &d.project
+		verb := "Add"
+		if p.rule.remove {
+			verb = "Remove"
+		}
+		build = func() {
+			ico(c, icInfo, 14, tk.Muted)
+			cut(muted(c, verb+" rule "+p.rule.rule+" · Cancel writes nothing")).MinWidth(0)
+			ui.Spacer(c)
+			legibleDisabled(ui.Button(c, "Cancel"), p.busy).OnClick(func() { p.rule = ruleEditor{} })
+			legiblePrimary(ui.PrimaryButton(c, verb+" rule"), p.busy).OnClick(p.applyRule)
+		}
 	case d.route.Page == pageConflict && d.conflict != nil && d.conflict.choice != "" && d.conflict.revision == "":
 		p := d.conflict
 		build = func() {
@@ -30,7 +43,7 @@ func (d *desktop) compactActionBar(c *ui.Context) {
 			ui.Checkbox(c, &s.backupAck, "I reviewed the plaintext exposure").Label("Acknowledge plaintext backup exposure")
 			ui.Spacer(c)
 			ui.Button(c, "Cancel").OnClick(func() { s.backupReview, s.backupAck = false, false })
-			ui.PrimaryButton(c, "Write backup").Disabled(!s.backupAck).OnClick(func() { d.createBackup(strings.TrimSpace(s.backupPath), s.includeLocal) })
+			legiblePrimary(ui.PrimaryButton(c, "Write backup"), !s.backupAck).OnClick(func() { d.createBackup(strings.TrimSpace(s.backupPath), s.includeLocal) })
 		}
 	}
 	if build == nil {

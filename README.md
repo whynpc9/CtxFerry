@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home, Projects, Catalog and Sync open the same local workspace as the CLI. Projects shows a Project's env and branch variants, an editor and preview for the private AGENTS.md overlay, and its Context documents. Catalog holds Resources and this device's endpoints, credential bindings, Skills and artifacts. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
+Home, Projects, Artifacts, This device and Sync open the same local workspace as the CLI. Home lists what needs attention and opens where to resolve it. A Project's tabs cover its env and variants, auto-exec rules and trust, Context and the private AGENTS.md overlay, Resources, credentials, runs and artifacts, and Skills. Artifacts holds the Library, runs, uploads, the artifact store and retention across Projects. This device covers shims, agent delivery, providers and device-only records. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
 
 ## Projects and topology
 

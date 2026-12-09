@@ -54,6 +54,29 @@ func parseAutoExecRule(words []string) ([]string, error) {
 	return slices.Clone(words), nil
 }
 
+// PlanAutoExec is the rule set a change would leave, checked as
+// ChangeAutoExec checks it, without writing. The desktop refuses invalid
+// input with the core's reason before it shows a review.
+func PlanAutoExec(current, words []string, remove bool) (string, []string, error) {
+	canonical, err := parseAutoExecRule(words)
+	if err != nil {
+		return "", nil, err
+	}
+	rule := strings.Join(canonical, " ")
+	has := slices.Contains(current, rule)
+	rules := slices.Clone(current)
+	switch {
+	case remove && !has:
+		return rule, nil, Fail("auto-exec-not-found", "there is no auto-exec rule "+rule)
+	case remove:
+		rules = slices.DeleteFunc(rules, func(r string) bool { return r == rule })
+	case !has:
+		rules = append(rules, rule)
+		slices.Sort(rules)
+	}
+	return rule, rules, validateAutoExec(rules)
+}
+
 func validateAutoExec(rules []string) error {
 	if len(rules) > autoExecRuleLimit {
 		return Fail("invalid-auto-exec", "a Project has at most 32 auto-exec rules")
@@ -104,6 +127,9 @@ type AutoExecReceipt struct {
 	Changed  bool     `json:"changed"`
 	// Shims reports the refreshed shim set when shims are enabled.
 	Shims *ShimStatus `json:"shims,omitempty"`
+	// ShimError reports a refresh that failed after the rule was saved.
+	// The rule stands either way; ctxferry shim enable repairs the shims.
+	ShimError *Error `json:"shimError,omitempty"`
 }
 
 // ChangeAutoExec adds or removes one auto-exec rule of the Project. The
@@ -163,7 +189,8 @@ func (a App) ChangeAutoExec(ctx context.Context, selector, cwd string, words []s
 	if out.Changed && a.shimsEnabled() {
 		status, err := a.refreshShims(ctx)
 		if err != nil {
-			return out, err
+			out.ShimError = Classify(err)
+			return out, nil
 		}
 		out.Shims = &status
 	}
@@ -457,12 +484,9 @@ func (a App) refreshShims(ctx context.Context) (ShimStatus, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ShimStatus{}, err
 	}
-	self, err := os.Executable()
+	self, err := a.shimTarget()
 	if err != nil {
 		return ShimStatus{}, err
-	}
-	if resolved, err := filepath.EvalSymlinks(self); err == nil {
-		self = resolved
 	}
 	status, err := a.ShimStatus(ctx)
 	if err != nil {
@@ -487,6 +511,25 @@ func (a App) refreshShims(ctx context.Context) (ShimStatus, error) {
 		}
 	}
 	return a.ShimStatus(ctx)
+}
+
+// shimTarget is the executable shims link to: ShimTarget when set, else
+// this process's executable, with symlinks resolved.
+func (a App) shimTarget() (string, error) {
+	self := a.ShimTarget
+	if self == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		self = exe
+	} else if info, err := os.Stat(self); err != nil || info.IsDir() {
+		return "", Fail("shim-target-missing", "the ctxferry executable for shims was not found at "+self+"; run ctxferry shim enable in a terminal")
+	}
+	if resolved, err := filepath.EvalSymlinks(self); err == nil {
+		self = resolved
+	}
+	return self, nil
 }
 
 func installShim(self, path string) error {

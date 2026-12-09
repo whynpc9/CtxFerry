@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture the production native desktop with isolated synthetic Workspace data."""
+"""Capture the reformed native desktop (ADR 0004/0005 IA) with isolated synthetic Workspace data."""
 
 import argparse
 import base64
@@ -81,8 +81,39 @@ class Window:
     def nodes(self):
         return self.call("tree")["nodes"]
 
-    def label(self, text):
-        return wait_for(lambda: next((node for node in self.nodes() if node.get("label") == text), None))
+    def label(self, text, timeout=25):
+        def find():
+            return next((node for node in self.nodes() if node.get("label") == text), None)
+        try:
+            return wait_for(find, timeout)
+        except AssertionError:
+            names = sorted({n.get("label", "") for n in self.nodes() if n.get("label")})
+            raise AssertionError(f"no element labelled {text!r}; present: {names}") from None
+
+    def nav(self, name, expect=None):
+        """Click a sidebar destination, whose label may carry its badge."""
+        def find():
+            return next((n for n in self.nodes() if n.get("bounds", {}).get("x", 999) < 30 and n.get("bounds", {}).get("y", 0) > 40 and
+                         (n.get("label") == name or n.get("label", "").startswith((name + " " + name + ":", name + " · ")))), None)
+        try:
+            node = wait_for(find, 10)
+        except AssertionError:
+            rail = [(n.get("label"), n.get("bounds")) for n in self.nodes() if n.get("bounds", {}).get("x", 999) < 80]
+            raise AssertionError(f"no destination {name!r}; rail: {rail}") from None
+        self.call("act", id=node["id"], action="press")
+        time.sleep(0.3)
+        if expect and not any(n.get("label") == expect for n in self.nodes()):
+            time.sleep(0.5)
+            self.call("act", id=find()["id"], action="press")
+            time.sleep(0.3)
+
+    def reveal(self, text):
+        node = self.label(text)
+        self.call("act", id=node["id"], action="scrollIntoView")
+        time.sleep(0.3)
+
+    def has(self, text):
+        return any(node.get("label") == text for node in self.nodes())
 
     def click(self, text):
         node = self.label(text)
@@ -184,6 +215,7 @@ def cli_fixture(root, server_port, binary, home, store):
     call("a", "env", "set", "DATABASE_URL", "{{res.postgres-primary.url}}")
     call("a", "env", "set", "--variant", "staging", "--branch", "staging/*", "LOG_LEVEL", "debug")
     call("a", "env", "set", "--variant", "staging", "PGPASSWORD", "{{secret.postgres-primary:password}}")
+    call("a", "env", "auto", "add", "go", "test")
     rules = root / "house-rules.md"
     rules.write_text("# House rules\n\n- Run `go test ./...` before proposing a change.\n- Never print the database password.\n")
     call("a", "context", "put", "house-rules", "--overlay", "--title", "House rules", "--file", str(rules))
@@ -233,6 +265,11 @@ def cli_fixture(root, server_port, binary, home, store):
     assert report["state"] == "stored" and report["url"].startswith(store["edge"]), report
     run("git", "-C", checkout["b"], "checkout", "-q", "-b", "staging/preview")
     call("b", "resource", "override", "postgres-primary", "postgres://atlas@127.0.0.1:15432/atlas")
+    # ADR 0004: an auto-exec rule, shims enabled but not on PATH, and trust
+    # enabled for staging before a synchronized change invalidates it.
+    call("b", "shim", "enable")
+    trust = call("b", "trust", "preview", "--variant", "staging")
+    call("b", "trust", "enable", "--variant", "staging", "--preview", trust["preview"])
     call("b", "skill", "apply", "release-notes", "--target", "codex")
     installed = home / ".agents" / "skills" / "release-notes" / "SKILL.md"
     installed.write_text(installed.read_text() + "\nLocal drift for review.\n")
@@ -240,15 +277,19 @@ def cli_fixture(root, server_port, binary, home, store):
     (skill / "SKILL.md").write_text("---\nname: release-notes\nlicense: MIT\n---\n# Release notes\n\nApproved candidate version.\n")
     (skill / "template.md").write_text("# Approved candidate template\n")
     call("a", "skill", "add", "--share", "private", "--local", str(skill))
+    call("a", "env", "set", "--variant", "staging", "LOG_LEVEL", "trace")
     document("a", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the remote revision.\n", base)
     call("a", "sync")
     document("b", "deployment-runbook", "Deployment runbook", "# Deployment\n\n1. Review the candidate.\n2. Deploy with the local revision.\n", base)
     call("b", "sync")
     status = call("b", "sync", "status")
     assert len(status["conflicts"]) == 1 and status["head"]
+    changed = call("b", "trust", "preview", "--variant", "staging")
+    assert changed["state"] == "execution-definition-changed", changed
     return data["b"], call, {"confirmedHead": status["head"], "pending": status["pending"], "conflicts": 1,
                        "resource": resource, "endpointOverride": "postgres://atlas@127.0.0.1:15432/atlas",
-                       "skill": "release-notes", "projects": ["atlas-api"], "branch": "staging/preview", "variant": "staging",
+                       "skill": "release-notes", "projects": ["atlas-api"], "autoExec": ["go test"],
+                       "shims": "enabled, not on PATH", "trust": "staging: execution-definition-changed (LOG_LEVEL debug → trace from peer)", "branch": "staging/preview", "variant": "staging",
                        "overlay": "project/house-rules",
                        "artifacts": {"count": 3, "report": report["url"], "run": bench["runId"], "runExit": 1,
                                      "store": "R2 fake behind an Access-style login redirect"}}
@@ -277,102 +318,103 @@ def open_native(binary, data_dir, home, endpoint, compact, ready="Home"):
 def capture_wide(binary, data_dir, home, root, images, states):
     endpoint = root / "wide.sock"
     proc, log = open_native(binary, data_dir, home, endpoint, False)
-    window = Window(endpoint, images, states)
+    w = Window(endpoint, images, states)
     try:
-        window.label("Home")
-        window.capture(root, "01-home", "Real Home: one active conflict, local queue evidence and one bound Project")
-        window.click("Projects")
-        window.label("atlas-api")
-        window.capture(root, "02-projects", "Real subscribed Project list")
-        window.click("Open Project atlas-api")
-        window.label("Checkouts on this device")
-        window.capture(root, "03-project-overview", "atlas-api overview with its local Checkout, staging variant, tags, remote and linked atlas-web Project")
-        window.click("Environment")
-        window.label("Execution environment")
-        window.capture(root, "04-environment", "Real base env and staging variant (branch staging/* matches staging/preview), with the private AGENTS.md overlay preview")
-        window.click("Remove LOG_LEVEL from variant staging")
-        window.label("Review: remove from variant staging")
-        window.scroll_to_bottom()
-        window.capture(root, "05-environment-preview", "Unconfirmed removal of the variant's LOG_LEVEL, showing the base value that would apply")
-        window.click("Cancel")
-        window.click("Edit overlay document project/house-rules")
-        window.label("Overlay Markdown")
-        window.capture(root, "05b-overlay-editor", "The project/house-rules overlay document open in the native editor, before review")
-        window.click("Cancel")
-        window.click("New overlay document…")
-        window.set_value("Document name", DEVICE_OVERLAY)
-        window.set_value("Overlay Markdown", DEVICE_BODY)
-        window.click("Overlay scope")
-        window.click("This device only (never synced)")
-        window.click("Review change")
-        window.label("Review: save overlay device/" + DEVICE_OVERLAY)
-        window.label("Stays on this device and never syncs.")
-        window.capture(root, "05c-device-overlay-review", "Review before saving a new overlay that stays on this device")
-        window.click("Save overlay")
-        window.label("Edit overlay document device/" + DEVICE_OVERLAY)
-        markdown = window.label_prefix("<!-- Private AGENTS.md overlay for Project atlas-api")["label"]
-        assert DEVICE_BODY in markdown, markdown
-        assert "it delivers DATABASE_URL, LOG_LEVEL, PGPASSWORD" in markdown, markdown
-        assert "`postgres-primary` (secrets: `password`)" in markdown, markdown
-        assert "ctxferry exec <program> [args...]" in markdown, markdown
-        window.click("Context")
-        window.label("Context documents")
-        window.label("Open Context " + DEVICE_OVERLAY)
-        window.capture(root, "06-context", "The shared house-rules overlay, local-only device overlay and reference runbook listed by scope")
-        window.click("Open Context " + DEVICE_OVERLAY)
-        window.label("local-only")
-        window.label(DEVICE_BODY)
-        window.capture(root, "06b-device-context", "Device overlay read back with scope, revision, local-only storage and saved Markdown")
-        window.click("Back to Context")
-        window.click("Resources")
-        window.click("Open Resource postgres-primary")
-        window.label("Endpoint on this device")
-        window.capture(root, "07-resource", "Resource with its shared service URI, device-local endpoint override and engine attribute")
-        window.click("Catalog")
-        window.click("Open Credential bindings")
-        window.label("postgres-primary:password")
-        window.capture(root, "08-credentials", "Real SecretBinding, the staging variant using it, and independently unknown provider authentication")
-        window.click("Catalog")
-        window.label("Tools and records shared across Projects.")
-        window.capture(root, "09-catalog", "Catalog directory with atlas-api scope")
-        window.click("Open Skills")
-        window.click("Preview update…")
-        window.label_prefix("Installed version → current local file (drift)")
-        window.capture(root, "10-skill-drift", "Blocked Skill update showing installed-to-local drift")
-        window.click("View installed → candidate")
-        window.capture(root, "11-skill-candidate", "The same file showing installed-to-candidate changes")
-        window.click("Catalog")
-        window.click("Open Artifacts")
-        window.label("Open in browser")
-        window.capture(root, "12-artifacts", "Newest artifact selected: a stored report with its hosted Access-protected URL")
-        window.click("latency-bench-results")
-        window.click("Show provenance")
-        window.capture(root, "12b-artifact-run", "Collected results of a failed exec --run with its note and provenance")
-        window.click("deploy")
-        window.label("Upload to the artifact store")
-        window.capture(root, "12c-artifact-local", "A trace kept on this device only, offering upload")
-        window.click_prefix("Sync")
-        window.click("Check remote")
-        wait_for(lambda: any("private repository verified" in node.get("label", "") for node in window.nodes()))
-        window.capture(root, "13-repository", "Confirmed repository history and a real reachability/privacy check")
-        window.click_prefix("Queue · ")
-        window.label("Publication queue")
-        window.capture(root, "14-queue", "Conflicting Context record and its local revision")
-        window.click("Open comparison")
-        window.label("Three-way comparison")
-        window.click("Keep local version")
-        window.scroll_to_bottom()
-        window.capture(root, "15-conflict", "Unresolved real conflict with Keep local version preview and conflict token")
-        window.click("Cancel")
-        window.click("Backup")
-        window.set_value("Backup destination", str(root / "wide-backup"))
-        window.click("Review backup")
-        window.scroll_to_bottom()
-        window.capture(root, "16-backup-review", "Backup destination, data scope, exclusions and plaintext exposure before writing")
-        window.click("Acknowledge plaintext backup exposure")
-        window.click("Write backup")
-        window.label("Backup written")
-        window.capture(root, "17-backup-receipt", "Verified new backup and manifest receipt")
+        w.label("Home")
+        w.label("Attention")
+        wait_for(lambda: not w.has("reading device evidence…"))
+        w.capture(root, "02-home-attention", "Home: one conflict, waiting records, staging trust changed, shims not routed")
+        w.nav("Projects")
+        w.label("atlas-api")
+        w.capture(root, "04-project-list", "Subscribed Projects: atlas-api (bound) and atlas-web")
+        w.click("Open Project atlas-api")
+        w.label("Overview")
+        w.capture(root, "05-project-overview", "atlas-api overview: Checkout on staging/preview, variant staging, trust changed")
+
+        w.click("Environment")
+        w.label("Add rule…")
+        w.capture(root, "06-environment-trust-changed", "Base env and staging variant, auto-exec rule go test, trust changed by the peer's LOG_LEVEL edit")
+        w.click("Add rule…")
+        w.set_value("Program and leading arguments", "dotnet test")
+        w.click("Review")
+        w.reveal("Add rule")
+        w.capture(root, "07-rule-review", "Review before adding the auto-exec rule dotnet test")
+        w.click("Cancel")
+
+        w.click("Context")
+        w.label("Private AGENTS.md overlay")
+        w.capture(root, "10-context-injection", "Context documents beside the injected private AGENTS.md overlay preview")
+        w.click("New overlay document…")
+        w.set_value("Document name", DEVICE_OVERLAY)
+        w.set_value("Overlay Markdown", DEVICE_BODY)
+        w.click("Overlay scope")
+        w.click("This device only (never synced)")
+        w.click("Review change")
+        w.label("Review: save overlay device/" + DEVICE_OVERLAY)
+        w.capture(root, "11-context-overlay-review", "Review before saving an overlay that stays on this device")
+        w.click("Save overlay")
+        w.label("Edit overlay document device/" + DEVICE_OVERLAY)
+
+        w.click("Resources")
+        w.label("Endpoint on this device")
+        w.capture(root, "12-resources-override", "postgres-primary with its shared URI and this device's endpoint override")
+        w.click("Credentials")
+        w.label("postgres-primary:password")
+        w.capture(root, "13-credentials-checks", "SecretBinding with its source, the staging variant using it and unknown sign-in")
+        w.click("Runs & artifacts")
+        w.label_prefix("latency-bench")
+        w.capture(root, "14-runs-artifacts", "atlas-api runs and artifacts on this device")
+
+        w.nav("Artifacts")
+        w.label("Library")
+        w.capture(root, "15-library-all-projects", "Library across subscribed Projects, newest version first")
+        w.click("Runs")
+        w.label_prefix("latency-bench")
+        w.capture(root, "17-runs-provenance", "Failed latency-bench run with its note, inputs and collected results")
+        w.click("Uploads")
+        w.label("Queued")
+        w.capture(root, "18-uploads", "Uploads: nothing queued, deploy.log kept on this device only")
+        w.click("Store")
+        w.label("Check now")
+        w.capture(root, "21-store-site", "R2 fake store behind an Access-style site, Bitwarden-held keys shown as sources only")
+        w.click("Retention")
+        w.capture(root, "23-retention", "Retention without a Project: prune needs a Project")
+
+        w.nav("This device")
+        w.label("Identity")
+        w.capture(root, "26-device-identity", "This device: name, platform and tags")
+        for section, name, state in [
+            ("Shims", "27-device-shims", "Shims enabled but not on PATH, with the PATH fix under the not-routed row"),
+            ("Agent delivery", "28-device-agent-delivery", "Skill, instruction blocks and hook state with --dry-run handoffs"),
+            ("Providers", "29-device-providers", "Named providers synthetic (Infisical) and vault (Bitwarden)"),
+            ("Device context", "29b-device-context", "Device-scope overlay saved earlier in this capture"),
+            ("Endpoint overrides", "29c-device-endpoint-overrides", "The postgres-primary override on this device"),
+            ("Artifact cache", "29d-device-artifact-cache", "Artifact cache size and pins"),
+        ]:
+            w.click(section)
+            time.sleep(0.6)
+            w.capture(root, name, state)
+
+        w.nav("Sync")
+        w.click("Check remote")
+        wait_for(lambda: any("private repository verified" in node.get("label", "") for node in w.nodes()))
+        w.capture(root, "30-sync-repository", "Confirmed history and a reachability/privacy check")
+        w.nav("Home", expect="Attention")
+        w.click("Queue · Conflicts")
+        w.label("Publication queue")
+        w.capture(root, "31-queue-conflicts", "Queue opened from Home's conflict item: the conflicting Context record and its local revision")
+        w.click("Open comparison")
+        w.label("Three-way comparison")
+        w.click("Keep local version")
+        w.scroll_to_bottom()
+        w.capture(root, "32-conflict-resolution", "Keep local version preview with its conflict token, unconfirmed")
+        w.click("Cancel")
+        w.nav("Sync")
+        w.click("Backup")
+        w.set_value("Backup destination", str(root / "wide-backup"))
+        w.click("Review backup")
+        w.scroll_to_bottom()
+        w.capture(root, "33-backup-review", "Backup scope, exclusions and plaintext exposure before writing; Write backup disabled until acknowledged")
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -383,40 +425,27 @@ def capture_wide(binary, data_dir, home, root, images, states):
 def capture_compact(binary, data_dir, home, root, images, states):
     endpoint = root / "compact.sock"
     proc, log = open_native(binary, data_dir, home, endpoint, True)
-    window = Window(endpoint, images, states)
+    w = Window(endpoint, images, states)
     try:
-        window.label("Home")
-        window.capture(root, "18-compact-home", "1024x680 native compact Home with icon rail")
-        window.click("Projects")
-        window.click("Open Project atlas-api")
-        window.click("Environment")
-        window.click("Remove LOG_LEVEL from variant staging")
-        window.capture(root, "19-compact-environment", "1024x680 env change review with pinned confirmation")
-        window.click("Cancel")
-        window.click("New overlay document…")
-        window.set_value("Document name", "compact-review-only")
-        window.set_value("Overlay Markdown", "# Compact review\n")
-        window.click("Overlay scope")
-        window.click("This device only (never synced)")
-        window.click("Review change")
-        window.label("Review: save overlay device/compact-review-only")
-        window.label("Stays on this device and never syncs.")
-        window.label("Save overlay")
-        window.capture(root, "22-compact-device-review", "1024x680 device-only overlay review, cancelled without saving")
-        window.click("Cancel")
-        window.click("Home")
-        window.click("Queue · Conflicts")
-        window.click("Open comparison")
-        window.click("Keep local version")
-        window.scroll_to_bottom()
-        window.capture(root, "20-compact-conflict", "1024x680 conflict resolution with pinned conflict token and action")
-        window.click("Cancel")
-        window.click_prefix("Sync")
-        window.click("Backup")
-        window.set_value("Backup destination", str(root / "compact-backup"))
-        window.click("Review backup")
-        window.scroll_to_bottom()
-        window.capture(root, "21-compact-backup", "1024x680 Backup review with pinned exposure acknowledgement and write")
+        w.label("Home")
+        wait_for(lambda: not w.has("reading device evidence…"))
+        w.capture(root, "C1-compact-home", "1024x680 Home with the icon rail")
+        w.nav("Projects", expect="Open Project atlas-api")
+        w.click("Open Project atlas-api")
+        w.click("Environment")
+        w.click("Add rule…")
+        w.set_value("Program and leading arguments", "dotnet test")
+        w.click("Review")
+        w.label("Confirmation actions")
+        w.capture(root, "C2-compact-rule-review", "1024x680 rule review with pinned confirmation, cancelled")
+        w.click("Cancel")
+        w.nav("Artifacts")
+        w.label("Library")
+        w.capture(root, "C3-compact-library", "1024x680 Library")
+        w.nav("This device")
+        w.click("Shims")
+        time.sleep(0.6)
+        w.capture(root, "C4-compact-shims", "1024x680 Shims not on PATH")
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -431,7 +460,7 @@ def capture_readiness(binary, home, root, images, states):
     window = Window(endpoint, images, states)
     try:
         window.label("Welcome to CtxFerry")
-        window.capture(root, "00-readiness", "Fresh isolated data root with real create and join choices")
+        window.capture(root, "01-readiness", "Fresh isolated data root with real create and join choices")
     finally:
         if proc.poll() is None:
             proc.terminate()

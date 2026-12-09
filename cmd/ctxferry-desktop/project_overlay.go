@@ -48,7 +48,9 @@ func (p *projectPage) overlayScopes() []string {
 	return append(scopes, "global", "device")
 }
 
-func (p *projectPage) overlayBusy() bool { return p.busy || p.editor.open || p.overlay.open }
+func (p *projectPage) overlayBusy() bool {
+	return p.busy || p.editor.open || p.overlay.open || p.rule.open
+}
 
 // overlayList lists the overlay documents that apply with an edit action.
 func (p *projectPage) overlayList(c *ui.Context) {
@@ -101,7 +103,11 @@ func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProjec
 		if !e.isNew {
 			effects = append(effects, effect{toneNeutral, "Confirms against", "Revision " + shortID(e.revision) + "; a change since this read stops the write."})
 		}
-		stackedPreviewPanel(c, "Review: save overlay "+ref, "Project "+project.Slug, effects, func() {
+		subject := "Project " + project.Slug
+		if e.scope == "device" {
+			subject = "Applies to every Project on " + valueOr(p.deviceName(), "this device")
+		}
+		stackedPreviewPanel(c, "Review: save overlay "+ref, subject, effects, func() {
 			p.overlayActions(c, "Save overlay", false, p.saveOverlay)
 		})
 		return
@@ -185,4 +191,11 @@ func lineCount(s string) int {
 		return 0
 	}
 	return strings.Count(strings.TrimRight(s, "\n"), "\n") + 1
+}
+
+func (p *projectPage) deviceName() string {
+	if p.host != nil {
+		return p.host.data.Device.Name
+	}
+	return ""
 }

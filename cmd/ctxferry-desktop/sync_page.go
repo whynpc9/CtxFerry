@@ -323,6 +323,7 @@ func (d *desktop) repository(c *ui.Context) {
 				{k: "History size", v: d.historyLabel()},
 				{k: "Sync service", v: d.serviceLabel()},
 			})
+			note(c, "Artifact bytes never travel through this repository: they go to the artifact store, and only their records sync.")
 			ui.Row(c).Gap(sp2).Children(func() {
 				ui.Button(c, "Open in browser").Disabled(d.err != nil || d.loading).OnClick(func() {
 					state.browserErr = mygo.Shell.OpenExternal(d.data.RepositoryURL) != nil
