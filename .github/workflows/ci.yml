@@ -90,5 +90,8 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go vet ./...
+      - name: Test the desktop PowerShell handoff
+        working-directory: cmd/ctxferry-desktop
+        run: go test -count=1 -run '^TestWindowsDirectoryHandoff$' .
       - run: go test -count=1 -timeout=15m ./...
       - run: go build -o ctxferry ./cmd/ctxferry

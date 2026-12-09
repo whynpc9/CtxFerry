@@ -121,7 +121,9 @@ func (d *desktop) runsView(c *ui.Context, embedded bool) {
 				func(i int) {
 					if !r.busy {
 						r.selected, r.editing, r.noteErr, r.noteDone = r.runs[i].ID, "", nil, ""
-						d.route.RecordID = r.runs[i].ID
+						if !embedded {
+							d.route.RecordID = r.selected
+						}
 					}
 				},
 				func(i, col int) {

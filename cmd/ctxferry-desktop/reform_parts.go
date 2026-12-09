@@ -5,6 +5,7 @@ package main
 // and sample data stay there; these take live values.
 
 import (
+	"runtime"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -231,6 +232,9 @@ func (d *desktop) handoffBody(c *ui.Context, h handoff2) {
 func cdCommand(dir, command string) string {
 	if dir == "" {
 		return command
+	}
+	if runtime.GOOS == "windows" {
+		return "Set-Location -LiteralPath " + shellArgument(dir) + "; if ($?) { " + command + " }"
 	}
 	return "cd " + shellArgument(dir) + " && " + command
 }

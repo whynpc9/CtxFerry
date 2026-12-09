@@ -133,6 +133,26 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 		t.Fatalf("Back did not restore the run: %+v", d.route)
 	}
 
+	// The Project tab owns separate Run and artifact selections. Refresh
+	// and Back must still restore the artifact after choosing another Run.
+	d.navigate(desktopRoute{Page: pageProjects, Section: projectRuns, ProjectID: projectID})
+	window.Frame()
+	window.Frame()
+	newer := d.artifacts.items[0]
+	click(ver(older.Name, older.ID))
+	click(runTitle(*newer.Run))
+	if d.runs.selected != newer.RunID || d.route.RecordID != older.ID {
+		t.Fatalf("run selection overwrote the artifact route: %+v", d.route)
+	}
+	d.enterWorkPage(true)
+	window.Frame()
+	click("Open in Library")
+	d.back()
+	window.Frame()
+	if d.artifacts.selected != older.ID || d.route.RecordID != older.ID {
+		t.Fatalf("wrong artifact after refresh and Back: selected %q, route %+v", d.artifacts.selected, d.route)
+	}
+
 	// A Library link opens the exact version's review, both when Uploads
 	// first loads and when a previous review is already in its history.
 	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: projectID, RecordID: older.ID})
@@ -144,7 +164,6 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	}
 	d.back()
 	window.Frame()
-	newer := d.artifacts.items[0]
 	click(ver(newer.Name, newer.ID))
 	click("Review the upload in Uploads")
 	see("Upload " + ver(newer.Name, newer.ID))
