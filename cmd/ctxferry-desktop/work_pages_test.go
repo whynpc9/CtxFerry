@@ -133,15 +133,33 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 		t.Fatalf("Back did not restore the run: %+v", d.route)
 	}
 
-	// Both versions are local: Uploads offers no bulk action for them, and
-	// one is uploaded only after its review.
-	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsUploads, ProjectID: projectID})
+	// A Library link opens the exact version's review, both when Uploads
+	// first loads and when a previous review is already in its history.
+	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: projectID, RecordID: older.ID})
 	window.Frame()
+	click("Review the upload in Uploads")
+	see("Upload " + ver(older.Name, older.ID))
 	if _, ok := window.Access("Upload all queued · sample"); ok {
 		t.Fatal("bulk upload offered for local versions")
 	}
-	d.uploads.reviewing = older.ID
+	d.back()
 	window.Frame()
+	newer := d.artifacts.items[0]
+	click(ver(newer.Name, newer.ID))
+	click("Review the upload in Uploads")
+	see("Upload " + ver(newer.Name, newer.ID))
+	if _, ok := window.Access("Upload " + ver(older.Name, older.ID)); ok {
+		t.Fatal("the previous artifact still has a review")
+	}
+	click("Cancel")
+	d.enterWorkPage(true)
+	window.Frame()
+	if _, ok := window.Access("Upload this artifact"); ok {
+		t.Fatal("refresh reopened the cancelled upload review")
+	}
+	d.back()
+	window.Frame()
+	click("Review the upload in Uploads")
 	see("Upload this artifact")
 	click("Upload this artifact")
 	see("No artifact store is configured. Set one with ctxferry artifact store set. · artifact-store-missing")

@@ -14,8 +14,6 @@ type uploadsState struct {
 	project         string
 	items           []app.Artifact
 	projects        map[string]string
-	selected        string
-	reviewing       string // the local artifact under upload review
 	loading, loaded bool
 	readID          uint64
 	err, actionErr  error
@@ -34,14 +32,14 @@ type uploadReceipt struct {
 
 func (d *desktop) enterUploads(project string, refresh bool) {
 	u := &d.uploads
+	if !refresh && d.route.RecordID != "" {
+		u.receipt, u.actionErr = nil, nil
+	}
 	if project != u.project || refresh || !u.loaded && !u.loading {
 		if project != u.project {
-			u.reviewing, u.receipt, u.actionErr = "", nil, nil
+			u.items, u.loaded, u.receipt, u.actionErr = nil, false, nil, nil
 		}
 		u.project = project
-		if d.route.RecordID != "" {
-			u.selected = d.route.RecordID
-		}
 		d.loadUploads()
 	}
 }
@@ -136,12 +134,13 @@ func (d *desktop) uploadsView(c *ui.Context) {
 		}
 		d.uploadRows(c, local, func(item app.Artifact) {
 			ui.Button(c, "Review upload…").Disabled(u.busy).OnClick(func() {
-				u.reviewing, u.receipt, u.actionErr = item.ID, nil, nil
+				d.route.RecordID = item.ID
+				u.receipt, u.actionErr = nil, nil
 			})
 		})
 	})
 	for _, item := range local {
-		if item.ID == u.reviewing {
+		if item.ID == d.route.RecordID {
 			d.uploadReview(c, item)
 		}
 	}
@@ -213,7 +212,7 @@ func (d *desktop) uploadReview(c *ui.Context, item app.Artifact) {
 			})
 		}
 		reviewFooter(c, "Cancel keeps it, and any run with it, on this device only.", "Cancel", "Upload this artifact", u.busy,
-			func() { u.reviewing = "" }, func() { d.uploadOne(item, item.Run) })
+			func() { d.route.RecordID = "" }, func() { d.uploadOne(item, item.Run) })
 	}, effectRows)
 }
 
@@ -221,11 +220,12 @@ func (d *desktop) uploadReview(c *ui.Context, item app.Artifact) {
 // uploaded in bulk.
 func (d *desktop) uploadOne(item app.Artifact, run *app.Run) {
 	u := &d.uploads
+	d.route.RecordID = ""
 	u.busy, u.actionErr, u.receipt = true, nil, nil
 	desktopJob(d, func(ctx context.Context) (app.ArtifactPushResult, error) {
 		return d.core.PushArtifacts(ctx, item.ProjectID, "", []string{item.ID}, false)
 	}, func(result app.ArtifactPushResult, err error) {
-		u.busy, u.reviewing = false, ""
+		u.busy = false
 		d.finishUpload(result, err, run)
 	})
 }
