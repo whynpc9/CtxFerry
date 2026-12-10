@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,7 +96,7 @@ func TestSetupCardFollowsReadBackState(t *testing.T) {
 	d.evidence.delivery.Skill[0].State = "missing"
 	window = ui.NewTester(d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "1 of 2 steps open · read "+d.data.ReadAt.Local().Format("15:04:05"))
-	add, _ := deliveryPlan(deliveryMode(d.evidence.delivery), false, skillNeedsInstall(d.evidence.delivery))
+	add, _ := deliveryPlan(deliveryMode(d.evidence.delivery), false, skillCondition(d.evidence.delivery))
 	if len(add) == 0 || add[0].label != "Reinstall the CtxFerry Skill" {
 		t.Errorf("no Skill reinstall step for a missing Skill beside instructions: %+v", add)
 	}
@@ -210,4 +211,40 @@ func TestHomePathShortensOnlyUnderHome(t *testing.T) {
 			t.Errorf("homePath(%q) = %q, want %q", path, got, want)
 		}
 	}
+}
+
+// A ctxferry Skill CtxFerry did not install makes bootstrap refuse every
+// install and uninstall without --force (TestSkillBootstrapLeavesForeignSkillsUnlessForced),
+// so neither the setup card nor Agent delivery offers one that cannot succeed.
+func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
+	del := noDelivery()
+	del.Skill = []app.DeliveryEntry{
+		{Path: "/home/u/.agents/skills/ctxferry", State: "missing"},
+		{Path: "/home/u/.claude/skills/ctxferry", State: "foreign"},
+	}
+	d := setupDesktop(oneBinding, del)
+	window := ui.NewTester(d.view, 1280, 800)
+	requireLabels(t, window, setupTitle, "A ctxferry Skill that CtxFerry did not install is at /home/u/.claude/skills/ctxferry. Move it aside and Refresh, or replace it from Agent delivery.")
+	forbidLabels(t, window, "Show commands")
+
+	for _, mode := range []string{"none", "instructions", "hook", "both"} {
+		add, remove := deliveryPlan(mode, mode == "hook" || mode == "both", skillForeign)
+		if len(add) == 0 {
+			t.Errorf("%s: no way past the foreign Skill", mode)
+		}
+		for _, s := range append(add, remove...) {
+			if s.args[0] == "skill" && !slices.Contains(s.args, "--force") {
+				t.Errorf("%s: %v would stop at the foreign Skill", mode, s.args)
+			}
+		}
+	}
+
+	d.route = desktopRoute{Page: pageDevice, Section: deviceDelivery}
+	window = ui.NewTester(d.view, 1280, 800)
+	requireLabels(t, window, "Replace the other ctxferry Skill",
+		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions", "--force", "--dry-run"),
+		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall", "--force", "--dry-run"))
+	forbidLabels(t, window, "Add delivery",
+		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions"),
+		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall"))
 }

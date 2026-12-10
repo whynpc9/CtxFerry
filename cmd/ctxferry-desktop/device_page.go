@@ -415,8 +415,13 @@ func (d *desktop) deliveryView(c *ui.Context) {
 			note(c, "The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
 		})
 		stack(c, sp3, func() {
-			add, remove := deliveryPlan(mode, del.Hook.State == "present", skillNeedsInstall(del))
-			if len(add) > 0 {
+			add, remove := deliveryPlan(mode, del.Hook.State == "present", skillCondition(del))
+			if foreign := foreignSkill(del); foreign != "" {
+				commands, steps := d.deliveryCommands(add)
+				d.handoffCard(c, handoff2{title: "Replace the other ctxferry Skill",
+					why:      "CtxFerry did not install the Skill at " + foreign + ", and every install stops at it. Move it aside and Refresh, or replace it: these commands carry --force and overwrite it. Run the preview first.",
+					commands: commands, steps: steps, after: "Then Refresh."})
+			} else if len(add) > 0 {
 				commands, steps := d.deliveryCommands(add)
 				d.handoffCard(c, handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
 			}
@@ -601,11 +606,27 @@ type deliveryStep struct {
 }
 
 // deliveryPlan is the terminal steps that add the missing delivery and
-// remove it, for the delivery found. A missing or stale Skill beside a
-// working delivery gets a plain install, which leaves the instruction
-// blocks and hook as they are.
-func deliveryPlan(mode string, hookPresent, skillMissing bool) (add, remove []deliveryStep) {
-	if skillMissing && mode != "none" {
+// remove it, for the delivery found and the Skill's condition. A missing or
+// stale Skill beside a working delivery gets a plain install, which leaves
+// the instruction blocks and hook as they are. A foreign Skill makes every
+// bootstrap command fail without --force, so the plan offers only forced
+// commands, each named as replacing it: never a command that cannot succeed.
+func deliveryPlan(mode string, hookPresent bool, skill string) (add, remove []deliveryStep) {
+	if skill == skillForeign {
+		if mode == "none" {
+			add = append(add,
+				deliveryStep{"Preview replacing it, with instruction delivery", "Replace it: the CtxFerry Skill with instruction blocks (no hooks)", []string{"skill", "bootstrap", "install", "--instructions", "--force"}},
+				deliveryStep{"Or preview replacing it, with hook delivery", "Replace it: the CtxFerry Skill with the Claude Code SessionStart hook", []string{"skill", "bootstrap", "install", "--hook", "--force"}})
+		} else {
+			add = append(add, deliveryStep{"Preview replacing it", "Replace it with the CtxFerry Skill", []string{"skill", "bootstrap", "install", "--force"}})
+		}
+		if hookPresent {
+			remove = append(remove, deliveryStep{"Preview removing only the hook", "Remove only the hook", []string{"hook", "uninstall", "claude-code"}})
+		}
+		remove = append(remove, deliveryStep{"Preview removing everything, including the other Skill", "Remove everything, including the other Skill: instruction blocks and hook too", []string{"skill", "bootstrap", "uninstall", "--force"}})
+		return add, remove
+	}
+	if skill == skillInstall && mode != "none" {
 		add = append(add, deliveryStep{"Preview the Skill reinstall", "Reinstall the CtxFerry Skill", []string{"skill", "bootstrap", "install"}})
 	}
 	switch mode {

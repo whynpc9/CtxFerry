@@ -31,6 +31,8 @@ type setupStep struct {
 	err    error  // set when unreadable
 	path   string // the file that could not be read, when one is known
 	full   string // the untrimmed reason, for the tooltip
+	// noHandoff: the step's change needs a decision made on its target.
+	noHandoff bool
 }
 
 // pending is whether the step holds the card open and counts as an open
@@ -76,6 +78,12 @@ func (d *desktop) deliveryStep() setupStep {
 			}
 			return setupStep{state: stepUnreadable, err: err, path: entry.Path}
 		}
+	}
+	if foreign := foreignSkill(e.delivery); foreign != "" {
+		// Every bootstrap install stops at it; replacing it is a decision
+		// Agent delivery offers, with --force.
+		return setupStep{reason: "A ctxferry Skill that CtxFerry did not install is at " + homePath(foreign) +
+			". Move it aside and Refresh, or replace it from Agent delivery.", full: foreign, noHandoff: true}
 	}
 	// Paths stay on Agent delivery, which lists each file.
 	reason := "No instruction block or SessionStart hook delivers context inject."
@@ -192,7 +200,7 @@ func (d *desktop) setupRow(c *ui.Context, n int, title string, s setupStep, targ
 			if s.full != "" {
 				reason.Tooltip(s.full)
 			}
-			if s.state == stepOpen {
+			if s.state == stepOpen && !s.noHandoff {
 				ui.Column(c).Padding(sp2, 0, 0, 0).Gap(sp2).Children(func() { handoff(c) })
 			}
 		})
@@ -231,7 +239,7 @@ func (d *desktop) setupDeliveryHandoff(c *ui.Context) {
 		quietButton(c, icTerminal, "Show commands").AlignSelf(ui.Start).OnClick(func() { d.overviewState.setupCommands = true })
 		return
 	}
-	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillNeedsInstall(e.delivery))
+	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillCondition(e.delivery))
 	commands, steps := d.deliveryCommands(add)
 	muted(c, "Choose one delivery; run its preview first. Nothing is installed silently.")
 	d.handoffBody(c, handoff2{commands: commands, steps: steps, after: "Then Refresh."})
@@ -255,16 +263,36 @@ func homePath(path string) string {
 	return path
 }
 
-// skillNeedsInstall is whether a plain install would restore the Skill: it
-// is missing or stale. A foreign Skill needs a decision, so it is left to
-// This device · Agent delivery.
-func skillNeedsInstall(del app.AgentDelivery) bool {
+// Skill conditions deliveryPlan plans for.
+const (
+	skillReady   = ""        // installed in every slot
+	skillInstall = "install" // missing or stale: a plain install restores it
+	skillForeign = "foreign" // a ctxferry Skill CtxFerry did not install
+)
+
+// skillCondition is what the Skill slots need. A foreign Skill wins:
+// bootstrap refuses every install and uninstall while one is in a slot,
+// unless --force replaces it.
+func skillCondition(del app.AgentDelivery) string {
+	if foreignSkill(del) != "" {
+		return skillForeign
+	}
 	for _, s := range del.Skill {
 		if s.State == "missing" || s.State == "stale" {
-			return true
+			return skillInstall
 		}
 	}
-	return false
+	return skillReady
+}
+
+// foreignSkill is the path of a Skill slot CtxFerry did not install, or "".
+func foreignSkill(del app.AgentDelivery) string {
+	for _, s := range del.Skill {
+		if s.State == "foreign" {
+			return s.Path
+		}
+	}
+	return ""
 }
 
 func (d *desktop) openSetupSteps() int {
