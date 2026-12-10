@@ -1,0 +1,56 @@
+{
+  "implementationRevision": "f61e8979783f83a6b56c7872ee43370ea7dbf005",
+  "issue": 89,
+  "renderer": "Running MyGo native window via desktop_smoke automation",
+  "isolation": "Fresh data root and HOME under the evidence directory; real CLI writes only",
+  "images": {
+    "S1-fresh-workspace": {
+      "sha256": "bc86bd76b02893542c428c0d5f813e0303236e93ed19b92cb3414c1381f901a0",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh Workspace: no binding, no Skill, no delivery; both steps open"
+    },
+    "S2-delivery-commands": {
+      "sha256": "104ce65dd841240a1ecadc266aa878dbd1d702d40be77a6f779d34c1c3c62b0a",
+      "width": 1280,
+      "height": 800,
+      "state": "Fresh Workspace with step 2's handoff unfolded (dry-run first)"
+    },
+    "S3-bound-delivery-open": {
+      "sha256": "4e6ff0aac504a7c2e4d3c7da514915a0c0d57da17fa096736884e6f051f4766c",
+      "width": 1280,
+      "height": 800,
+      "state": "After project bind and Refresh: step 1 done, step 2 open, no delivery Attention item"
+    },
+    "S4-setup-complete": {
+      "sha256": "9170bb56ee837d6b2f3f2ab46172892050e921c9ac082916c91a8f7062db1f0a",
+      "width": 1280,
+      "height": 800,
+      "state": "After skill bootstrap install --instructions and Refresh: card gone"
+    },
+    "S5-skill-removed": {
+      "sha256": "b4f1ed49ee285466322ae1ea1b9635f2dd18fd99111343058c8f34b5b08bc6ba",
+      "width": 1280,
+      "height": 800,
+      "state": "Skill removed, instructions kept, Refresh: card back with step 1 done"
+    },
+    "S6-agent-delivery-reinstall": {
+      "sha256": "13094031185ffdd5901d866f79b6d1bb6e52f73959ad270bbb93a685e52490ed",
+      "width": 1280,
+      "height": 800,
+      "state": "This device \u00b7 Agent delivery offers a plain Skill reinstall beside the instructions"
+    },
+    "S7-delivery-unreadable": {
+      "sha256": "424c68a63d76ed245e49111013ddf7f3395098b91998698c8129ee61572e4518",
+      "width": 1280,
+      "height": 800,
+      "state": "Delivery uninstalled and ~/.claude/settings.json corrupt: step 2 unreadable, never done"
+    },
+    "S8-compact-delivery-open": {
+      "sha256": "e3bba5803385456315d4843c0c6f4907397f2b469a72cf73a43ac89b4ee86a71",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680: binding done, delivery open; Recent reports stays on screen"
+    }
+  }
+}
