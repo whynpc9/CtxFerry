@@ -192,13 +192,8 @@ func (d *desktop) attention() []attentionItem {
 				reason: "In the desktop's environment PATH does not resolve it to its shim.", target: "Shims", open: toShims})
 		}
 	}
-	if e.deliveryErr == nil && e.loaded {
-		if reason := deliveryAttention(e.delivery); reason != "" {
-			add(attentionItem{owner: "This device", tone: toneAttention, icon: icBot, count: 1, title: "Agent delivery incomplete",
-				reason: reason, target: "Agent delivery",
-				open: func() { d.crossLink(desktopRoute{Page: pageDevice, Section: deviceDelivery}) }})
-		}
-	}
+	// Incomplete agent delivery is not an Attention item: whenever it holds,
+	// Home's setup card shows its step, which owns it (setup_checklist.go).
 	slices.SortStableFunc(items, func(a, b attentionItem) int {
 		return slices.Index(attentionOwners, a.owner) - slices.Index(attentionOwners, b.owner)
 	})
@@ -284,9 +279,9 @@ func deliveryMode(d app.AgentDelivery) string {
 }
 
 // attentionByPage counts open items per primary destination, for the
-// rail and sidebar badges.
+// rail and sidebar badges: Attention items and open setup steps.
 func (d *desktop) attentionByPage() map[string]int {
-	out := map[string]int{}
+	out := d.setupByPage()
 	for _, item := range d.attention() {
 		switch item.owner {
 		case "Sync":

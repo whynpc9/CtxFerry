@@ -16,6 +16,8 @@ import (
 type overviewState struct {
 	list     ui.ListState
 	selected int
+	// setupCommands unfolds the delivery step's handoff in the setup card.
+	setupCommands bool
 }
 
 type overviewProject struct {
@@ -30,6 +32,9 @@ func (d *desktop) overview(c *ui.Context) {
 		banner(c, toneAttention, "Sync evidence is unavailable", "Queue counts are unknown until Refresh succeeds; no empty state is inferred.", nil)
 	} else if message := syncProblem(d.data.LastOutcome); message != "" {
 		banner(c, toneAttention, "Publication needs attention", message, nil)
+	}
+	if d.setupVisible() { // the most prescriptive card goes first (issue #89)
+		d.setupCard(c)
 	}
 	d.attentionCard(c)
 	if d.compact { // reports keep their place after Attention (frame C1)
@@ -62,12 +67,20 @@ func (d *desktop) attentionCard(c *ui.Context) {
 			strongC, soft := t.colors()
 			ui.Box(c).Size(32, 32).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, icon, 17, strongC) })
 			h2(c, "Attention").Grow(1)
-			if !d.evidence.loaded {
+			switch {
+			case !d.evidence.loaded:
 				subtle(c, "reading device evidence…")
-			} else {
+			case len(items) == 0 && d.setupVisible():
+				subtle(c, "Nothing else needs attention · read "+read)
+			default:
 				subtle(c, plural(len(items), "item", "items")+" · grouped by owner · read "+read)
 			}
 		})
+		if len(items) == 0 && d.setupVisible() {
+			// Under the setup card the empty list is one header line, so
+			// Recent reports stays where it was.
+			return
+		}
 		if len(items) == 0 {
 			ui.Column(c).Padding(sp4).Gap(sp1).Children(func() {
 				strong(c, "Nothing needs attention on this device")
@@ -189,6 +202,10 @@ func (d *desktop) boundProjects(c *ui.Context) {
 			return
 		case len(d.data.Bindings) == 0:
 			strong(c, "No bound directories yet")
+			if d.setupVisible() { // the setup card above carries the handoff
+				muted(c, "Bind a repository from the setup steps above, then Refresh.")
+				return
+			}
 			muted(c, "Bind a repository to create or join a Project, then Refresh.")
 			d.commandBlock(c, desktopCommand(d.core.DataDir, "project", "bind", "."), true)
 			return

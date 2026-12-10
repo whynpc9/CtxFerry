@@ -223,7 +223,7 @@ func (d *desktop) topBar(c *ui.Context, compact bool) {
 		}
 		// Compact hides the rail labels: the pill counts Home's Attention
 		// items, the same list, and opens it.
-		if n := len(d.attention()); compact && d.route.Page != pageOverview && n > 0 {
+		if n := len(d.attention()) + d.openSetupSteps(); compact && d.route.Page != pageOverview && n > 0 {
 			text := plural(n, "item needs attention", "items need attention")
 			ui.Row(c).Shrink(0).Gap(5).Padding(4, sp2+2).Radius(radiusPill).Background(tk.ConflictSoft).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Label("Home: " + text).OnClick(func() { d.navigate(desktopRoute{Page: pageOverview}) }).Children(func() {

@@ -415,7 +415,7 @@ func (d *desktop) deliveryView(c *ui.Context) {
 			note(c, "The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
 		})
 		stack(c, sp3, func() {
-			add, remove := deliveryPlan(mode, del.Hook.State == "present")
+			add, remove := deliveryPlan(mode, del.Hook.State == "present", skillNeedsInstall(del))
 			if len(add) > 0 {
 				commands, steps := d.deliveryCommands(add)
 				d.handoffCard(c, handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
@@ -599,8 +599,13 @@ type deliveryStep struct {
 }
 
 // deliveryPlan is the terminal steps that add the missing delivery and
-// remove it, for the delivery found.
-func deliveryPlan(mode string, hookPresent bool) (add, remove []deliveryStep) {
+// remove it, for the delivery found. A missing or stale Skill beside a
+// working delivery gets a plain install, which leaves the instruction
+// blocks and hook as they are.
+func deliveryPlan(mode string, hookPresent, skillMissing bool) (add, remove []deliveryStep) {
+	if skillMissing && mode != "none" {
+		add = append(add, deliveryStep{"Reinstall the CtxFerry Skill", []string{"skill", "bootstrap", "install"}})
+	}
 	switch mode {
 	case "none":
 		// Two alternatives: harnesses without hooks read the instructions.

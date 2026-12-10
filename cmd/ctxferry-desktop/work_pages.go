@@ -134,6 +134,16 @@ func workPicker(c *ui.Context, label string, value *string, choices []string, di
 }
 
 func workMessage(c *ui.Context, label string, err error) {
+	text := workErrorText(err)
+	ui.Column(c).Gap(4).FillWidth().Padding(sp3, sp4).Radius(radiusCard).Background(tk.ConflictSoft).Children(func() {
+		ui.Text(c, label).Bold().TextColor(tk.Conflict)
+		ui.Text(c, text).TextColor(tk.Conflict)
+	})
+}
+
+// workErrorText is a failure as the desktop shows it: the classified
+// message and code, never raw diagnostics.
+func workErrorText(err error) string {
 	e := app.Classify(err)
 	message := e.Message
 	switch e.Code {
@@ -154,10 +164,7 @@ func workMessage(c *ui.Context, label string, err error) {
 	case "output-exists":
 		message = "The destination already exists. Choose another folder."
 	}
-	ui.Column(c).Gap(4).FillWidth().Padding(sp3, sp4).Radius(radiusCard).Background(tk.ConflictSoft).Children(func() {
-		ui.Text(c, label).Bold().TextColor(tk.Conflict)
-		ui.Text(c, message+" · "+e.Code).TextColor(tk.Conflict)
-	})
+	return message + " · " + e.Code
 }
 
 var workWarning = tk.Conflict

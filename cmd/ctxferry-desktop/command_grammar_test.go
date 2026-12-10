@@ -79,7 +79,7 @@ func TestJoinCommandMatchesCLIGrammar(t *testing.T) {
 func TestReformCommandBuildersMatchCLIGrammar(t *testing.T) {
 	var all [][]string
 	for _, mode := range []string{"none", "instructions", "hook", "both"} {
-		add, remove := deliveryPlan(mode, mode == "hook" || mode == "both")
+		add, remove := deliveryPlan(mode, mode == "hook" || mode == "both", true)
 		for _, s := range append(add, remove...) {
 			all = append(all, s.args, append(slices.Clone(s.args), "--dry-run"))
 		}
