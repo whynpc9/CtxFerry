@@ -85,7 +85,7 @@ def main():
         w.nav("This device")
         w.click("Agent delivery")
         time.sleep(0.5)
-        w.label("Reinstall the CtxFerry Skill · preview")
+        w.label("Preview the Skill reinstall")
         w.capture(root, "S6-agent-delivery-reinstall", "This device · Agent delivery offers a plain Skill reinstall beside the instructions")
         w.nav("Home")
         call("skill", "bootstrap", "uninstall")

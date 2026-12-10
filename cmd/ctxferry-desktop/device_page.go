@@ -593,9 +593,11 @@ func (d *desktop) cacheView(c *ui.Context) {
 	})
 }
 
+// deliveryStep is one change: what its --dry-run form is called, what the
+// change is called, and its arguments.
 type deliveryStep struct {
-	label string
-	args  []string
+	preview, label string
+	args           []string
 }
 
 // deliveryPlan is the terminal steps that add the missing delivery and
@@ -604,30 +606,30 @@ type deliveryStep struct {
 // blocks and hook as they are.
 func deliveryPlan(mode string, hookPresent, skillMissing bool) (add, remove []deliveryStep) {
 	if skillMissing && mode != "none" {
-		add = append(add, deliveryStep{"Reinstall the CtxFerry Skill", []string{"skill", "bootstrap", "install"}})
+		add = append(add, deliveryStep{"Preview the Skill reinstall", "Reinstall the CtxFerry Skill", []string{"skill", "bootstrap", "install"}})
 	}
 	switch mode {
 	case "none":
 		// Two alternatives: harnesses without hooks read the instructions.
 		add = append(add,
-			deliveryStep{"Either: the Skill with instruction blocks (no hooks)", []string{"skill", "bootstrap", "install", "--instructions"}},
-			deliveryStep{"Or: the Skill with the Claude Code SessionStart hook", []string{"skill", "bootstrap", "install", "--hook"}})
+			deliveryStep{"Preview instruction delivery", "Install instruction delivery: the Skill with instruction blocks (no hooks)", []string{"skill", "bootstrap", "install", "--instructions"}},
+			deliveryStep{"Or preview hook delivery", "Install hook delivery: the Skill with the Claude Code SessionStart hook", []string{"skill", "bootstrap", "install", "--hook"}})
 	case "instructions":
-		add = append(add, deliveryStep{"Add the Claude Code hook", []string{"skill", "bootstrap", "install", "--hook"}})
+		add = append(add, deliveryStep{"Preview adding the Claude Code hook", "Add the Claude Code hook", []string{"skill", "bootstrap", "install", "--hook"}})
 	case "hook":
-		add = append(add, deliveryStep{"Add the instruction blocks", []string{"skill", "bootstrap", "install", "--instructions"}})
+		add = append(add, deliveryStep{"Preview adding the instruction blocks", "Add the instruction blocks", []string{"skill", "bootstrap", "install", "--instructions"}})
 	}
 	if hookPresent {
-		remove = append(remove, deliveryStep{"Remove only the hook", []string{"hook", "uninstall", "claude-code"}})
+		remove = append(remove, deliveryStep{"Preview removing only the hook", "Remove only the hook", []string{"hook", "uninstall", "claude-code"}})
 	}
-	remove = append(remove, deliveryStep{"Remove everything: Skill, instruction blocks and hook", []string{"skill", "bootstrap", "uninstall"}})
+	remove = append(remove, deliveryStep{"Preview removing everything", "Remove everything: Skill, instruction blocks and hook", []string{"skill", "bootstrap", "uninstall"}})
 	return add, remove
 }
 
 // deliveryCommands puts each step's --dry-run form first.
 func (d *desktop) deliveryCommands(plan []deliveryStep) (commands, steps []string) {
 	for _, s := range plan {
-		steps = append(steps, s.label+" · preview", s.label+" · install")
+		steps = append(steps, s.preview, s.label)
 		commands = append(commands, desktopCommand(d.core.DataDir, append(slices.Clone(s.args), "--dry-run")...), desktopCommand(d.core.DataDir, s.args...))
 	}
 	return commands, steps

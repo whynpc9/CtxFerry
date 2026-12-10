@@ -233,6 +233,7 @@ func (d *desktop) setupDeliveryHandoff(c *ui.Context) {
 	}
 	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillNeedsInstall(e.delivery))
 	commands, steps := d.deliveryCommands(add)
+	muted(c, "Choose one delivery; run its preview first. Nothing is installed silently.")
 	d.handoffBody(c, handoff2{commands: commands, steps: steps, after: "Then Refresh."})
 	quietButton(c, icChevD, "Hide commands").AlignSelf(ui.Start).OnClick(func() {
 		// The card shrinks; bring its header back rather than leave the
