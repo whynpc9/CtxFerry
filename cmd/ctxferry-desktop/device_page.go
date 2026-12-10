@@ -627,7 +627,7 @@ func deliveryPlan(mode string, hookPresent, skillMissing bool) (add, remove []de
 // deliveryCommands puts each step's --dry-run form first.
 func (d *desktop) deliveryCommands(plan []deliveryStep) (commands, steps []string) {
 	for _, s := range plan {
-		steps = append(steps, s.label+" · preview", s.label)
+		steps = append(steps, s.label+" · preview", s.label+" · install")
 		commands = append(commands, desktopCommand(d.core.DataDir, append(slices.Clone(s.args), "--dry-run")...), desktopCommand(d.core.DataDir, s.args...))
 	}
 	return commands, steps

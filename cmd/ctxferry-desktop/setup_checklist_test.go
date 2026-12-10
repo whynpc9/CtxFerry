@@ -105,8 +105,8 @@ func TestSetupStepNeverDoneWhenUnreadable(t *testing.T) {
 	d := setupDesktop(oneBinding, app.AgentDelivery{})
 	d.evidence.deliveryErr = errors.New("sensitive home directory diagnostics")
 	window := ui.NewTester(d.view, 1280, 800)
-	requireLabels(t, window, setupTitle, "unreadable")
-	forbidLabels(t, window, "sensitive home directory diagnostics", "Show commands")
+	requireLabels(t, window, setupTitle, "unreadable", "Agent delivery: unreadable")
+	forbidLabels(t, window, "sensitive home directory diagnostics", "Show commands", "Agent delivery: none")
 
 	// One delivery file that cannot be parsed is not done either.
 	d.evidence.deliveryErr = nil
@@ -193,6 +193,21 @@ func TestSetupLinksOpenTargetsAndReturnHome(t *testing.T) {
 		window.Frame()
 		if d.route.Page != pageOverview {
 			t.Fatalf("Back from %s left %+v", link.label, d.route)
+		}
+	}
+}
+
+func TestHomePathShortensOnlyUnderHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for path, want := range map[string]string{
+		filepath.Join(home, ".claude", "settings.json"): filepath.Join("~", ".claude", "settings.json"),
+		filepath.Join(home+"-other", "x"):               filepath.Join(home+"-other", "x"),
+		"/elsewhere/repo":                               "/elsewhere/repo",
+	} {
+		if got := homePath(path); got != want {
+			t.Errorf("homePath(%q) = %q, want %q", path, got, want)
 		}
 	}
 }

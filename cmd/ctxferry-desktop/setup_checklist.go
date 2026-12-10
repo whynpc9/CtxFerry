@@ -2,7 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -25,7 +28,9 @@ const (
 type setupStep struct {
 	state  setupStepState
 	reason string
-	err    error // set when unreadable
+	err    error  // set when unreadable
+	path   string // the file that could not be read, when one is known
+	full   string // the untrimmed reason, for the tooltip
 }
 
 // pending is whether the step holds the card open and counts as an open
@@ -40,7 +45,8 @@ func (d *desktop) bindStep() setupStep {
 	case n == 0:
 		return setupStep{reason: "Run this in the repository to create a Project, or to add a Checkout of a joined one."}
 	case n == 1:
-		return setupStep{state: stepDone, reason: d.data.Bindings[0].Project + " at " + d.data.Bindings[0].Path}
+		b := d.data.Bindings[0]
+		return setupStep{state: stepDone, reason: b.Project + " at " + homePath(b.Path), full: b.Project + " at " + b.Path}
 	default:
 		return setupStep{state: stepDone, reason: plural(n, "directory", "directories") + " bound"}
 	}
@@ -68,7 +74,7 @@ func (d *desktop) deliveryStep() setupStep {
 			if entry.Error != nil {
 				err = entry.Error
 			}
-			return setupStep{state: stepUnreadable, err: err}
+			return setupStep{state: stepUnreadable, err: err, path: entry.Path}
 		}
 	}
 	// Paths stay on Agent delivery, which lists each file.
@@ -111,7 +117,12 @@ func (d *desktop) setupCard(c *ui.Context) {
 	}
 	read := d.data.ReadAt.Local().Format("15:04:05")
 	card(c).Padding(0).Gap(0).Label("Finish setting up this device").Children(func() {
-		ui.Row(c).Padding(sp4).Gap(sp3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+		header := ui.Row(c.Key("setup-header")).Padding(sp4).Gap(sp3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border)
+		if d.overviewState.revealSetup {
+			d.overviewState.revealSetup = false
+			header.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+		}
+		header.Children(func() {
 			ui.Box(c).Size(32, 32).Radius(radiusControl).Background(tk.AccentSoft).Center().Shrink(0).Children(func() { ico(c, icListChk, 17, tk.Accent) })
 			h2(c, "Finish setting up this device").Grow(1).Shrink(1)
 			subtle(c, strconv.Itoa(open)+" of 2 steps open · read "+read).Shrink(0)
@@ -168,10 +179,19 @@ func (d *desktop) setupRow(c *ui.Context, n int, title string, s setupStep, targ
 				}
 			})
 			if s.state == stepUnreadable {
-				muted(c, workErrorText(s.err)+". Refresh to retry; the step is not shown as done.")
+				// One line here; the full message is in the tooltip and on
+				// the step's target.
+				text := workErrorText(s.err) + ". Refresh to retry."
+				if s.path != "" {
+					text = homePath(s.path) + " could not be read · " + app.Classify(s.err).Code + ". Fix the file, then Refresh."
+				}
+				muted(c, text).Tooltip(workErrorText(s.err))
 				return
 			}
-			muted(c, s.reason)
+			reason := muted(c, s.reason)
+			if s.full != "" {
+				reason.Tooltip(s.full)
+			}
 			if s.state == stepOpen {
 				ui.Column(c).Padding(sp2, 0, 0, 0).Gap(sp2).Children(func() { handoff(c) })
 			}
@@ -214,7 +234,24 @@ func (d *desktop) setupDeliveryHandoff(c *ui.Context) {
 	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillNeedsInstall(e.delivery))
 	commands, steps := d.deliveryCommands(add)
 	d.handoffBody(c, handoff2{commands: commands, steps: steps, after: "Then Refresh."})
-	quietButton(c, icChevD, "Hide commands").AlignSelf(ui.Start).OnClick(func() { d.overviewState.setupCommands = false })
+	quietButton(c, icChevD, "Hide commands").AlignSelf(ui.Start).OnClick(func() {
+		// The card shrinks; bring its header back rather than leave the
+		// view scrolled past it.
+		d.overviewState.setupCommands, d.overviewState.revealSetup = false, true
+	})
+}
+
+// homePath shortens a path under the home directory to ~/…, for one-line
+// reasons; the full path stays in the tooltip.
+func homePath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if rel, err := filepath.Rel(home, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return filepath.Join("~", rel)
+	}
+	return path
 }
 
 // skillNeedsInstall is whether a plain install would restore the Skill: it

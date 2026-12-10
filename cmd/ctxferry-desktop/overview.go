@@ -17,7 +17,7 @@ type overviewState struct {
 	list     ui.ListState
 	selected int
 	// setupCommands unfolds the delivery step's handoff in the setup card.
-	setupCommands bool
+	setupCommands, revealSetup bool
 }
 
 type overviewProject struct {
@@ -262,7 +262,10 @@ func (d *desktop) deviceSummary(c *ui.Context) {
 			default:
 				chipRouted(c)
 			}
-			if e.deliveryErr == nil {
+			if d.deliveryStep().state == stepUnreadable {
+				// Never derive a mode from a delivery that could not be read.
+				chip(c, toneUnknown, icBot, "Agent delivery: unreadable")
+			} else if e.deliveryErr == nil {
 				mode := deliveryMode(e.delivery)
 				t := toneOk
 				if deliveryAttention(e.delivery) != "" {
