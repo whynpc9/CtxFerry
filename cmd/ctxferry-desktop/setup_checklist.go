@@ -58,8 +58,7 @@ func (d *desktop) deliveryStep() setupStep {
 	if e.deliveryErr != nil {
 		return setupStep{state: stepUnreadable, err: e.deliveryErr}
 	}
-	reason := deliveryAttention(e.delivery)
-	if reason == "" {
+	if deliveryAttention(e.delivery) == "" {
 		return setupStep{state: stepDone, reason: "CtxFerry Skill installed · delivery: " + deliveryMode(e.delivery)}
 	}
 	entries := append(append([]app.DeliveryEntry{}, e.delivery.Skill...), e.delivery.Instructions...)
@@ -70,6 +69,14 @@ func (d *desktop) deliveryStep() setupStep {
 				err = entry.Error
 			}
 			return setupStep{state: stepUnreadable, err: err}
+		}
+	}
+	// Paths stay on Agent delivery, which lists each file.
+	reason := "No instruction block or SessionStart hook delivers context inject."
+	for _, s := range e.delivery.Skill {
+		if s.State != "installed" {
+			reason = "The CtxFerry Skill is " + s.State + " on this device."
+			break
 		}
 	}
 	return setupStep{reason: reason + " Preview, then install, in a terminal."}
@@ -161,7 +168,7 @@ func (d *desktop) setupRow(c *ui.Context, n int, title string, s setupStep, targ
 				}
 			})
 			if s.state == stepUnreadable {
-				muted(c, workErrorText(s.err)+" Refresh to retry; the step is not shown as done.")
+				muted(c, workErrorText(s.err)+". Refresh to retry; the step is not shown as done.")
 				return
 			}
 			muted(c, s.reason)
