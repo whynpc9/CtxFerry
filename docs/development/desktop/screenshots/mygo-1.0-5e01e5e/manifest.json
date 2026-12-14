@@ -1,0 +1,171 @@
+{
+  "implementationRevision": "5e01e5e",
+  "mygo": "v1.0.0-beta.13",
+  "renderer": "MyGo ui.Tester offscreen raster of the desktop's own view, driven by clicks, scrolling and typing. The GTK 4 window could not open on the capture host (libgtk-4-1 not installed).",
+  "fixture": "cmd/ctxferry-desktop/capture_redesign.py cli_fixture: isolated data root and HOME built through real CLI operations",
+  "likeForLikeBaseline": "The same harness, data and renderer on mygo v0.10.0 at e32c0eb (the PR base). pixelsChangedVsV010Percent counts pixels differing by more than 24/255; about 0.05% is the read timestamp. v0.10-e32c0eb/ keeps the two base images that differ visibly.",
+  "nativeBaseline": "docs/development/desktop/screenshots/reform-1063465 (older revision 1063465, native window)",
+  "images": {
+    "02-home-attention": {
+      "sha256": "204a9f835167f2ea2e19076eb7c21c7cbb73d06e609dea0f310028cbd9df83ae",
+      "width": 1280,
+      "height": 800,
+      "state": "Home: setup checklist (step 2 open), one conflict, staging trust changed, shims not routed",
+      "pixelsChangedVsV010Percent": 0.26
+    },
+    "04-project-list": {
+      "sha256": "1c3df390ce16dab819a1dabbedc34fe513435040873f1fd237db92ed4ecf46b3",
+      "width": 1280,
+      "height": 800,
+      "state": "Subscribed Projects: atlas-api (bound) and atlas-web",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "05-project-overview": {
+      "sha256": "c5598945e8f90a6fb25b48316b0f8184bebd54fbcdb9aa3851b346512895cc5a",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api overview: Checkout on staging/preview, variant staging, trust changed",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "06-environment-trust-changed": {
+      "sha256": "ca844ce3b92d1c67cc82cbea969b25ca702acc7bf6174c78a5c435a278486b51",
+      "width": 1280,
+      "height": 800,
+      "state": "Base env and staging variant, auto-exec rule go test, trust changed by the peer's LOG_LEVEL edit",
+      "pixelsChangedVsV010Percent": 0.87
+    },
+    "07-rule-review": {
+      "sha256": "fbc08fd37a2d6ac8dfca513d73101384ef52029cd3f5b6642d5eadf774b23390",
+      "width": 1280,
+      "height": 800,
+      "state": "Review before adding the auto-exec rule dotnet test",
+      "pixelsChangedVsV010Percent": 0.17
+    },
+    "10-context-injection": {
+      "sha256": "1253b243202b1d5a93c10dc27a3e79fc6db6077dc9e0ef24b6a94a7f10822101",
+      "width": 1280,
+      "height": 800,
+      "state": "Context documents beside the injected private AGENTS.md overlay preview",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "12-resources-override": {
+      "sha256": "3d552fc5c60dbada64ab09f0c1f37b6b39e12b31ecf09cecb25eb453f9eb426a",
+      "width": 1280,
+      "height": 800,
+      "state": "postgres-primary with its shared URI and this device's endpoint override; table not focused",
+      "pixelsChangedVsV010Percent": 2.2
+    },
+    "13-credentials-checks": {
+      "sha256": "3ad07df7c5e25452016aa371e5be8098abbf78f71e7a0c5fb6753c14d4dfceda",
+      "width": 1280,
+      "height": 800,
+      "state": "SecretBinding with its source, the staging variant using it and unknown sign-in",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "14-runs-artifacts": {
+      "sha256": "c83cb995009ad21cd2e22aad9e36e996198ebc9b2ca4cb36a547baa5015f4bb4",
+      "width": 1280,
+      "height": 800,
+      "state": "atlas-api runs and artifacts on this device",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "15-library-all-projects": {
+      "sha256": "d69ca74bd24a0799ffe048b82bd6f32b208950c14fc59b3f5ad85b640bc485a7",
+      "width": 1280,
+      "height": 800,
+      "state": "Library across subscribed Projects, newest version first",
+      "pixelsChangedVsV010Percent": 0.1
+    },
+    "17-runs-provenance": {
+      "sha256": "f8daf18eae9e08d395c595f75d60b82c05788f5037409dcd25ffd28764fa814f",
+      "width": 1280,
+      "height": 800,
+      "state": "Failed latency-bench run with its note, inputs and collected results",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "21-store-site": {
+      "sha256": "343baeea604b5d97b9855e3eb01b9f627b450c88d6bb3a06826be711bc6ebd8c",
+      "width": 1280,
+      "height": 800,
+      "state": "Fake object store behind an Access-style site, Bitwarden-held keys shown as sources only, last privacy check protected",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "26-device-identity": {
+      "sha256": "5aa11a7d1ca233e7416d1add2cbabed2c1cfb77f53ca8f3089a36b076c0f5413",
+      "width": 1280,
+      "height": 800,
+      "state": "This device: name, platform and tags",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "27-device-shims": {
+      "sha256": "a90f2beb531f563796d17c7bda69ffdb8a8165ca95a6d9578b90394ed83963ba",
+      "width": 1280,
+      "height": 800,
+      "state": "Shims enabled but not on PATH, with the PATH fix under the not-routed row",
+      "pixelsChangedVsV010Percent": 0.06
+    },
+    "28-device-agent-delivery": {
+      "sha256": "8775ece0fe617f60c92c8b63026d90b9262714b967a80553e85925f214601837",
+      "width": 1280,
+      "height": 800,
+      "state": "Skill, instruction blocks and hook state with --dry-run handoffs",
+      "pixelsChangedVsV010Percent": 0.05
+    },
+    "30-sync-repository": {
+      "sha256": "7ba20837ae74f56c118a7cd3d04cac996db263d87da5262081d0ec0892557320",
+      "width": 1280,
+      "height": 800,
+      "state": "Repository tab with confirmed history; no remote check run in this capture",
+      "pixelsChangedVsV010Percent": 0.06
+    },
+    "31-queue-conflicts": {
+      "sha256": "966f0e15f8c28f423cf323645cfb328427d54b5ec70a04413ef8296c48dd5a07",
+      "width": 1280,
+      "height": 800,
+      "state": "Queue opened from Home's conflict item; the conflicting record chosen, table not focused",
+      "pixelsChangedVsV010Percent": 2.22
+    },
+    "32-conflict-resolution": {
+      "sha256": "3a2b677b47d9b62fec6c6aa9365d920bcaf8c516d67e9c9daca6b59f8fc563b4",
+      "width": 1280,
+      "height": 800,
+      "state": "Keep local version preview with its conflict token, unconfirmed",
+      "pixelsChangedVsV010Percent": 0.08
+    },
+    "33-backup-review": {
+      "sha256": "582ec8e8f51418195379d082944f7953f7d7e9c7ccf67b2b07a36dab7f857134",
+      "width": 1280,
+      "height": 800,
+      "state": "Destination typed, Review backup pressed: scope, exclusions and plaintext exposure; Write backup disabled until acknowledged",
+      "pixelsChangedVsV010Percent": 1.57
+    },
+    "C1-compact-home": {
+      "sha256": "b5e99a58e71cddf0e4cae4a429d1c2df634b0e3b50c8a817636c0150f45fbdb0",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Home with the icon rail",
+      "pixelsChangedVsV010Percent": 0.24
+    },
+    "C2-compact-rule-review": {
+      "sha256": "77feffba4f138acd51f75abe455743fcdb43e8cc8c0a4ad92732a4499eaf0127",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 rule review with pinned confirmation, cancelled",
+      "pixelsChangedVsV010Percent": 15.24
+    },
+    "C3-compact-library": {
+      "sha256": "41c65e891a29feabe0f158186ae306ab34055fa455eded18c0155166e2a81cef",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Library",
+      "pixelsChangedVsV010Percent": 0.47
+    },
+    "C4-compact-shims": {
+      "sha256": "bcf226ce15e5cc271db1881ab83e49b190c277c1a429d10140e9de4adfac7d47",
+      "width": 1024,
+      "height": 680,
+      "state": "1024x680 Shims not on PATH",
+      "pixelsChangedVsV010Percent": 0.01
+    }
+  }
+}
