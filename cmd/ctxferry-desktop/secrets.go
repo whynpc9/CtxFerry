@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/provider"
@@ -24,7 +25,7 @@ type secretsView struct {
 	providerIssue       string
 	authSeen, entrySeen string
 	receiptBinding      string
-	scroll              ui.ScrollState
+	scroll              *ui.ScrollState
 
 	draft   *bindingDraft
 	confirm bool
@@ -44,7 +45,7 @@ func (s *secretsView) selected() *app.SecretBinding {
 
 func (d *desktop) loadCredentials(project string) {
 	s := &d.secrets
-	if project == "" || s.wait || d.window == nil {
+	if project == "" || s.wait || !d.background() {
 		return
 	}
 	if s.project != project {
@@ -75,8 +76,8 @@ func (d *desktop) chooseBinding(id string) {
 
 // secretsTab is Project · Credentials: SecretBindings by reference, with
 // separate session and entry checks on this device. Values never appear.
-func (d *desktop) secretsTab(c *ui.Context) {
-	if !d.managementReady(c) {
+func (d *desktop) secretsTab() {
+	if !d.managementReady() {
 		return
 	}
 	s := &d.secrets
@@ -84,65 +85,65 @@ func (d *desktop) secretsTab(c *ui.Context) {
 	if !s.ready || project != s.project {
 		d.loadCredentials(project)
 	}
-	card(c).Children(func() {
-		ui.Row(c).FillWidth().Gap(sp3).Wrap().AlignItems(ui.End).Children(func() {
-			muted(c, "Shared references to provider entries. Values stay in the provider.").Grow(1)
-			ui.Button(c, "New binding…").Disabled(s.wait || len(s.catalog.Providers) == 0).OnClick(func() {
+	card().Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp3), style.Wrap(true), style.Align(style.End)).Children(func() {
+			muted("Shared references to provider entries. Values stay in the provider.").Style(style.Grow(1))
+			ui.Button("New binding…").Disabled(s.wait || len(s.catalog.Providers) == 0).OnClick(act(func() {
 				s.draft, s.confirm = newBindingDraft(s.catalog), false
-			})
+			}))
 		})
 	})
-	showManagementError(c, s.issue)
+	showManagementError(s.issue)
 	if s.wait {
-		muted(c, "Reading credential bindings…")
+		muted("Reading credential bindings…")
 	}
 	if b := s.selected(); b != nil && s.receipt != "" && s.receiptBinding == s.binding {
-		banner(c, toneOk, "Local check complete", s.receipt, nil)
+		banner(toneOk, "Local check complete", s.receipt, nil)
 	}
 	if s.issue != "" {
 		return
 	}
 	if !s.wait && len(s.catalog.Providers) == 0 {
-		d.providerHandoff(c)
+		d.providerHandoff()
 	}
 	if s.draft != nil {
-		d.bindingEditor(c)
+		d.bindingEditor()
 	}
 	if !s.wait && len(s.catalog.Bindings) == 0 {
-		muted(c, "This Project has no credential bindings.")
+		muted("This Project has no credential bindings.")
 		return
 	}
-	managementColumns(c, func() { d.bindingList(c) }, func() { d.secretInspector(c) })
+	managementColumns(func() { d.bindingList() }, func() { d.secretInspector() })
 }
 
-func (d *desktop) providerHandoff(c *ui.Context) {
-	card(c).Children(func() {
-		cardHeader(c, icKey, "Add a provider first", "A binding names an entry through a named provider. Providers are global to this Workspace.", nil)
-		d.commandBlock(c, desktopCommand(d.core.DataDir, "provider", "add", "team", "--provider", infisical.Name, "--method", "personal"), true)
-		d.afterRun(c, "After adding the provider, Refresh reads it and enables New binding.")
+func (d *desktop) providerHandoff() {
+	card().Children(func() {
+		cardHeader(icKey, "Add a provider first", "A binding names an entry through a named provider. Providers are global to this Workspace.", nil)
+		d.commandBlock(desktopCommand(d.core.DataDir, "provider", "add", "team", "--provider", infisical.Name, "--method", "personal"), true)
+		d.afterRun("After adding the provider, Refresh reads it and enables New binding.")
 	})
 }
 
-func (d *desktop) bindingList(c *ui.Context) {
+func (d *desktop) bindingList() {
 	s := &d.secrets
-	card(c).Padding(0).Clip().Children(func() {
-		ui.Column(c).Dividers(1, tk.Border).Children(func() {
+	card().Style(style.Padding(0), style.Overflow(style.Clip)).Children(func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, b := range s.catalog.Bindings {
 				b := b
-				listRow(c, b.ID == s.binding, func() {
-					ui.Column(c).Grow(1).Gap(3).Children(func() {
-						ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-							strong(c, b.Ref())
+				listRow(b.ID == s.binding, func() {
+					ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+							strong(b.Ref())
 							if b.TrustMode == "confirm-each-run" {
-								tag(c, "confirm each run")
+								tag("confirm each run")
 							}
 						})
-						muted(c, sourceURI(b, s.catalog.Providers))
+						muted(sourceURI(b, s.catalog.Providers))
 						if users := app.BindingUsers(s.catalog.Project, b); len(users) > 0 {
-							muted(c, "Used by "+strings.Join(users, ", "))
+							muted("Used by " + strings.Join(users, ", "))
 						}
 					})
-				}).Label("Select binding " + b.Ref()).OnClick(func() { d.chooseBinding(b.ID) })
+				}).Label("Select binding " + b.Ref()).OnClick(act(func() { d.chooseBinding(b.ID) }))
 			}
 		})
 	})
@@ -150,30 +151,30 @@ func (d *desktop) bindingList(c *ui.Context) {
 
 type conditionRow struct{ name, status, stamp string }
 
-func (d *desktop) secretInspector(c *ui.Context) {
+func (d *desktop) secretInspector() {
 	s := &d.secrets
 	b := s.selected()
 	if b == nil {
 		return
 	}
-	card(c).Children(func() {
-		cardHeader(c, icKey, b.Ref(), valueOr(b.Purpose, "No purpose recorded"), nil)
-		inspectorField(c, "Source", sourceURI(*b, s.catalog.Providers))
-		inspectorField(c, "Provider", b.ProviderProfile.Name+" · "+providerLabel(b.ProviderProfile.Provider)+" · "+b.ProviderProfile.Method)
+	card().Children(func() {
+		cardHeader(icKey, b.Ref(), valueOr(b.Purpose, "No purpose recorded"), nil)
+		inspectorField("Source", sourceURI(*b, s.catalog.Providers))
+		inspectorField("Provider", b.ProviderProfile.Name+" · "+providerLabel(b.ProviderProfile.Provider)+" · "+b.ProviderProfile.Method)
 		if b.Resource != "" {
-			inspectorField(c, "Resource", b.Resource)
+			inspectorField("Resource", b.Resource)
 		} else {
-			inspectorField(c, "Resource", "Standalone credential")
+			inspectorField("Resource", "Standalone credential")
 		}
 		trust := "Persistent"
 		if b.TrustMode == "confirm-each-run" {
 			trust = "Confirm each run"
 		}
-		inspectorField(c, "Trust mode", trust)
+		inspectorField("Trust mode", trust)
 		if users := app.BindingUsers(s.catalog.Project, *b); len(users) > 0 {
-			inspectorField(c, "Used by", strings.Join(users, ", "))
+			inspectorField("Used by", strings.Join(users, ", "))
 		} else {
-			inspectorField(c, "Used by", "No env template yet · reference it as {{secret."+b.Ref()+"}}")
+			inspectorField("Used by", "No env template yet · reference it as {{secret."+b.Ref()+"}}")
 		}
 	})
 	rows := []conditionRow{
@@ -187,29 +188,29 @@ func (d *desktop) secretInspector(c *ui.Context) {
 		}
 		rows = append(rows, conditionRow{"Resource endpoint", endpoint, detail})
 	}
-	card(c).Children(func() {
+	card().Children(func() {
 		device := d.data.Device.Name + " · local"
-		cardHeader(c, icLaptop, device, environmentSystem(d.data.Device.OS, d.data.Device.Arch), nil)
-		ui.Column(c).FillWidth().Dividers(1, tk.Border).Children(func() {
+		cardHeader(icLaptop, device, environmentSystem(d.data.Device.OS, d.data.Device.Arch), nil)
+		ui.Column().Style(style.Width(style.Fill)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, r := range rows {
-				ui.Row(c).FillWidth().Gap(sp2).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						body(c, r.name)
-						muted(c, r.stamp)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						body(r.name)
+						muted(r.stamp)
 					})
-					statusLabel(c, r.status)
+					statusLabel(r.status)
 				})
 			}
 		})
-		ui.Divider(c)
-		d.providerActions(c, *b)
+		ui.Divider()
+		d.providerActions(*b)
 	})
 	if b.ResourceID != "" {
-		card(c).Children(func() {
-			linkButton(c, "Open Resource "+b.Resource, icArrowR).AlignSelf(ui.Start).Disabled(d.fleet.wait).OnClick(func() {
+		card().Children(func() {
+			linkButton("Open Resource "+b.Resource, icArrowR).Style(style.AlignSelf(style.Start)).Disabled(d.fleet.wait).OnClick(act(func() {
 				d.crossLink(desktopRoute{Page: pageProjects, ProjectID: s.project, Section: projectResources, Checkout: d.route.Checkout, RecordID: b.ResourceID})
 				d.loadFleet(s.project, b.ResourceID)
-			})
+			}))
 		})
 	}
 }
@@ -244,7 +245,7 @@ func providerLabel(name string) string {
 	}
 }
 
-func (d *desktop) providerActions(c *ui.Context, b app.SecretBinding) {
+func (d *desktop) providerActions(b app.SecretBinding) {
 	s := &d.secrets
 	profile := b.ProviderProfile
 	var authed *bool
@@ -262,19 +263,21 @@ func (d *desktop) providerActions(c *ui.Context, b app.SecretBinding) {
 			help = "Authentication uses the machine identity configured on this device."
 		}
 		if help != "" {
-			muted(c, help)
+			muted(help)
 		}
 	}
-	showManagementError(c, s.providerIssue)
-	ui.Column(c).FillWidth().Gap(sp2).Children(func() {
-		ui.PrimaryButton(c, "Check authentication and entry").Disabled(s.wait).FillWidth().OnClick(func() { d.checkBinding(b) })
-		ui.Button(c, "Adopt configured session").Disabled(s.wait).FillWidth().OnClick(func() { d.loginForBinding(b) })
+	showManagementError(s.providerIssue)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(sp2)).Children(func() {
+		ui.PrimaryButton("Check authentication and entry").Disabled(s.wait).Style(style.Width(style.Fill)).OnClick(act(func() { d.checkBinding(b) }))
+		ui.Button("Adopt configured session").Disabled(s.wait).Style(style.Width(style.Fill)).OnClick(act(func() { d.loginForBinding(b) }))
 	})
 	label := "Manage entry in provider ↗"
 	if profile.Provider == infisical.Name {
 		label = "Open Infisical console ↗"
 	}
-	ui.Button(c, label).Disabled(s.wait).FillWidth().OnClick(func() { d.openProvider(c.Services(), b) })
+	ui.Button(label).Disabled(s.wait).Style(style.Width(style.Fill)).OnClick(act(func() {
+		d.openProvider(ui.Current(), b)
+	}))
 }
 
 func boolLabel(b *bool, yes, no string) string {
@@ -313,7 +316,7 @@ func authenticationLabel(s *app.SecretStatus) string {
 	return boolLabel(s.Authenticated, "Authenticated", "Sign-in required")
 }
 
-func statusLabel(c *ui.Context, label string) {
+func statusLabel(label string) {
 	t := toneUnknown
 	switch label {
 	case "Authenticated", "Readable", "Shared", "Parent", "This device", "Parent · this device":
@@ -321,7 +324,7 @@ func statusLabel(c *ui.Context, label string) {
 	case "Sign-in required", "Unlock required", "Session expired", "Not readable", "Missing", "Invalid here":
 		t = toneAttention
 	}
-	pill(c, t, label)
+	pill(t, label)
 }
 
 func (d *desktop) checkBinding(b app.SecretBinding) {
@@ -383,7 +386,7 @@ func (d *desktop) loginForBinding(b app.SecretBinding) {
 	})
 }
 
-func (d *desktop) openProvider(services ui.Services, b app.SecretBinding) {
+func (d *desktop) openProvider(c *ui.Context, b app.SecretBinding) {
 	s := &d.secrets
 	s.wait, s.providerIssue = true, ""
 	desktopWork(d, func(ctx context.Context) (string, error) {
@@ -392,7 +395,7 @@ func (d *desktop) openProvider(services ui.Services, b app.SecretBinding) {
 		s.wait, s.providerIssue = false, failureCode(err)
 		if err == nil {
 			if ui.SafeToOpen(url) {
-				services.OpenURL(url)
+				c.OpenURL(url)
 			} else {
 				s.providerIssue = "provider-link-unavailable"
 			}

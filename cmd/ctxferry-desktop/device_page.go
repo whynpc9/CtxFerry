@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -146,35 +147,35 @@ func (d *desktop) loadDeviceExtras() {
 	})
 }
 
-func (d *desktop) devicePage(c *ui.Context) {
+func (d *desktop) devicePage() {
 	section := min(max(d.route.Section, 0), len(deviceSections)-1)
-	pageHeader(c, "This device", deviceSubtitles[section], nil)
+	pageHeader("This device", deviceSubtitles[section], nil)
 	selected := section
-	sectionPicker(c, &selected, "This device sections", deviceSections, true, func() {
+	sectionPicker(&selected, "This device sections", deviceSections, true, func() {
 		d.navigate(desktopRoute{Page: pageDevice, Section: selected})
 	})
 	e := &d.evidence
 	if !e.loaded && section != deviceSkills {
-		muted(c, "Reading this device…")
+		muted("Reading this device…")
 		return
 	}
 	switch section {
 	case deviceIdentity:
-		d.identityView(c)
+		d.identityView()
 	case deviceShims:
-		d.shimsView(c)
+		d.shimsView()
 	case deviceDelivery:
-		d.deliveryView(c)
+		d.deliveryView()
 	case deviceProviders:
-		d.providersView(c)
+		d.providersView()
 	case deviceContext:
-		d.deviceContextView(c)
+		d.deviceContextView()
 	case deviceOverrides:
-		d.overridesView(c)
+		d.overridesView()
 	case deviceSkills:
-		d.skillsPage(c)
+		d.skillsPage()
 	case deviceCache:
-		d.cacheView(c)
+		d.cacheView()
 	}
 }
 
@@ -184,86 +185,86 @@ func implicitTag(dev app.Device, tag string) bool {
 	return tag == dev.OS || tag == dev.OS+"/"+dev.Arch
 }
 
-func (d *desktop) identityView(c *ui.Context) {
+func (d *desktop) identityView() {
 	e, p := &d.evidence, &d.device
 	if e.devicesErr != nil {
-		workMessage(c, "Devices could not be read", e.devicesErr)
+		workMessage("Devices could not be read", e.devicesErr)
 		return
 	}
 	dev := e.devices.Device
-	split(c, 1, 1, func() {
-		stack(c, sp3, func() {
-			panel(c, icLaptop, dev.Name, "This device", nil, func() {
-				kvGrid(c, []kvRow{
+	split(1, 1, func() {
+		stack(sp3, func() {
+			panel(icLaptop, dev.Name, "This device", nil, func() {
+				kvGrid([]kvRow{
 					{k: "Device ID", v: dev.ID, mono: true},
 					{k: "System", v: dev.OS + "/" + dev.Arch},
 					{k: "Data root", v: d.core.DataDir, mono: true},
 				})
 			})
-			panel(c, icTag, "Capability tags", "Tags describe what this device can do, to agents. They never gate execution.", nil, func() {
-				ui.Row(c).Gap(sp2).Wrap().Children(func() {
+			panel(icTag, "Capability tags", "Tags describe what this device can do, to agents. They never gate execution.", nil, func() {
+				ui.Row().Style(style.Gap(sp2), style.Wrap(true)).Children(func() {
 					for _, t := range e.devices.Tags {
 						t := t
 						if implicitTag(dev, t) {
-							chip(c, toneNeutral, icLock, t+" · implicit")
+							chip(toneNeutral, icLock, t+" · implicit")
 							continue
 						}
-						ui.Row(c.Key(t)).Gap(4).AlignItems(ui.Center).Children(func() {
-							tag(c, t)
-							quietIcon(c, icX, "Remove tag "+t+"…").OnClick(func() {
+						ui.Row().Key(t).Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+							tag(t)
+							quietIcon(icX, "Remove tag "+t+"…").OnClick(act(func() {
 								p.tagRemove, p.tagReview, p.tagDone, p.err = t, true, "", nil
-							})
+							}))
 						})
 					}
 				})
-				ui.Row(c).Gap(sp2).AlignItems(ui.End).Children(func() {
-					ui.TextInput(c, &p.tagInput).Label("New tag").Placeholder("gpu").Grow(1).Disabled(p.busy)
-					legibleDisabled(ui.Button(c, "Review…"), strings.TrimSpace(p.tagInput) == "" || p.busy).OnClick(func() {
+				ui.Row().Style(style.Gap(sp2), style.Align(style.End)).Children(func() {
+					textInput(&p.tagInput, "device_page.p.tagInput").Placeholder("gpu").Label("New tag").Style(style.Grow(1)).Disabled(p.busy)
+					legibleDisabled(ui.Button("Review…"), typed(func() bool { return strings.TrimSpace(p.tagInput) == "" || p.busy })).OnClick(act(func() {
 						p.tagRemove, p.tagReview, p.tagDone, p.err = "", true, "", nil
-					})
+					}))
 				})
 				if p.tagDone != "" {
-					toneNote(c, toneOk, "", p.tagDone)
+					toneNote(toneOk, "", p.tagDone)
 				}
 				if p.tagReview {
-					d.tagReviewView(c)
+					d.tagReviewView()
 				}
 			})
 		})
-		panel(c, icUser, "Other devices", "When each device's summary was last updated; not a presence signal.", nil, func() {
+		panel(icUser, "Other devices", "When each device's summary was last updated; not a presence signal.", nil, func() {
 			others := 0
-			facts(c, func() {
+			facts(func() {
 				for _, other := range e.devices.Devices {
 					if other.ID == dev.ID {
 						continue
 					}
 					others++
-					fact(c.Key(other.ID), other.Name+" · "+shortID(other.ID), func() { subtle(c, other.OS+"/"+other.Arch) },
+					fact(other.Name+" · "+shortID(other.ID), func() { subtle(other.OS + "/" + other.Arch) },
 						valueOr(strings.Join(other.Tags, ", "), "No tags")+" · updated "+workTime(other.UpdatedAt))
 				}
 			})
 			if others == 0 {
-				muted(c, "No other device has joined this Workspace.")
+				muted("No other device has joined this Workspace.")
 			}
 		})
 	})
 }
 
-func (d *desktop) tagReviewView(c *ui.Context) {
+func (d *desktop) tagReviewView() {
 	p := &d.device
 	tag := strings.TrimSpace(p.tagInput)
 	verb, add, remove := "Add tag "+tag, []string{tag}, []string(nil)
 	if p.tagRemove != "" {
 		verb, add, remove = "Remove tag "+p.tagRemove, nil, []string{p.tagRemove}
 	}
-	previewPanelWith(c, verb, "This device's summary", []effect{
+	previewPanelWith(verb, "This device's summary", []effect{
 		{t: toneNeutral, target: "Device summary", detail: "Shared: other devices and agents see this device's tags after the next sync."},
 		{t: toneNeutral, target: "Execution", detail: "Unchanged. Tags never gate a command."},
 	}, nil, func() {
 		if p.err != nil {
-			workMessage(c, "The tags were not changed", p.err)
+			workMessage("The tags were not changed", p.err)
 		}
-		reviewFooter(c, "Cancel writes nothing.", "Cancel", verb, p.busy, func() { p.tagReview = false }, func() {
+		reviewFooter("Cancel writes nothing.", "Cancel", verb, p.busy, func() { p.tagReview = false }, func() {
 			p.busy, p.err = true, nil
 			desktopJob(d, func(ctx context.Context) (app.DeviceList, error) { return d.core.ChangeDeviceTags(ctx, add, remove) },
 				func(list app.DeviceList, err error) {
@@ -280,17 +281,17 @@ func (d *desktop) tagReviewView(c *ui.Context) {
 
 // ---------- Shims ----------
 
-func (d *desktop) shimsView(c *ui.Context) {
+func (d *desktop) shimsView() {
 	e, p := &d.evidence, &d.device
 	if e.shimsErr != nil {
-		workMessage(c, "Shim status could not be read", e.shimsErr)
+		workMessage("Shim status could not be read", e.shimsErr)
 		return
 	}
 	s := e.shims
 	home, _ := os.UserHomeDir()
 	profile := shellProfile(runtime.GOOS, os.Getenv("SHELL"), home, documentsDir(home))
 	if !s.Enabled {
-		d.handoffCard(c, handoff2{
+		d.handoffCard(handoff2{
 			title: "Shims are off",
 			why:   fmt.Sprintf("%s name %s. Until shims are on, bare commands run without the Project's env here.", plural(ruleCount(s), "rule", "rules"), plural(len(s.Shims), "program", "programs")),
 			commands: []string{desktopCommand(d.core.DataDir, "shim", "enable", "--profile", profile, "--dry-run"),
@@ -299,62 +300,62 @@ func (d *desktop) shimsView(c *ui.Context) {
 			after: "Then relaunch the desktop from an environment that reads the new PATH, such as a terminal. Its PATH was fixed when it started.",
 		})
 	}
-	panel(c, icRoute, "Shims", s.Dir, func() {
+	panel(icRoute, "Shims", s.Dir, func() {
 		if s.Enabled {
-			pill(c, toneOk, "Enabled")
+			pill(toneOk, "Enabled")
 		} else {
-			pill(c, toneNeutral, "Disabled")
+			pill(toneNeutral, "Disabled")
 		}
 	}, func() {
-		fact(c, "On PATH", func() {
+		fact("On PATH", func() {
 			if s.OnPath {
-				pill(c, toneOk, "Yes")
+				pill(toneOk, "Yes")
 			} else {
-				pill(c, toneAttention, "No")
+				pill(toneAttention, "No")
 			}
 		}, "In the desktop's environment, fixed when it started; a profile edit shows only after relaunching it.")
 		if len(s.Shims) == 0 {
-			muted(c, "No subscribed Project has auto-exec rules, so no shim is needed.")
+			muted("No subscribed Project has auto-exec rules, so no shim is needed.")
 			return
 		}
-		facts(c, func() {
+		facts(func() {
 			for _, shim := range s.Shims {
 				shim := shim
-				ui.Column(c.Key(shim.Program)).Gap(sp2).Padding(sp2, 0).Children(func() {
-					ui.Row(c).Gap(sp3).AlignItems(ui.Center).Children(func() {
-						mono(c, shim.Program).FontWeight(600).Width(120).Shrink(0)
-						muted(c, strings.Join(shim.Rules, " · ")).Grow(1).Shrink(1)
+				ui.Column().Key(shim.Program).Style(style.Gap(sp2), style.Padding(sp2, 0)).Children(func() {
+					ui.Row().Style(style.Gap(sp3), style.Align(style.Center)).Children(func() {
+						mono(shim.Program).Style(style.FontWeight(600), style.Width(120), style.NoShrink(true))
+						muted(strings.Join(shim.Rules, " · ")).Style(style.Grow(1), style.Shrink(1))
 						switch {
 						case !s.Enabled:
-							chip(c, toneNeutral, icRoute, "No shim · disabled")
+							chip(toneNeutral, icRoute, "No shim · disabled")
 						case !shim.Installed:
-							chip(c, toneAttention, icRoute, "No shim")
+							chip(toneAttention, icRoute, "No shim")
 						case shim.Routed:
-							chipRouted(c)
+							chipRouted()
 						default:
-							chipNotRout(c)
+							chipNotRout()
 						}
 					})
 					if s.Enabled && shim.Installed && !shim.Routed {
 						// The fix sits under the row it fixes.
-						well(c).Children(func() {
-							body(c, "PATH resolves "+shim.Program+" before its shim. Put the shim directory first, relaunch the desktop, then check in a terminal:")
+						well().Children(func() {
+							body("PATH resolves " + shim.Program + " before its shim. Put the shim directory first, relaunch the desktop, then check in a terminal:")
 							if s.PathLine != "" {
-								d.commandBlock(c.Key("path"), s.PathLine, true)
+								d.commandBlock(s.PathLine, true)
 							}
-							d.commandBlock(c.Key("status"), desktopCommand(d.core.DataDir, "shim", "status"), false)
+							d.commandBlock(desktopCommand(d.core.DataDir, "shim", "status"), false)
 						})
 					}
 				})
 			}
 		})
-		note(c, "A terminal's PATH can differ from the desktop's, especially on macOS. ctxferry shim status reports what a terminal sees.")
+		note("A terminal's PATH can differ from the desktop's, especially on macOS. ctxferry shim status reports what a terminal sees.")
 	})
 	if s.Enabled {
 		if !p.shimsOff {
-			ui.Button(c, "Turn shims off…").AlignSelf(ui.Start).OnClick(func() { p.shimsOff = true })
+			ui.Button("Turn shims off…").Style(style.AlignSelf(style.Start)).OnClick(act(func() { p.shimsOff = true }))
 		} else {
-			d.handoffCard(c, handoff2{
+			d.handoffCard(handoff2{
 				title:    "Turn shims off",
 				why:      "Removes the shims and the profile block; bare commands then run unchanged.",
 				commands: []string{desktopCommand(d.core.DataDir, "shim", "disable", "--profile", profile)},
@@ -393,86 +394,86 @@ func deliveryTone(state string) tone {
 	return toneNeutral
 }
 
-func (d *desktop) deliveryView(c *ui.Context) {
+func (d *desktop) deliveryView() {
 	e := &d.evidence
 	if e.deliveryErr != nil {
-		workMessage(c, "Agent delivery could not be read", e.deliveryErr)
+		workMessage("Agent delivery could not be read", e.deliveryErr)
 		return
 	}
 	del := e.delivery
 	mode := deliveryMode(del)
-	split(c, 1, 1, func() {
-		panel(c, icBot, "As found on this device", "Active delivery: "+mode, nil, func() {
-			facts(c, func() {
+	split(1, 1, func() {
+		panel(icBot, "As found on this device", "Active delivery: "+mode, nil, func() {
+			facts(func() {
 				for _, s := range del.Skill {
-					fact(c.Key(s.Path), deliveryLabel("CtxFerry Skill", s.Path), func() { pill(c, deliveryTone(s.State), s.State) }, s.Path)
+					fact(deliveryLabel("CtxFerry Skill", s.Path), func() { pill(deliveryTone(s.State), s.State) }, s.Path)
 				}
 				for _, i := range del.Instructions {
-					fact(c.Key(i.Path), deliveryLabel("Instruction block", i.Path), func() { pill(c, deliveryTone(i.State), i.State) }, i.Path)
+					fact(deliveryLabel("Instruction block", i.Path), func() { pill(deliveryTone(i.State), i.State) }, i.Path)
 				}
-				fact(c, "SessionStart hook", func() { pill(c, deliveryTone(del.Hook.State), del.Hook.State) }, del.Hook.Path)
+				fact("SessionStart hook", func() { pill(deliveryTone(del.Hook.State), del.Hook.State) }, del.Hook.Path)
 			})
-			note(c, "The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
+			note("The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
 		})
-		stack(c, sp3, func() {
+		stack(sp3, func() {
 			add, remove := deliveryPlan(mode, del.Hook.State == "present", skillCondition(del))
 			if foreign := foreignSkill(del); foreign != "" {
 				commands, steps := d.deliveryCommands(add)
-				d.handoffCard(c, handoff2{title: "Replace the other ctxferry Skill",
+				d.handoffCard(handoff2{title: "Replace the other ctxferry Skill",
 					why:      "CtxFerry did not install the Skill at " + foreign + ", and every install stops at it. Move it aside and Refresh, or replace it: these commands carry --force and overwrite it. Run the preview first.",
 					commands: commands, steps: steps, after: "Then Refresh."})
 			} else if len(add) > 0 {
 				commands, steps := d.deliveryCommands(add)
-				d.handoffCard(c, handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
+				d.handoffCard(handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
 			}
 			commands, steps := d.deliveryCommands(remove)
-			d.handoffCard(c, handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes all three.", commands: commands, steps: steps, after: "Then Refresh."})
+			d.handoffCard(handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes all three.", commands: commands, steps: steps, after: "Then Refresh."})
 		})
 	})
 }
 
 // ---------- Providers ----------
 
-func (d *desktop) providersView(c *ui.Context) {
+func (d *desktop) providersView() {
 	e, p := &d.evidence, &d.device
 	if e.providersErr != nil {
-		workMessage(c, "Providers could not be read", e.providersErr)
+		workMessage("Providers could not be read", e.providersErr)
 		return
 	}
-	split(c, 1.3, 1, func() {
-		panel(c, icPlug, "Named providers", "Shared settings. No secret value is stored here.", nil, func() {
+	split(1.3, 1, func() {
+		panel(icPlug, "Named providers", "Shared settings. No secret value is stored here.", nil, func() {
 			if len(e.providers.Providers) == 0 {
-				muted(c, "No providers yet.")
+				muted("No providers yet.")
 			}
-			facts(c, func() {
+			facts(func() {
 				for _, pr := range e.providers.Providers {
 					pr := pr
-					ui.Row(c.Key(pr.Name)).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							strong(c, pr.Name)
+					ui.Row().Key(pr.Name).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+							strong(pr.Name)
 							settings := pr.Provider + " · " + pr.Method
 							if pr.ProjectID != "" {
 								settings += " · project " + pr.ProjectID + "/" + pr.Environment
 							}
-							muted(c, settings)
+							muted(settings)
 						})
-						ui.Button(c, "Adopt session…").Disabled(p.busy).OnClick(func() { p.adopting, p.adopted, p.err = pr.Name, "", nil })
+						ui.Button("Adopt session…").Disabled(p.busy).OnClick(act(func() { p.adopting, p.adopted, p.err = pr.Name, "", nil }))
 					})
 				}
 			})
-			note(c, "Session checks need an entry to read, so they run per binding in a Project's Credentials tab.")
+			note("Session checks need an entry to read, so they run per binding in a Project's Credentials tab.")
 		})
-		stack(c, sp3, func() {
+		stack(sp3, func() {
 			if p.adopting != "" {
 				name := p.adopting
-				previewPanelWith(c, "Adopt the "+name+" session", "This device only", []effect{
+				previewPanelWith("Adopt the "+name+" session", "This device only", []effect{
 					{t: toneNeutral, target: "Provider CLI session", detail: "CtxFerry stores a reference to the session the provider's own CLI already holds here. No value is shown."},
 					{t: toneNeutral, target: "Other devices", detail: "Unaffected; each adopts its own."},
 				}, nil, func() {
 					if p.err != nil {
-						workMessage(c, "The session was not adopted", p.err)
+						workMessage("The session was not adopted", p.err)
 					}
-					reviewFooter(c, "Cancel writes nothing.", "Cancel", "Adopt session", p.busy, func() { p.adopting = "" }, func() {
+					reviewFooter("Cancel writes nothing.", "Cancel", "Adopt session", p.busy, func() { p.adopting = "" }, func() {
 						p.busy, p.err = true, nil
 						desktopJob(d, func(ctx context.Context) (app.ProviderLoginResult, error) {
 							return d.core.LoginNamedProvider(ctx, name)
@@ -487,9 +488,9 @@ func (d *desktop) providersView(c *ui.Context) {
 				}, effectRows)
 			}
 			if p.adopted != "" {
-				toneNote(c, toneOk, "", p.adopted)
+				toneNote(toneOk, "", p.adopted)
 			}
-			d.handoffCard(c, handoff2{
+			d.handoffCard(handoff2{
 				title: "Add a provider or sign in",
 				why:   "Adding a provider and an interactive sign-in run in a terminal.",
 				commands: []string{desktopCommand(d.core.DataDir, "provider", "add", "<name>", "--provider", "<type>", "--method", "<method>"),
@@ -503,76 +504,76 @@ func (d *desktop) providersView(c *ui.Context) {
 
 // ---------- Device context and endpoint overrides ----------
 
-func (d *desktop) deviceContextView(c *ui.Context) {
+func (d *desktop) deviceContextView() {
 	p := &d.device
 	switch {
 	case !p.extrasLoaded:
-		muted(c, "Reading device-only Context…")
+		muted("Reading device-only Context…")
 		return
 	case p.extras.err != nil:
-		workMessage(c, "Context could not be read", p.extras.err)
+		workMessage("Context could not be read", p.extras.err)
 		return
 	}
-	panel(c, icFile, "Documents on this device only", "device scope, and legacy --local documents. Editing keeps them local; they never sync.", nil, func() {
+	panel(icFile, "Documents on this device only", "device scope, and legacy --local documents. Editing keeps them local; they never sync.", nil, func() {
 		if len(p.extras.docs) == 0 {
-			muted(c, "None. Create one from a Project's Context tab with device scope.")
+			muted("None. Create one from a Project's Context tab with device scope.")
 		}
-		facts(c, func() {
+		facts(func() {
 			for _, item := range p.extras.docs {
 				item := item
-				ui.Row(c.Key(item.project+"/"+item.doc.Scope+"/"+item.doc.Name)).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-							strong(c, valueOr(item.doc.Title, item.doc.Name))
-							tag(c, item.doc.Scope)
+				ui.Row().Key(item.project+"/"+item.doc.Scope+"/"+item.doc.Name).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+						ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+							strong(valueOr(item.doc.Title, item.doc.Name))
+							tag(item.doc.Scope)
 							if item.doc.Local && item.doc.Scope != "device" {
-								tag(c, "legacy --local")
+								tag("legacy --local")
 							}
 							if item.doc.Overlay {
-								tag(c, "overlay")
+								tag("overlay")
 							}
 						})
 						if item.project == "" {
-							muted(c, "Applies to every Project on "+valueOr(d.data.Device.Name, "this device")+" · "+item.doc.Name)
+							muted("Applies to every Project on " + valueOr(d.data.Device.Name, "this device") + " · " + item.doc.Name)
 						} else {
-							muted(c, item.project+" · "+item.doc.Name)
+							muted(item.project + " · " + item.doc.Name)
 						}
 					})
-					linkButton(c, "Open in Context", icArrowR).OnClick(func() {
+					linkButton("Open in Context", icArrowR).OnClick(act(func() {
 						d.crossLink(desktopRoute{Page: pageProjects, ProjectID: item.projectID, Section: projectContext})
-					})
+					}))
 				})
 			}
 		})
 	})
 }
 
-func (d *desktop) overridesView(c *ui.Context) {
+func (d *desktop) overridesView() {
 	p := &d.device
 	switch {
 	case !p.extrasLoaded:
-		muted(c, "Reading endpoint overrides…")
+		muted("Reading endpoint overrides…")
 		return
 	case p.extras.err != nil:
-		workMessage(c, "Overrides could not be read", p.extras.err)
+		workMessage("Overrides could not be read", p.extras.err)
 		return
 	}
-	panel(c, icServer, "Endpoint overrides on this device", "Inheriting child Resources follow an override.", nil, func() {
+	panel(icServer, "Endpoint overrides on this device", "Inheriting child Resources follow an override.", nil, func() {
 		if len(p.extras.overrides) == 0 {
-			muted(c, "No overrides: every Resource uses its shared URI here.")
+			muted("No overrides: every Resource uses its shared URI here.")
 		}
-		facts(c, func() {
+		facts(func() {
 			for _, o := range p.extras.overrides {
 				o := o
-				ui.Row(c.Key(o.resource.ID)).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						strong(c, o.project+" · "+o.resource.Identity)
-						cut(mono(c, o.resource.Override))
-						cut(monoMuted(c, "replaces "+valueOr(o.resource.Resource.Endpoint, "the endpoint inherited from "+valueOr(o.resource.Parent, "its parent")))) // the shared URI, not the effective one
+				ui.Row().Key(o.resource.ID).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						strong(o.project + " · " + o.resource.Identity)
+						cut(mono(o.resource.Override))
+						cut(monoMuted("replaces " + valueOr(o.resource.Resource.Endpoint, "the endpoint inherited from "+valueOr(o.resource.Parent, "its parent")))) // the shared URI, not the effective one
 					})
-					linkButton(c, "Open Resource", icArrowR).OnClick(func() {
+					linkButton("Open Resource", icArrowR).OnClick(act(func() {
 						d.crossLink(desktopRoute{Page: pageProjects, ProjectID: o.projectID, Section: projectResources, RecordID: o.resource.ID})
-					})
+					}))
 				})
 			}
 		})
@@ -581,20 +582,20 @@ func (d *desktop) overridesView(c *ui.Context) {
 
 // ---------- Artifact cache ----------
 
-func (d *desktop) cacheView(c *ui.Context) {
+func (d *desktop) cacheView() {
 	e := &d.evidence
 	if e.cacheErr != nil {
-		workMessage(c, "The cache could not be measured", e.cacheErr)
+		workMessage("The cache could not be measured", e.cacheErr)
 		return
 	}
 	k := e.cache
-	panel(c, icDrive, "Artifact cache", k.Dir, nil, func() {
-		kvGrid(c, []kvRow{
+	panel(icDrive, "Artifact cache", k.Dir, nil, func() {
+		kvGrid([]kvRow{
 			{k: "Used", v: fmt.Sprintf("%s of %s · %s", artifactSize(k.Bytes), artifactSize(k.Limit), plural(k.Blobs, "blob", "blobs"))},
 			{k: "Pinned", v: artifactSize(k.PinnedBytes) + " not yet in the store; never evicted"},
 			{k: "Evictable", v: artifactSize(k.Bytes-k.PinnedBytes) + ", least recently used first"},
 		})
-		note(c, "Read-only. When pinned bytes fill the cache, a capture fails with artifact-cache-full rather than evicting an artifact that has not reached the store. Upload them, or raise CTXFERRY_ARTIFACT_CACHE_BYTES.")
+		note("Read-only. When pinned bytes fill the cache, a capture fails with artifact-cache-full rather than evicting an artifact that has not reached the store. Upload them, or raise CTXFERRY_ARTIFACT_CACHE_BYTES.")
 	})
 }
 

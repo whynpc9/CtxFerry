@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -53,18 +54,18 @@ func (p *projectPage) overlayBusy() bool {
 }
 
 // overlayList lists the overlay documents that apply with an edit action.
-func (p *projectPage) overlayList(c *ui.Context) {
-	ui.Column(c).FillWidth().Dividers(1, tk.Border).Children(func() {
+func (p *projectPage) overlayList() {
+	ui.Column().Style(style.Width(style.Fill)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		for _, ref := range p.env.Overlay.Overlays {
-			ui.Row(c).FillWidth().Gap(sp2).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-				mono(c, ref).Grow(1).MinWidth(0).NoWrap().Ellipsis("…")
-				ui.Button(c, "Edit…").Label("Edit overlay document " + ref).Disabled(p.overlayBusy()).OnClick(func() { p.openOverlay(ref) })
+			ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+				mono(ref).Style(style.Grow(1), style.MinWidth(0), style.NoWrap(true), style.Ellipsis("…"))
+				ui.Button("Edit…").Label("Edit overlay document " + ref).Disabled(p.overlayBusy()).OnClick(act(func() { p.openOverlay(ref) }))
 			})
 		}
 	})
-	ui.Button(c, "New overlay document…").Disabled(p.overlayBusy()).OnClick(func() {
+	ui.Button("New overlay document…").Disabled(p.overlayBusy()).OnClick(act(func() {
 		p.overlay = overlayEditor{open: true, isNew: true, scope: "project", scopeChoice: overlayScopeText("project")}
-	})
+	}))
 }
 
 func (p *projectPage) openOverlay(ref string) {
@@ -85,7 +86,7 @@ func (p *projectPage) openOverlay(ref string) {
 	})
 }
 
-func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProject) {
+func (p *projectPage) overlayEditorView(project app.DesktopProject) {
 	e := &p.overlay
 	local := e.local || e.scope == "device"
 	ref := overlayRef(e.scope, strings.TrimSpace(e.name))
@@ -107,51 +108,55 @@ func (p *projectPage) overlayEditorView(c *ui.Context, project app.DesktopProjec
 		if e.scope == "device" {
 			subject = "Applies to every Project on " + valueOr(p.deviceName(), "this device")
 		}
-		stackedPreviewPanel(c, "Review: save overlay "+ref, subject, effects, func() {
-			p.overlayActions(c, "Save overlay", false, p.saveOverlay)
+		stackedPreviewPanel("Review: save overlay "+ref, subject, effects, func() {
+			p.overlayActions("Save overlay", never, p.saveOverlay)
 		})
 		return
 	}
-	card(c).Children(func() {
+	card().Children(func() {
 		title := "Edit overlay " + ref
 		if e.isNew {
 			title = "New overlay document"
 		}
-		cardHeader(c, icFile, title, "A private AGENTS.md fragment. Agents follow it like the repository's AGENTS.md.", nil)
+		cardHeader(icFile, title, "A private AGENTS.md fragment. Agents follow it like the repository's AGENTS.md.", nil)
 		if e.isNew {
-			ui.TextInput(c, &e.name).Label("Document name").Placeholder("house-rules").FillWidth().Disabled(p.busy)
+			textInput(&e.name, "project_overlay.e.name").Placeholder("house-rules").Label("Document name").Style(style.Width(style.Fill)).Disabled(p.busy)
 			labels := []string{}
 			for _, scope := range p.overlayScopes() {
 				labels = append(labels, overlayScopeText(scope))
 			}
-			ui.Text(c, "Applies to").FontSize(fsMeta).TextColor(tk.Muted)
-			if ui.Select(c, &e.scopeChoice, labels).FillWidth().Label("Overlay scope").Disabled(p.busy).Changed() {
+			ui.Text("Applies to").Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))
+			ui.Select(bindChoice(&e.scopeChoice, func() {
 				for _, scope := range p.overlayScopes() {
 					if overlayScopeText(scope) == e.scopeChoice {
 						e.scope = scope
 					}
 				}
-			}
+			}), labels).Style(style.Width(style.Fill)).Label("Overlay scope").Disabled(p.busy)
 		}
-		ui.TextArea(c, &e.body).Label("Overlay Markdown").Placeholder("- Run the tests before proposing a change.").FillWidth().Height(220).Disabled(p.busy)
+		textArea(&e.body, "project_overlay.e.body").Placeholder("- Run the tests before proposing a change.").Label("Overlay Markdown").Style(style.Width(style.Fill), style.Height(220)).Disabled(p.busy)
 		if local {
-			muted(c, "Agents on this device see the full Markdown. Keep secrets in SecretBindings.")
+			muted("Agents on this device see the full Markdown. Keep secrets in SecretBindings.")
 		} else {
-			muted(c, "Agents see the full Markdown. Shared overlays sync in plaintext. Keep secrets in SecretBindings.")
+			muted("Agents see the full Markdown. Shared overlays sync in plaintext. Keep secrets in SecretBindings.")
 		}
-		p.overlayActions(c, "Review change", strings.TrimSpace(e.name) == "" || strings.TrimSpace(e.body) == "" || (!e.isNew && e.body == e.original), func() {
+		p.overlayActions("Review change", func() bool {
+			return strings.TrimSpace(e.name) == "" || strings.TrimSpace(e.body) == "" || (!e.isNew && e.body == e.original)
+		}, func() {
 			e.review, e.err = true, nil
 		})
 	})
 }
 
-func (p *projectPage) overlayActions(c *ui.Context, label string, disabled bool, action func()) {
+// overlayActions are the overlay editor's Cancel and its action, which
+// disabled, following the fields as they are typed, holds back.
+func (p *projectPage) overlayActions(label string, disabled func() bool, action func()) {
 	if p.overlay.err != nil {
-		projectError(c, p.overlay.err)
+		projectError(p.overlay.err)
 	}
-	ui.Row(c).FillWidth().Gap(sp2).Justify(ui.End).Children(func() {
-		ui.Button(c, "Cancel").Disabled(p.busy).OnClick(func() { p.overlay = overlayEditor{} })
-		ui.PrimaryButton(c, label).Disabled(disabled || p.busy).OnClick(action)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Justify(style.End)).Children(func() {
+		ui.Button("Cancel").Disabled(p.busy).OnClick(act(func() { p.overlay = overlayEditor{} }))
+		ui.PrimaryButton(label).Disabled(typed(func() bool { return disabled() || p.busy })).OnClick(act(action))
 	})
 }
 

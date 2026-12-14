@@ -25,6 +25,8 @@ type desktop struct {
 	data          app.DesktopSnapshot
 	err           error
 	copiedCommand string
+	// scrolls keeps where each page, by its key, is scrolled.
+	scrolls map[string]*ui.ScrollState
 
 	overviewState    overviewState
 	project          projectPage
@@ -87,11 +89,16 @@ func runDesktop[T any](d *desktop, work func(context.Context) (T, error), apply 
 			update(func() {
 				if d.ctx.Err() == nil {
 					apply(result, err)
+					invalidate()
 				}
 			})
 		}
 	}()
 }
+
+// background reports whether work can leave the render thread: a window,
+// or a test's update hook, applies its result.
+func (d *desktop) background() bool { return d.window != nil || d.update != nil }
 
 func (d *desktop) refresh() {
 	if d.loading {
@@ -100,10 +107,11 @@ func (d *desktop) refresh() {
 	}
 	d.loading = true
 	read := runDesktop[app.DesktopSnapshot]
-	if d.window == nil && d.update == nil {
+	if !d.background() {
 		// Without a window (tests) the read runs in place.
 		read = func(d *desktop, work func(context.Context) (app.DesktopSnapshot, error), apply func(app.DesktopSnapshot, error)) {
 			apply(work(context.Background()))
+			invalidate()
 		}
 	}
 	read(d, d.core.ReadDesktopSnapshot, func(snapshot app.DesktopSnapshot, err error) {

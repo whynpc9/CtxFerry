@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -115,7 +116,7 @@ func (d *desktop) setupByPage() map[string]int {
 	return out
 }
 
-func (d *desktop) setupCard(c *ui.Context) {
+func (d *desktop) setupCard() {
 	steps := []setupStep{d.bindStep(), d.deliveryStep()}
 	open := 0
 	for _, s := range steps {
@@ -124,43 +125,43 @@ func (d *desktop) setupCard(c *ui.Context) {
 		}
 	}
 	read := d.data.ReadAt.Local().Format("15:04:05")
-	card(c).Padding(0).Gap(0).Label("Finish setting up this device").Children(func() {
-		header := ui.Row(c.Key("setup-header")).Padding(sp4).Gap(sp3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border)
+	card().Style(style.Padding(0), style.Gap(0)).Label("Finish setting up this device").Children(func() {
+		header := ui.Row().Key("setup-header").Style(style.Padding(sp4), style.Gap(sp3), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0))
 		if d.overviewState.revealSetup {
 			d.overviewState.revealSetup = false
-			header.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+			header.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		}
 		header.Children(func() {
-			ui.Box(c).Size(32, 32).Radius(radiusControl).Background(tk.AccentSoft).Center().Shrink(0).Children(func() { ico(c, icListChk, 17, tk.Accent) })
-			h2(c, "Finish setting up this device").Grow(1).Shrink(1)
-			subtle(c, strconv.Itoa(open)+" of 2 steps open · read "+read).Shrink(0)
+			ui.Box().Style(style.Width(32), style.Height(32), style.Radius(radiusControl), style.Background(tk.AccentSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() { ico(icListChk, 17, tk.Accent) })
+			h2("Finish setting up this device").Style(style.Grow(1), style.Shrink(1))
+			subtle(strconv.Itoa(open) + " of 2 steps open · read " + read).Style(style.NoShrink(true))
 		})
-		ui.Column(c).Dividers(1, tk.Border).Children(func() {
-			d.setupRow(c.Key("bind"), 1, "Bind a Project directory", steps[0], "Projects", func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
+			d.setupRow(1, "Bind a Project directory", steps[0], "Projects", func() {
 				d.project.selectProject("")
 				d.crossLink(desktopRoute{Page: pageProjects})
-			}, func(c *ui.Context) {
-				d.commandBlock(c, desktopCommand(d.core.DataDir, "project", "bind", "."), true)
+			}, func() {
+				d.commandBlock(desktopCommand(d.core.DataDir, "project", "bind", "."), true)
 			})
-			d.setupRow(c.Key("delivery"), 2, "Deliver context to agents", steps[1], "Agent delivery", func() {
+			d.setupRow(2, "Deliver context to agents", steps[1], "Agent delivery", func() {
 				d.crossLink(desktopRoute{Page: pageDevice, Section: deviceDelivery})
 			}, d.setupDeliveryHandoff)
 		})
-		ui.Column(c).Padding(sp3, sp4).Gap(sp2).Background(tk.Sunken).Radius(0, 0, radiusCard-1, radiusCard-1).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Children(func() {
-			ui.Row(c).Gap(sp3).AlignItems(ui.Center).Wrap().Children(func() {
-				muted(c, "Optional next steps")
-				linkButton(c, "Shims", icArrowR).Label("Optional: This device · Shims").OnClick(func() {
+		ui.Column().Style(style.Padding(sp3, sp4), style.Gap(sp2), style.Background(tk.Sunken), style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0), style.Radius(0, 0, radiusCard-1, radiusCard-1)).Children(func() {
+			ui.Row().Style(style.Gap(sp3), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				muted("Optional next steps")
+				linkButton("Shims", icArrowR).Label("Optional: This device · Shims").OnClick(act(func() {
 					d.crossLink(desktopRoute{Page: pageDevice, Section: deviceShims})
-				})
-				linkButton(c, "Artifact store", icArrowR).Label("Optional: Artifacts · Store").OnClick(func() {
+				}))
+				linkButton("Artifact store", icArrowR).Label("Optional: Artifacts · Store").OnClick(act(func() {
 					d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsStore})
-				})
-				linkButton(c, "First publication", icArrowR).Label("Optional: Sync · Repository").OnClick(func() {
+				}))
+				linkButton("First publication", icArrowR).Label("Optional: Sync · Repository").OnClick(act(func() {
 					d.syncState.tab = syncRepositoryTab
 					d.crossLink(desktopRoute{Page: pageSync})
-				})
+				}))
 			})
-			muted(c, "Open a Project's Context tab to read the injection preview: the exact Markdown context inject prints here.")
+			muted("Open a Project's Context tab to read the injection preview: the exact Markdown context inject prints here.")
 		})
 	})
 }
@@ -168,22 +169,22 @@ func (d *desktop) setupCard(c *ui.Context) {
 // setupRow has the anatomy of an Attention item: state icon, title, one
 // line of reason and a link to the step's target. An open step adds its
 // handoff below the reason; done, reading and unreadable steps add none.
-func (d *desktop) setupRow(c *ui.Context, n int, title string, s setupStep, target string, open func(), handoff func(*ui.Context)) {
-	ui.Row(c).Padding(sp3, sp4).Gap(sp3).AlignItems(ui.Start).Children(func() {
-		setupStateIcon(c, n, s.state)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-				t := strong(c, title)
+func (d *desktop) setupRow(n int, title string, s setupStep, target string, open func(), handoff func()) {
+	ui.Row().Style(style.Padding(sp3, sp4), style.Gap(sp3), style.Align(style.Start)).Children(func() {
+		setupStateIcon(n, s.state)
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+				t := strong(title)
 				if s.state == stepDone {
-					t.TextColor(tk.Muted)
+					t.Style(style.TextColor(tk.Muted))
 				}
 				switch s.state {
 				case stepDone:
-					pill(c, toneOk, "done")
+					pill(toneOk, "done")
 				case stepReading:
-					pill(c, toneNeutral, "reading…")
+					pill(toneNeutral, "reading…")
 				case stepUnreadable:
-					pill(c, toneUnknown, "unreadable")
+					pill(toneUnknown, "unreadable")
 				}
 			})
 			if s.state == stepUnreadable {
@@ -193,22 +194,22 @@ func (d *desktop) setupRow(c *ui.Context, n int, title string, s setupStep, targ
 				if s.path != "" {
 					text = homePath(s.path) + " could not be read · " + app.Classify(s.err).Code + ". Fix the file, then Refresh."
 				}
-				muted(c, text).Tooltip(workErrorText(s.err))
+				muted(text).Tooltip(workErrorText(s.err))
 				return
 			}
-			reason := muted(c, s.reason)
+			reason := muted(s.reason)
 			if s.full != "" {
 				reason.Tooltip(s.full)
 			}
 			if s.state == stepOpen && !s.noHandoff {
-				ui.Column(c).Padding(sp2, 0, 0, 0).Gap(sp2).Children(func() { handoff(c) })
+				ui.Column().Style(style.Padding(sp2, 0, 0, 0), style.Gap(sp2)).Children(func() { handoff() })
 			}
 		})
-		linkButton(c, target, icArrowR).Shrink(0).Label(target + " · " + title).Tooltip(title).OnClick(open)
+		linkButton(target, icArrowR).Style(style.NoShrink(true)).Label(target + " · " + title).Tooltip(title).OnClick(act(open))
 	})
 }
 
-func setupStateIcon(c *ui.Context, n int, state setupStepState) {
+func setupStateIcon(n int, state setupStepState) {
 	var (
 		t    tone
 		icon *ui.SVG
@@ -222,32 +223,32 @@ func setupStateIcon(c *ui.Context, n int, state setupStepState) {
 		t, icon = toneUnknown, icDashed
 	default:
 		strongC, soft := toneAttention.colors()
-		ui.Box(c).Size(28, 28).Shrink(0).Radius(radiusControl).Background(soft).Center().Children(func() {
-			ui.Text(c, string(rune('0'+n))).FontSize(fsMeta).FontWeight(650).TextColor(strongC)
+		ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(string(rune('0'+n))).Style(style.FontSize(fsMeta), style.FontWeight(650), style.TextColor(strongC))
 		})
 		return
 	}
 	strongC, soft := t.colors()
-	ui.Box(c).Size(28, 28).Shrink(0).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, icon, 15, strongC) })
+	ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ico(icon, 15, strongC) })
 }
 
 // setupDeliveryHandoff is the step's terminal handoff, folded by default so
 // the card stays short: This device · Agent delivery holds the same plan.
-func (d *desktop) setupDeliveryHandoff(c *ui.Context) {
+func (d *desktop) setupDeliveryHandoff() {
 	e := &d.evidence
 	if !d.overviewState.setupCommands {
-		quietButton(c, icTerminal, "Show commands").AlignSelf(ui.Start).OnClick(func() { d.overviewState.setupCommands = true })
+		quietButton(icTerminal, "Show commands").Style(style.AlignSelf(style.Start)).OnClick(act(func() { d.overviewState.setupCommands = true }))
 		return
 	}
 	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillCondition(e.delivery))
 	commands, steps := d.deliveryCommands(add)
-	muted(c, "Choose one delivery; run its preview first. Nothing is installed silently.")
-	d.handoffBody(c, handoff2{commands: commands, steps: steps, after: "Then Refresh."})
-	quietButton(c, icChevD, "Hide commands").AlignSelf(ui.Start).OnClick(func() {
+	muted("Choose one delivery; run its preview first. Nothing is installed silently.")
+	d.handoffBody(handoff2{commands: commands, steps: steps, after: "Then Refresh."})
+	quietButton(icChevD, "Hide commands").Style(style.AlignSelf(style.Start)).OnClick(act(func() {
 		// The card shrinks; bring its header back rather than leave the
 		// view scrolled past it.
 		d.overviewState.setupCommands, d.overviewState.revealSetup = false, true
-	})
+	}))
 }
 
 // homePath shortens a path under the home directory to ~/…, for one-line

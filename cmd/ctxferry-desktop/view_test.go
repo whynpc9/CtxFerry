@@ -13,7 +13,7 @@ import (
 func requireLabels(t *testing.T, window *ui.Tester, labels ...string) {
 	t.Helper()
 	for _, label := range labels {
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Errorf("missing %q", label)
 		}
 	}
@@ -34,13 +34,13 @@ func TestNavigateHomeAndSync(t *testing.T) {
 			{ID: "conflict", ProjectID: "project", Project: "sample", Title: "conflict title", Conflict: true},
 		},
 	}}
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, "/checkout/sample", "Queue · Conflicts")
 	if err := window.Click("Queue · Conflicts"); err != nil {
 		t.Fatal(err)
 	}
 	requireLabels(t, window, "conflict title", "Open comparison")
-	if _, ok := window.Access("pending title"); ok {
+	if _, ok := window.AccessNamed("pending title"); ok {
 		t.Fatal("conflict filter exposed a pending-only record")
 	}
 	if got := d.backLabel(); got != "Home" {
@@ -54,7 +54,7 @@ func TestNavigateHomeAndSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireLabels(t, window, "conflict title")
-	if _, ok := window.Access("pending title"); ok {
+	if _, ok := window.AccessNamed("pending title"); ok {
 		t.Fatal("return navigation lost the queue filter")
 	}
 }
@@ -66,7 +66,7 @@ func TestSyncWithoutRemoteShowsLocalEvidence(t *testing.T) {
 		Sync:         app.SyncResult{State: "disabled", Pending: 1},
 		Queue:        []app.DesktopQueueRecord{{ID: "local-pending-record", Pending: true}},
 	}}
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, "local-pending-record", "Read 12:34:56")
 	if err := window.Click("Repository"); err != nil {
 		t.Fatal(err)
@@ -76,16 +76,16 @@ func TestSyncWithoutRemoteShowsLocalEvidence(t *testing.T) {
 
 func TestCatalogFailuresAndIncompleteSnapshot(t *testing.T) {
 	d := desktop{route: desktopRoute{Page: pageOverview}, err: store.ErrNotInitialized}
-	window := ui.NewTester(d.view, 1024, 680)
+	window := newTester(t, d.view, 1024, 680)
 	requireLabels(t, window, "Welcome to CtxFerry")
 	d.err = store.ErrUnsupportedSchema
-	window = ui.NewTester(d.view, 1024, 680)
+	window = newTester(t, d.view, 1024, 680)
 	requireLabels(t, window, "This catalog is from a newer CtxFerry")
 	d.err = errors.New("sensitive database diagnostics")
 	d.data = app.DesktopSnapshot{ReadAt: time.Now(), SyncErr: d.err}
-	window = ui.NewTester(d.view, 1024, 680)
+	window = newTester(t, d.view, 1024, 680)
 	requireLabels(t, window, "Refresh failed; showing a stale snapshot", "Sync evidence is unavailable")
-	if _, ok := window.Access("sensitive database diagnostics"); ok {
+	if _, ok := window.AccessNamed("sensitive database diagnostics"); ok {
 		t.Fatal("raw diagnostics appeared in the desktop")
 	}
 }

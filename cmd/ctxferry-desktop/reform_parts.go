@@ -8,50 +8,51 @@ import (
 	"runtime"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // chip is a pill with an explicit icon, for states whose meaning is not a
 // tone's default (local, encrypted, published).
-func chip(c *ui.Context, t tone, icon *ui.SVG, label string) ui.Element {
+func chip(t tone, icon *ui.SVG, label string) ui.Element {
 	strongC, soft := t.colors()
-	return ui.Row(c).Gap(5).Padding(2, 8, 2, 6).Radius(radiusPill).Background(soft).Shrink(0).AlignItems(ui.Center).Children(func() {
-		ico(c, icon, 12, strongC)
-		cut(ui.Text(c, label).FontSize(fsMeta).FontWeight(560).TextColor(strongC))
+	return ui.Row().Style(s.Gap(5), s.Padding(2, 8, 2, 6), s.Radius(radiusPill), s.Background(soft), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		ico(icon, 12, strongC)
+		cut(ui.Text(label).Style(s.FontSize(fsMeta), s.FontWeight(560), s.TextColor(strongC)))
 	})
 }
 
-func chipStored(c *ui.Context) ui.Element  { return chip(c, toneOk, icCloud, "In the store") }
-func chipQueued(c *ui.Context) ui.Element  { return chip(c, tonePending, icClock, "Queued") }
-func chipLocal(c *ui.Context) ui.Element   { return chip(c, toneNeutral, icLaptop, "This device only") }
-func chipEnc(c *ui.Context) ui.Element     { return chip(c, toneNeutral, icLock, "Encrypted") }
-func chipShared(c *ui.Context) ui.Element  { return chip(c, toneNeutral, icSync, "Shared") }
-func chipRouted(c *ui.Context) ui.Element  { return chip(c, toneOk, icRoute, "Routed") }
-func chipNotRout(c *ui.Context) ui.Element { return chip(c, toneAttention, icRoute, "Not routed") }
-func chipPage(c *ui.Context) ui.Element    { return chip(c, toneAccent, icGlobe, hostedPageLive) }
+func chipStored() ui.Element  { return chip(toneOk, icCloud, "In the store") }
+func chipQueued() ui.Element  { return chip(tonePending, icClock, "Queued") }
+func chipLocal() ui.Element   { return chip(toneNeutral, icLaptop, "This device only") }
+func chipEnc() ui.Element     { return chip(toneNeutral, icLock, "Encrypted") }
+func chipShared() ui.Element  { return chip(toneNeutral, icSync, "Shared") }
+func chipRouted() ui.Element  { return chip(toneOk, icRoute, "Routed") }
+func chipNotRout() ui.Element { return chip(toneAttention, icRoute, "Not routed") }
+func chipPage() ui.Element    { return chip(toneAccent, icGlobe, hostedPageLive) }
 
 const hostedPageLive = "Hosted page live"
 
 // chipState is the storage chip of an upload state.
-func chipState(c *ui.Context, state string) ui.Element {
+func chipState(state string) ui.Element {
 	switch state {
 	case "stored":
-		return chipStored(c)
+		return chipStored()
 	case "queued":
-		return chipQueued(c)
+		return chipQueued()
 	}
-	return chipLocal(c)
+	return chipLocal()
 }
 
 // chipRun marks a run's outcome; a missing exit code is unknown.
-func chipRun(c *ui.Context, exit *int) ui.Element {
+func chipRun(exit *int) ui.Element {
 	switch {
 	case exit == nil:
-		return chip(c, toneUnknown, icDashed, "Exit unknown")
+		return chip(toneUnknown, icDashed, "Exit unknown")
 	case *exit == 0:
-		return chip(c, toneOk, icCheckCircle, "Exit 0")
+		return chip(toneOk, icCheckCircle, "Exit 0")
 	}
-	return chip(c, toneBlocked, icX, "Exit "+strconv.Itoa(*exit))
+	return chip(toneBlocked, icX, "Exit "+strconv.Itoa(*exit))
 }
 
 func kindIcon(kind string) *ui.SVG {
@@ -68,10 +69,10 @@ func kindIcon(kind string) *ui.SVG {
 	return icPackage
 }
 
-func kindTag(c *ui.Context, kind string) ui.Element {
-	return ui.Row(c).Gap(4).Padding(1, 7, 1, 5).Radius(4).Background(tk.UnknownSoft).Shrink(0).AlignItems(ui.Center).Children(func() {
-		ico(c, kindIcon(kind), 12, tk.Muted)
-		ui.Text(c, kind).FontSize(fsMeta - 0.5).FontWeight(520).TextColor(tk.Muted)
+func kindTag(kind string) ui.Element {
+	return ui.Row().Style(s.Gap(4), s.Padding(1, 7, 1, 5), s.Radius(4), s.Background(tk.UnknownSoft), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		ico(kindIcon(kind), 12, tk.Muted)
+		ui.Text(kind).Style(s.FontSize(fsMeta-0.5), s.FontWeight(520), s.TextColor(tk.Muted))
 	})
 }
 
@@ -84,40 +85,40 @@ type tcol struct {
 // table is a card-hosted list: an overline header and selectable rows that
 // share the column widths. pick is called with the clicked row; nil makes
 // the rows static.
-func table(c *ui.Context, cols []tcol, n int, selected int, label func(r int) string, pick func(r int), cell func(r, col int)) ui.Element {
-	return ui.Column(c).Gap(0).Children(func() {
-		ui.Row(c).Padding(sp2, sp3+sp1).Gap(sp3).Background(tk.Sunken).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+func table(cols []tcol, n int, selected int, label func(r int) string, pick func(r int), cell func(r, col int)) ui.Element {
+	return ui.Column().Style(s.Gap(0)).Children(func() {
+		ui.Row().Style(s.Padding(sp2, sp3+sp1), s.Gap(sp3), s.Background(tk.Sunken), s.BorderColor(tk.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			for _, col := range cols {
-				o := overline(c, col.head)
+				o := overline(col.head)
 				if col.width > 0 {
-					o.Width(col.width).Shrink(0)
+					o.Style(s.Width(col.width), s.Shrink(0))
 				} else {
-					o.Grow(1).Basis(0)
+					o.Style(s.Grow(1), s.Basis(0))
 				}
 				if col.end {
-					o.TextAlign(ui.End)
+					o.Style(s.TextAlign(s.End))
 				}
 			}
 		})
-		ui.Column(c).Padding(sp1).Gap(1).Children(func() {
+		ui.Column().Style(s.Padding(sp1), s.Gap(1)).Children(func() {
 			for r := 0; r < n; r++ {
-				row := listRow(c.Key(r), r == selected, func() {
+				row := listRow(r == selected, func() {
 					for ci, col := range cols {
-						box := ui.Row(c).Gap(sp2).AlignItems(ui.Center).MinWidth(0).ClipX()
+						box := ui.Row().Style(s.Gap(sp2), s.Align(s.Center), s.MinWidth(0), s.Overflow(s.ClipX))
 						if col.width > 0 {
-							box.Width(col.width).Shrink(0)
+							box.Style(s.Width(col.width), s.Shrink(0))
 						} else {
-							box.Grow(1).Basis(0)
+							box.Style(s.Grow(1), s.Basis(0))
 						}
 						if col.end {
-							box.Justify(ui.End)
+							box.Style(s.Justify(s.End))
 						}
 						box.Children(func() { cell(r, ci) })
 					}
-				}).Padding(sp2, sp3)
+				}).Style(s.Padding(sp2, sp3))
 				if pick != nil {
 					r := r
-					row.Cursor(ui.CursorPointer).OnClick(func() { pick(r) })
+					row.Style(s.Cursor(s.CursorPointer)).OnClick(act(func() { pick(r) }))
 					if label != nil {
 						row.Label(label(r))
 					}
@@ -128,9 +129,9 @@ func table(c *ui.Context, cols []tcol, n int, selected int, label func(r int) st
 }
 
 // panel is a card with a header row.
-func panel(c *ui.Context, icon *ui.SVG, t, sub string, trailing func(), fn func()) ui.Element {
-	return card(c).Children(func() {
-		cardHeader(c, icon, t, sub, trailing)
+func panel(icon *ui.SVG, t, sub string, trailing func(), fn func()) ui.Element {
+	return card().Children(func() {
+		cardHeader(icon, t, sub, trailing)
 		fn()
 	})
 }
@@ -138,41 +139,41 @@ func panel(c *ui.Context, icon *ui.SVG, t, sub string, trailing func(), fn func(
 var factLabelW, factStateW float32 = 136, 128
 
 // fact is one separately reported finding: label, state, explanation.
-func fact(c *ui.Context, label string, st func(), detail string) {
-	ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, label).FontSize(fsBody).FontWeight(560).Width(factLabelW).Shrink(0).Padding(2, 0, 0, 0)
-		ui.Row(c).Width(factStateW).Shrink(0).Children(st)
+func fact(label string, st func(), detail string) {
+	ui.Row().Style(s.Gap(sp3), s.Padding(sp2, 0), s.Align(s.Start)).Children(func() {
+		ui.Text(label).Style(s.FontSize(fsBody), s.FontWeight(560), s.Width(factLabelW), s.NoShrink(true), s.Padding(2, 0, 0, 0))
+		ui.Row().Style(s.Width(factStateW), s.NoShrink(true)).Children(st)
 		if detail != "" {
-			muted(c, detail).Grow(1).Shrink(1).Padding(2, 0, 0, 0).Selectable()
+			muted(detail).Style(s.Grow(1), s.Shrink(1), s.Padding(2, 0, 0, 0)).Selectable()
 		} else {
-			ui.Spacer(c)
+			ui.Spacer()
 		}
 	})
 }
 
-func facts(c *ui.Context, fn func()) ui.Element {
-	return ui.Column(c).Gap(0).Dividers(1, tk.Border).Children(fn)
+func facts(fn func()) ui.Element {
+	return ui.Column().Style(s.Gap(0)).Dividers(s.Rule{Width: 1, Color: tk.Border}).Children(fn)
 }
 
 // note is an inline explanation with an info icon.
-func note(c *ui.Context, text string) ui.Element {
-	return ui.Row(c).Gap(sp2).AlignItems(ui.Start).Children(func() {
-		ico(c, icInfo, 14, tk.Muted).Margin(1, 0, 0, 0)
-		muted(c, text).Grow(1).Shrink(1)
+func note(text string) ui.Element {
+	return ui.Row().Style(s.Gap(sp2), s.Align(s.Start)).Children(func() {
+		ico(icInfo, 14, tk.Muted).Style(s.Margin(1, 0, 0, 0))
+		muted(text).Style(s.Grow(1), s.Shrink(1))
 	})
 }
 
 // toneNote is a soft well with a tone icon and wrapped text.
-func toneNote(c *ui.Context, t tone, heading, text string) ui.Element {
+func toneNote(t tone, heading, text string) ui.Element {
 	strongC, soft := t.colors()
-	return ui.Row(c).Gap(sp2+2).Padding(sp2+2, sp3).Radius(radiusControl).Background(soft).AlignItems(ui.Start).Children(func() {
-		ico(c, t.icon(), 15, strongC).Margin(1, 0, 0, 0)
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+	return ui.Row().Style(s.Gap(sp2+2), s.Padding(sp2+2, sp3), s.Radius(radiusControl), s.Background(soft), s.Align(s.Start)).Children(func() {
+		ico(t.icon(), 15, strongC).Style(s.Margin(1, 0, 0, 0))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(2)).Children(func() {
 			if heading != "" {
-				ui.Text(c, heading).FontSize(fsBody).FontWeight(620).TextColor(strongC)
+				ui.Text(heading).Style(s.FontSize(fsBody), s.FontWeight(620), s.TextColor(strongC))
 			}
 			if text != "" {
-				body(c, text).TextColor(tk.Text)
+				body(text).Style(s.TextColor(tk.Text))
 			}
 		})
 	})
@@ -190,40 +191,40 @@ type handoff2 struct {
 	after      string
 }
 
-func (d *desktop) handoffCard(c *ui.Context, h handoff2) ui.Element {
-	return card(c).Children(func() {
-		cardHeader(c, icTerminal, h.title, h.why, nil)
-		d.handoffBody(c, h)
+func (d *desktop) handoffCard(h handoff2) ui.Element {
+	return card().Children(func() {
+		cardHeader(icTerminal, h.title, h.why, nil)
+		d.handoffBody(h)
 	})
 }
 
-func (d *desktop) handoffBody(c *ui.Context, h handoff2) {
+func (d *desktop) handoffBody(h handoff2) {
 	if len(h.prereqs) > 0 {
-		ui.Column(c).Gap(6).Children(func() {
+		ui.Column().Style(s.Gap(6)).Children(func() {
 			for _, p := range h.prereqs {
-				ui.Row(c).Gap(sp2).AlignItems(ui.Start).Children(func() {
+				ui.Row().Style(s.Gap(sp2), s.Align(s.Start)).Children(func() {
 					col, _ := p.t.colors()
-					ico(c, p.t.icon(), 14, col).Margin(2, 0, 0, 0)
-					body(c, p.label).Grow(1).Shrink(1)
+					ico(p.t.icon(), 14, col).Style(s.Margin(2, 0, 0, 0))
+					body(p.label).Style(s.Grow(1), s.Shrink(1))
 				})
 			}
 		})
 	}
 	if h.cwd != "" {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ico(c, icFolderOp, 13, tk.Muted)
-			muted(c, "Working directory")
-			cut(mono(c, h.cwd).FontWeight(560)).Tooltip(h.cwd)
+		ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
+			ico(icFolderOp, 13, tk.Muted)
+			muted("Working directory")
+			cut(mono(h.cwd).Style(s.FontWeight(560))).Tooltip(h.cwd)
 		})
 	}
 	for i, cmd := range h.commands {
 		if i < len(h.steps) && h.steps[i] != "" {
-			ui.Text(c.Key("step"+strconv.Itoa(i)), h.steps[i]).FontSize(fsMeta).FontWeight(600).TextColor(tk.Muted).Margin(2, 0, -4, 0)
+			ui.Text(h.steps[i]).Key("step"+strconv.Itoa(i)).Style(s.FontSize(fsMeta), s.FontWeight(600), s.TextColor(tk.Muted), s.Margin(2, 0, -4, 0))
 		}
-		d.commandBlock(c.Key("cmd"+strconv.Itoa(i)), cmd, i == 0)
+		d.commandBlock(cmd, i == 0)
 	}
 	if h.after != "" {
-		d.afterRun(c, h.after)
+		d.afterRun(h.after)
 	}
 }
 
@@ -239,55 +240,46 @@ func cdCommand(dir, command string) string {
 	return "cd " + shellArgument(dir) + " && " + command
 }
 
-func split(c *ui.Context, left, right float32, fn func()) ui.Element {
-	return ui.Grid(c).ColumnTracks(ui.Fr(left), ui.Fr(right)).GapX(sp4).AlignItems(ui.Start).Children(fn)
+func split(left, right float32, fn func()) ui.Element {
+	return ui.Box().Style(s.Columns(s.Tracks(s.Fr(left), s.Fr(right))), s.GapX(sp4), s.Align(s.Start)).Children(fn)
 }
 
-func stack(c *ui.Context, gap float32, fn func()) ui.Element {
-	return ui.Column(c).Gap(gap).MinWidth(0).Children(fn)
+func stack(gap float32, fn func()) ui.Element {
+	return ui.Column().Style(s.Gap(gap), s.MinWidth(0)).Children(fn)
 }
 
 // reviewFooter closes a review whose write has no preview token: what
 // Cancel keeps, then the buttons.
-func reviewFooter(c *ui.Context, text, cancel, confirm string, busy bool, onCancel, onConfirm func()) {
-	ui.Row(c).Gap(sp2).Padding(sp3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Wrap().Children(func() {
-		muted(c, text).Grow(1).Shrink(1).MinWidth(200)
-		legibleDisabled(ui.Button(c, cancel), busy).OnClick(onCancel)
-		legiblePrimary(ui.PrimaryButton(c, confirm), busy).OnClick(onConfirm)
+func reviewFooter(text, cancel, confirm string, busy bool, onCancel, onConfirm func()) {
+	ui.Row().Style(s.Gap(sp2), s.Padding(sp3, 0, 0, 0), s.BorderColor(tk.Border), s.Align(s.Center), s.Wrap(true), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		muted(text).Style(s.Grow(1), s.Shrink(1), s.MinWidth(200))
+		legibleDisabled(ui.Button(cancel), busy).OnClick(act(onCancel))
+		legiblePrimary(ui.PrimaryButton(confirm), busy).OnClick(act(onConfirm))
 	})
 }
 
 // sectionPicker is the segmented section switch of Artifacts and This
 // device. Switching a section replaces the route's state; it never pushes.
-func sectionPicker(c *ui.Context, selected *int, label string, sections []string, tabs bool, changed func()) {
-	before := *selected
+func sectionPicker(selected *int, label string, sections []string, tabs bool, changed func()) {
+	sig := bindChoice(selected, changed)
 	if tabs {
-		ui.Tabs(c, selected, sections...).Label(label)
+		ui.Tabs(sig, sections...).Label(label)
 	} else {
-		ui.Segmented(c, selected, sections...).Label(label)
-	}
-	if *selected != before && changed != nil {
-		changed()
+		ui.Segmented(sig, sections...).Label(label)
 	}
 }
 
 // legiblePrimary is legibleDisabled for a primary action: it keeps a pale
 // accent fill so its role stays visible.
-func legiblePrimary(e ui.Element, disabled bool) ui.Element {
-	e = e.Disabled(disabled)
-	if disabled {
-		e = e.DimDisabled(false).Background(tk.AccentSoft).TextColor(tk.Muted).Border(1, tk.AccentSoft)
-	}
-	return e
+func legiblePrimary[V ui.BoolValue](e ui.Element, disabled V) ui.Element {
+	return e.Disabled(disabled).DimDisabled(false).
+		Style(s.Disabled(s.Background(tk.AccentSoft), s.TextColor(tk.Muted), s.BorderWidth(1), s.BorderColor(tk.AccentSoft)))
 }
 
 // legibleDisabled keeps a disabled action readable: full opacity, muted
 // text on a sunken fill, instead of MyGo's half-opacity dimming. It stays
 // disabled for input and assistive technology.
-func legibleDisabled(e ui.Element, disabled bool) ui.Element {
-	e = e.Disabled(disabled)
-	if disabled {
-		e = e.DimDisabled(false).Background(tk.Sunken).TextColor(tk.Muted).Border(1, tk.Border)
-	}
-	return e
+func legibleDisabled[V ui.BoolValue](e ui.Element, disabled V) ui.Element {
+	return e.Disabled(disabled).DimDisabled(false).
+		Style(s.Disabled(s.Background(tk.Sunken), s.TextColor(tk.Muted), s.BorderWidth(1), s.BorderColor(tk.Border)))
 }

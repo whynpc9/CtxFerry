@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -15,8 +16,8 @@ var (
 	accent = tk.Accent
 )
 
-func section(c *ui.Context, s string)   { h2(c, s) }
-func secondary(c *ui.Context, s string) { muted(c, s) }
+func section(s string)   { h2(s) }
+func secondary(s string) { muted(s) }
 func valueOr(value, fallback string) string {
 	if value == "" {
 		return fallback
@@ -24,30 +25,66 @@ func valueOr(value, fallback string) string {
 	return value
 }
 
-func detail(c *ui.Context, label, value string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).Padding(4, 0).Children(func() {
-		ui.Text(c, label).Width(136).TextColor(tk.Muted).FontSize(fsMeta)
-		ui.Text(c, value).Grow(1).TextColor(tk.Text).FontSize(fsBody).LineHeight(1.45)
+func detail(label, value string) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(12), style.Padding(4, 0)).Children(func() {
+		ui.Text(label).Style(style.Width(136), style.TextColor(tk.Muted), style.FontSize(fsMeta))
+		ui.Text(value).Style(style.Grow(1), style.TextColor(tk.Text), style.FontSize(fsBody), style.LineHeight(1.45))
 	})
 }
 
-func notice(c *ui.Context, message string) {
-	banner(c, toneAttention, "Attention", message, nil)
+func notice(message string) {
+	banner(toneAttention, "Attention", message, nil)
 }
 
-func (d *desktop) view(c *ui.Context) {
+// view is the window's content. It runs once; the content is made anew
+// from the desktop's state whenever invalidate changes rev, or the window's
+// width crosses one of the widths the pages lay out by (widthSteps).
+func (d *desktop) view() {
+	c := ui.Current()
 	c.SetTheme(theme())
-	width, _ := c.Size()
-	compact := width < 1100
+	size := c.Size()
+	type shown struct {
+		rev  uint64
+		step int
+	}
+	ui.DynamicOn(func() shown { return shown{rev.Get(), widthStep(size.Get().Width)} }, func(at shown) {
+		width = size.Peek().Width
+		render(c, func() { d.content(width < compactWidth) })
+	})
+}
+
+// The widths the content lays out by: below compactWidth the window is
+// compact, and below the others the Queue and the conflict comparison
+// stack their columns.
+const (
+	compactWidth    = 1100
+	stackedColumns  = 1000
+	stackedVersions = 980
+)
+
+var widthSteps = []float32{stackedVersions, stackedColumns, compactWidth}
+
+func widthStep(w float32) int {
+	step := 0
+	for step < len(widthSteps) && w >= widthSteps[step] {
+		step++
+	}
+	return step
+}
+
+// width is the window's width as the content was last made.
+var width float32
+
+func (d *desktop) content(compact bool) {
 	d.compact = compact
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(tk.Surface).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(tk.Surface)).Children(func() {
 		if compact {
-			d.rail(c)
+			d.rail()
 		} else {
-			d.wideSidebar(c)
+			d.wideSidebar()
 		}
-		ui.Column(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
-			d.topBar(c, compact)
+		ui.Column().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
+			d.topBar(compact)
 			key := d.route.Page
 			switch d.route.Page {
 			case pageSync:
@@ -57,111 +94,129 @@ func (d *desktop) view(c *ui.Context) {
 			case pageProjects:
 				key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
 			}
-			body := ui.Scroll(c.Key(key)).Grow(1).FillWidth().Background(tk.Page).Label("Page content")
+			// Each page keeps where it was scrolled while the content is made
+			// anew; the pages that reset their scroll own their state.
+			var scroll *ui.ScrollState
 			switch d.route.Page {
 			case pageSync:
-				body.TrackScroll(&d.syncState.scroll)
+				scroll = scrollOf(&d.syncState.scroll)
 			case pageConflict:
 				if d.conflict != nil {
-					body.TrackScroll(&d.conflict.scroll)
+					scroll = scrollOf(&d.conflict.scroll)
 				}
 			case pageProjects:
 				switch {
 				case d.onProjectTab(projectCredentials):
-					body.TrackScroll(&d.secrets.scroll)
+					scroll = scrollOf(&d.secrets.scroll)
 				case d.onProjectTab(projectResources):
-					body.TrackScroll(&d.fleet.scroll)
+					scroll = scrollOf(&d.fleet.scroll)
 				}
 			}
-			body.Children(func() {
+			if scroll == nil {
+				if d.scrolls == nil {
+					d.scrolls = map[string]*ui.ScrollState{}
+				}
+				if scroll = d.scrolls[key]; scroll == nil {
+					scroll = ui.NewScrollState()
+					d.scrolls[key] = scroll
+				}
+			}
+			ui.ScrollView().Key(key).TrackScroll(scroll).Style(style.Grow(1), style.Width(style.Fill), style.Background(tk.Page)).Label("Page content").Children(func() {
 				var padding float32 = sp5
 				var gap float32 = sp4
 				if compact {
 					padding, gap = sp4, sp3
 				}
-				ui.Column(c).FillWidth().Padding(padding, sp6).Gap(gap).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(padding, sp6), style.Gap(gap)).Children(func() {
 					if d.data.ReadAt.IsZero() {
-						d.catalogState(c)
+						d.catalogState()
 						return
 					}
 					if d.err != nil {
-						banner(c, toneAttention, "Refresh failed; showing a stale snapshot",
+						banner(toneAttention, "Refresh failed; showing a stale snapshot",
 							"The last successful local read is preserved. Writes, backup and remote checks stay locked until Refresh succeeds.", nil)
 					}
 					if render := desktopPages[d.route.Page]; render != nil {
-						render(d, c)
+						render(d)
 					}
 				})
 			})
 			if compact {
-				d.compactActionBar(c)
+				d.compactActionBar()
 			}
 		})
 	})
 }
 
-func (d *desktop) wideSidebar(c *ui.Context) {
-	ui.Column(c).Width(sidebarW).Shrink(0).Background(tk.Canvas).BorderWidth(0, 1, 0, 0).BorderColor(tk.Border).Children(func() {
-		ui.Row(c).Gap(sp2).Padding(sp4, sp4, sp3, sp4).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(26, 26).Radius(7).Background(tk.Accent).Center().Children(func() {
-				ico(c, icMark, 16, tk.AccentText)
+// scrollOf returns the scroll state *p holds, made at the start when nil.
+func scrollOf(p **ui.ScrollState) *ui.ScrollState {
+	if *p == nil {
+		*p = ui.NewScrollState()
+	}
+	return *p
+}
+
+func (d *desktop) wideSidebar() {
+	ui.Column().Style(style.Width(sidebarW), style.NoShrink(true), style.Background(tk.Canvas), style.BorderColor(tk.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Padding(sp4, sp4, sp3, sp4), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(26), style.Height(26), style.Radius(7), style.Background(tk.Accent), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ico(icMark, 16, tk.AccentText)
 			})
-			ui.Text(c, "CtxFerry").FontSize(15).FontWeight(650)
+			ui.Text("CtxFerry").Style(style.FontSize(15), style.FontWeight(650))
 		})
-		ui.Column(c).Margin(0, sp3, sp3, sp3).Padding(sp1, sp2).Gap(3).Children(func() {
-			overline(c, "WORKSPACE")
+		ui.Column().Style(style.Margin(0, sp3, sp3, sp3), style.Padding(sp1, sp2), style.Gap(3)).Children(func() {
+			overline("WORKSPACE")
 			if d.data.ReadAt.IsZero() {
-				ui.Text(c, "Not opened").FontSize(fsBody).FontWeight(600).TextColor(tk.Muted)
+				ui.Text("Not opened").Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(tk.Muted))
 			} else {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					cut(ui.Text(c, "Local Workspace").FontSize(fsBody).FontWeight(600).Grow(1))
-					idChip(c, d.data.Workspace.ID)
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					cut(ui.Text("Local Workspace").Style(style.FontSize(fsBody), style.FontWeight(600), style.Grow(1)))
+					idChip(d.data.Workspace.ID)
 				})
 			}
-			cut(mono(c, d.core.DataDir).FontSize(fsMono - 1).TextColor(tk.Muted)).Tooltip(d.core.DataDir)
+			cut(mono(d.core.DataDir).Style(style.FontSize(fsMono-1), style.TextColor(tk.Muted))).Tooltip(d.core.DataDir)
 		})
-		d.sidebar(c)
-		ui.Column(c).Padding(sp3, sp4, sp4, sp4).Gap(sp2).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Children(func() {
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-				ico(c, icLaptop, 14, tk.Muted)
-				ui.Text(c, valueOr(d.data.Device.Name, "This device")).FontSize(fsMeta).FontWeight(600).Grow(1)
+		d.sidebar()
+		ui.Column().Style(style.Padding(sp3, sp4, sp4, sp4), style.Gap(sp2), style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+				ico(icLaptop, 14, tk.Muted)
+				ui.Text(valueOr(d.data.Device.Name, "This device")).Style(style.FontSize(fsMeta), style.FontWeight(600), style.Grow(1))
 				if d.data.Device.ID != "" {
-					idChip(c, d.data.Device.ID)
+					idChip(d.data.Device.ID)
 				}
 			})
 			if d.data.ReadAt.IsZero() {
-				footLine(c, toneUnknown, "No readable catalog at this data root")
+				footLine(toneUnknown, "No readable catalog at this data root")
 				return
 			}
-			footLine(c, d.serviceTone(), "Sync service "+d.serviceLabel())
+			footLine(d.serviceTone(), "Sync service "+d.serviceLabel())
 			if d.publicationUnknown() {
-				footLine(c, toneAttention, "Publication outcome unknown")
+				footLine(toneAttention, "Publication outcome unknown")
 			} else if d.data.Sync.Head == "" {
-				footLine(c, toneUnknown, "No confirmed publication yet")
+				footLine(toneUnknown, "No confirmed publication yet")
 			} else {
-				footLine(c, toneNeutral, "Confirmed "+shortCommit(d.data.Sync.Head)+" · "+observedTime(d.data.Sync.LastSyncAt))
+				footLine(toneNeutral, "Confirmed "+shortCommit(d.data.Sync.Head)+" · "+observedTime(d.data.Sync.LastSyncAt))
 			}
 		})
 	})
 }
 
-func footLine(c *ui.Context, t tone, s string) {
+func footLine(t tone, s string) {
 	col, _ := t.colors()
-	ui.Row(c).Gap(sp2).AlignItems(ui.Start).Children(func() {
+	ui.Row().Style(style.Gap(sp2), style.Align(style.Start)).Children(func() {
 		if t == toneNeutral {
-			dot(c, tk.Muted).Margin(3, 0, 0, 0)
+			dot(tk.Muted).Style(style.Margin(3, 0, 0, 0))
 		} else {
-			ico(c, t.icon(), 12, col).Margin(2, 0, 0, 0)
+			ico(t.icon(), 12, col).Style(style.Margin(2, 0, 0, 0))
 		}
-		ui.Text(c, s).FontSize(fsMeta).TextColor(tk.Muted).LineHeight(1.35).Grow(1).Shrink(1)
+		ui.Text(s).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted), style.LineHeight(1.35), style.Grow(1), style.Shrink(1))
 	})
 }
 
-func (d *desktop) rail(c *ui.Context) {
-	ui.Column(c).Width(railW).Shrink(0).Background(tk.Canvas).BorderWidth(0, 1, 0, 0).BorderColor(tk.Border).
-		AlignItems(ui.Center).Padding(sp3, 0).Gap(sp1).Children(func() {
-		ui.Box(c).Size(30, 30).Radius(8).Background(tk.Accent).Center().Margin(0, 0, sp3, 0).
-			Tooltip("CtxFerry · " + d.core.DataDir).Children(func() { ico(c, icMark, 18, tk.AccentText) })
+func (d *desktop) rail() {
+	ui.Column().Style(style.Width(railW), style.NoShrink(true), style.Background(tk.Canvas), style.BorderColor(tk.Border), style.Align(style.Center), style.Padding(sp3, 0), style.Gap(sp1), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+		ui.Box().Style(style.Width(30), style.Height(30), style.Radius(8), style.Background(tk.Accent), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 0, sp3, 0)).
+			Tooltip("CtxFerry · " + d.core.DataDir).Children(func() { ico(icMark, 18, tk.AccentText) })
 		counts := d.attentionByPage()
 		for _, item := range navItems {
 			item := item
@@ -171,40 +226,39 @@ func (d *desktop) rail(c *ui.Context) {
 			if n > 0 {
 				label += " · " + plural(n, "item needs attention", "items need attention")
 			}
-			b := ui.ButtonBase(c).Size(40, 40).Radius(radiusControl).Center().Label(label).Tooltip(label).Disabled(d.data.ReadAt.IsZero())
+			b := ui.ButtonBase().Style(style.Width(40), style.Height(40), style.Radius(radiusControl), style.Align(style.Center), style.Justify(style.Center)).Label(label).Tooltip(label).Disabled(d.data.ReadAt.IsZero())
 			if on {
-				b.Background(tk.AccentSoft).AccessSelected(true)
+				b.Style(style.Background(tk.AccentSoft)).AccessSelected(true)
 			}
 			b.Children(func() {
 				col := tk.Muted
 				if on {
 					col = tk.Accent
 				}
-				ico(c, item.icon, 18, col)
+				ico(item.icon, 18, col)
 				if n > 0 {
 					strongC, _ := badgeTone.colors()
-					ui.Box(c).Absolute().Top(3).Right(2).Size(16, 16).Radius(8).Background(strongC).Center().Children(func() {
-						ui.Text(c, fmt.Sprint(n)).FontSize(10).FontWeight(650).TextColor(tk.Surface)
+					ui.Box().Style(style.Position(style.Absolute), style.Top(3), style.Right(2), style.Width(16), style.Height(16), style.Radius(8), style.Background(strongC), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Text(fmt.Sprint(n)).Style(style.FontSize(10), style.FontWeight(650), style.TextColor(tk.Surface))
 					})
 				}
-			}).OnClick(func() { d.navigateRoot(item.page) })
+			}).OnClick(act(func() { d.navigateRoot(item.page) }))
 		}
-		ui.Spacer(c)
-		ui.Box(c).Size(40, 40).Center().Tooltip(valueOr(d.data.Device.Name, "This device") + " · " + shortID(d.data.Device.ID)).Children(func() {
-			ico(c, icLaptop, 18, tk.Muted)
+		ui.Spacer()
+		ui.Box().Style(style.Width(40), style.Height(40), style.Align(style.Center), style.Justify(style.Center)).Tooltip(valueOr(d.data.Device.Name, "This device") + " · " + shortID(d.data.Device.ID)).Children(func() {
+			ico(icLaptop, 18, tk.Muted)
 		})
 	})
 }
 
-func (d *desktop) topBar(c *ui.Context, compact bool) {
-	ui.Row(c).Height(52).Shrink(0).Padding(0, sp6).Gap(sp3).AlignItems(ui.Center).Background(tk.Surface).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+func (d *desktop) topBar(compact bool) {
+	ui.Row().Style(style.Height(52), style.NoShrink(true), style.Padding(0, sp6), style.Gap(sp3), style.Align(style.Center), style.Background(tk.Surface), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		if back := d.backLabel(); back != "" && d.data.ReadAt.IsZero() == false {
-			ui.Button(c, "").Label("Back to " + back).Tooltip("Back restores the calling scope, filter and selection").Children(func() {
-				ui.Icon(c, icArrowL).FontSize(14)
-				cut(ui.Text(c, back))
-			}).OnClick(d.back)
-			ui.Box(c).Width(1).Height(20).Background(tk.Border)
+			ui.Button("").Label("Back to " + back).Tooltip("Back restores the calling scope, filter and selection").Children(func() {
+				ui.Icon(icArrowL).Style(style.FontSize(14))
+				cut(ui.Text(back))
+			}).OnClick(act(d.back))
+			ui.Box().Style(style.Width(1), style.Height(20), style.Background(tk.Border))
 		}
 		crumbs := d.breadcrumbs()
 		if len(crumbs) > 0 {
@@ -213,10 +267,10 @@ func (d *desktop) topBar(c *ui.Context, compact bool) {
 			} else if compact && len(crumbs) > 3 {
 				crumbs = []string{crumbs[0], "…", crumbs[len(crumbs)-1]}
 			}
-			chosen := len(crumbs) - 1
-			ui.Breadcrumbs(c, crumbs, &chosen).Label("Location").Tooltip(strings.Join(d.breadcrumbs(), " › ")).Grow(1).Shrink(1)
+			// The path is where the page is: Back, not a crumb, goes up it.
+			ui.Breadcrumbs(crumbs, func(int) {}).Label("Location").Tooltip(strings.Join(d.breadcrumbs(), " › ")).Style(style.Grow(1), style.Shrink(1))
 		} else {
-			ui.Spacer(c)
+			ui.Spacer()
 		}
 		if d.data.ReadAt.IsZero() {
 			return
@@ -225,47 +279,46 @@ func (d *desktop) topBar(c *ui.Context, compact bool) {
 		// items, the same list, and opens it.
 		if n := len(d.attention()) + d.openSetupSteps(); compact && d.route.Page != pageOverview && n > 0 {
 			text := plural(n, "item needs attention", "items need attention")
-			ui.Row(c).Shrink(0).Gap(5).Padding(4, sp2+2).Radius(radiusPill).Background(tk.ConflictSoft).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Label("Home: " + text).OnClick(func() { d.navigate(desktopRoute{Page: pageOverview}) }).Children(func() {
-				ico(c, icAlert, 12, tk.Conflict)
-				cut(ui.Text(c, text).FontSize(fsMeta).FontWeight(560).TextColor(tk.Conflict))
+			ui.Row().Style(style.NoShrink(true), style.Gap(5), style.Padding(4, sp2+2), style.Radius(radiusPill), style.Background(tk.ConflictSoft), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("Home: " + text).OnClick(act(func() { d.navigate(desktopRoute{Page: pageOverview}) })).Children(func() {
+				ico(icAlert, 12, tk.Conflict)
+				cut(ui.Text(text).Style(style.FontSize(fsMeta), style.FontWeight(560), style.TextColor(tk.Conflict)))
 			})
 		}
 		if d.err != nil {
-			pill(c, toneAttention, "Stale · read "+d.data.ReadAt.Local().Format("15:04:05"))
+			pill(toneAttention, "Stale · read "+d.data.ReadAt.Local().Format("15:04:05"))
 		} else if !compact {
-			subtle(c, "Read "+d.data.ReadAt.Local().Format("15:04:05")).Shrink(0)
+			subtle("Read " + d.data.ReadAt.Local().Format("15:04:05")).Style(style.NoShrink(true))
 		}
 		label := "Refresh"
 		if d.loading {
 			label = "Refreshing…"
 		}
-		iconButton(c, icSync, label, false).Shrink(0).Label("Refresh local view").Disabled(d.loading || d.syncState.backingUp).OnClick(func() {
+		iconButton(icSync, label, false).Style(style.NoShrink(true)).Label("Refresh local view").Disabled(d.loading || d.syncState.backingUp).OnClick(act(func() {
 			d.refresh()
 			if d.onProjectTab(projectCredentials) || d.onProjectTab(projectResources) {
 				d.refreshManagement()
 			}
-		})
+		}))
 	})
 }
 
-func (d *desktop) catalogState(c *ui.Context) {
-	d.readinessView(c)
+func (d *desktop) catalogState() {
+	d.readinessView()
 }
 
-func pageHeading(c *ui.Context, title, subtitle string) {
-	pageHeader(c, title, subtitle, nil)
+func pageHeading(title, subtitle string) {
+	pageHeader(title, subtitle, nil)
 }
 
-func metrics(c *ui.Context, children func()) {
-	card(c).FillWidth().Padding(sp3, sp4).Children(children)
+func metrics(children func()) {
+	card().Style(style.Width(style.Fill), style.Padding(sp3, sp4)).Children(children)
 }
 
-func metric(c *ui.Context, label, value string, action func()) {
-	ui.Column(c).Basis(0).Grow(1).Gap(4).Children(func() {
-		secondary(c, label)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, value).FontSize(fsStat).FontWeight(650).TextColor(tk.Text)
+func metric(label, value string, action func()) {
+	ui.Column().Style(style.Basis(0), style.Grow(1), style.Gap(4)).Children(func() {
+		secondary(label)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(value).Style(style.FontSize(fsStat), style.FontWeight(650), style.TextColor(tk.Text))
 			if action != nil {
 				action()
 			}

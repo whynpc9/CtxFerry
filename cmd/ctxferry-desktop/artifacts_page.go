@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -29,20 +30,20 @@ var artifactSubtitles = []string{
 	"Delete old versions of one Project. gc reclaims their blobs Workspace-wide.",
 }
 
-func (d *desktop) artifactsPage(c *ui.Context) {
+func (d *desktop) artifactsPage() {
 	r := d.route
 	section := min(max(r.Section, 0), len(artifactSections)-1)
-	pageHeader(c, "Artifacts", artifactSubtitles[section], nil)
-	ui.Row(c).Gap(sp3).AlignItems(ui.Center).Wrap().Children(func() {
+	pageHeader("Artifacts", artifactSubtitles[section], nil)
+	ui.Row().Style(style.Gap(sp3), style.Align(style.Center), style.Wrap(true)).Children(func() {
 		selected := section
-		sectionPicker(c, &selected, "Artifacts section", artifactSections, false, func() {
+		sectionPicker(&selected, "Artifacts section", artifactSections, false, func() {
 			project := r.ProjectID
 			d.navigate(desktopRoute{Page: pageArtifacts, Section: selected, ProjectID: project})
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if section != artifactsStore && section != artifactsRetention {
-			ui.Row(c).Width(240).Children(func() {
-				d.projectPicker(c, r.ProjectID, true, d.artifactsBusy(), func(id string) {
+			ui.Row().Style(style.Width(240)).Children(func() {
+				d.projectPicker(r.ProjectID, true, d.artifactsBusy(), func(id string) {
 					d.navigate(desktopRoute{Page: pageArtifacts, Section: section, ProjectID: id})
 				})
 			})
@@ -50,15 +51,15 @@ func (d *desktop) artifactsPage(c *ui.Context) {
 	})
 	switch section {
 	case artifactsLibrary:
-		d.libraryView(c, false)
+		d.libraryView(false)
 	case artifactsRuns:
-		d.runsView(c, false)
+		d.runsView(false)
 	case artifactsUploads:
-		d.uploadsView(c)
+		d.uploadsView()
 	case artifactsStore:
-		d.storeView(c)
+		d.storeView()
 	case artifactsRetention:
-		d.retentionView(c)
+		d.retentionView()
 	}
 }
 
@@ -180,44 +181,44 @@ func (d *desktop) selectArtifact(id string) {
 	d.route.RecordID = id
 }
 
-func (d *desktop) libraryView(c *ui.Context, embedded bool) {
+func (d *desktop) libraryView(embedded bool) {
 	a := &d.artifacts
 	idle := a.loading || a.busy
-	card(c).Padding(sp3, sp4).Children(func() {
-		ui.Row(c).FillWidth().Gap(sp3).Wrap().AlignItems(ui.End).Children(func() {
-			workPicker(c, "Kind", &a.kind, []string{allKinds, "report", "result", "trace", "fixture"}, idle, nil)
-			workPicker(c, "Storage", &a.state, []string{allStates, "In the store", "Queued", "This device only"}, idle, nil)
-			ui.Column(c).Grow(2).MinWidth(160).Gap(4).Children(func() {
-				ui.Text(c, "Name").TextColor(tk.Muted).FontSize(fsMeta)
-				ui.SearchField(c, &a.name).FillWidth().Label("Filter by name").Placeholder("Filter by name")
+	card().Style(style.Padding(sp3, sp4)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp3), style.Wrap(true), style.Align(style.End)).Children(func() {
+			workPicker("Kind", &a.kind, []string{allKinds, "report", "result", "trace", "fixture"}, idle, nil)
+			workPicker("Storage", &a.state, []string{allStates, "In the store", "Queued", "This device only"}, idle, nil)
+			ui.Column().Style(style.Grow(2), style.MinWidth(160), style.Gap(4)).Children(func() {
+				ui.Text("Name").Style(style.TextColor(tk.Muted), style.FontSize(fsMeta))
+				searchField(&a.name, "artifacts.name").Placeholder("Filter by name").Style(style.Width(style.Fill)).Label("Filter by name")
 			})
-			d.runPicker(c, idle)
+			d.runPicker(idle)
 		})
 	})
 	if a.deleted != nil {
-		d.deleteReceiptView(c, *a.deleted)
+		d.deleteReceiptView(*a.deleted)
 	}
 	switch {
 	case a.loading:
-		muted(c, "Reading artifacts…")
+		muted("Reading artifacts…")
 		return
 	case a.err != nil:
-		workMessage(c, "The artifact list could not be read", a.err)
-		ui.Button(c, "Retry").AlignSelf(ui.Start).OnClick(d.loadArtifacts)
+		workMessage("The artifact list could not be read", a.err)
+		ui.Button("Retry").Style(style.AlignSelf(style.Start)).OnClick(act(d.loadArtifacts))
 		return
 	case d.route.RecordID != "" && !slices.ContainsFunc(a.items, func(item app.Artifact) bool {
 		return item.ID == d.route.RecordID
 	}):
-		muted(c, "The selected artifact is unavailable in this Project scope.")
-		ui.Button(c, "Show available artifacts").AlignSelf(ui.Start).Disabled(a.busy).OnClick(func() {
+		muted("The selected artifact is unavailable in this Project scope.")
+		ui.Button("Show available artifacts").Style(style.AlignSelf(style.Start)).Disabled(a.busy).OnClick(act(func() {
 			d.selectArtifact("")
-		})
+		}))
 		return
 	case len(a.items) == 0:
 		if !embedded {
-			card(c).Children(func() {
-				cardHeader(c, icPackage, "No artifacts yet", "Agents and commands add reports, results, traces and fixtures from a Checkout. Open a Project's Runs & artifacts tab for its capture commands.", nil)
-				linkButton(c, "Open Projects", icArrowR).AlignSelf(ui.Start).OnClick(func() { d.navigateRoot(pageProjects) })
+			card().Children(func() {
+				cardHeader(icPackage, "No artifacts yet", "Agents and commands add reports, results, traces and fixtures from a Checkout. Open a Project's Runs & artifacts tab for its capture commands.", nil)
+				linkButton("Open Projects", icArrowR).Style(style.AlignSelf(style.Start)).OnClick(act(func() { d.navigateRoot(pageProjects) }))
 			})
 		}
 		return
@@ -225,12 +226,12 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 	a.revealSelected()
 	shown := a.visible()
 	if len(shown) == 0 {
-		card(c).Children(func() {
-			muted(c, "No artifacts match the current filters.")
-			ui.Button(c, "Clear filters").AlignSelf(ui.Start).OnClick(func() {
+		card().Children(func() {
+			muted("No artifacts match the current filters.")
+			ui.Button("Clear filters").Style(style.AlignSelf(style.Start)).OnClick(act(func() {
 				a.kind, a.state, a.name, a.run = allKinds, allStates, "", ""
 				d.route.Filter = ""
-			})
+			}))
 		})
 		return
 	}
@@ -245,37 +246,37 @@ func (d *desktop) libraryView(c *ui.Context, embedded bool) {
 		a.selected = shown[0].ID
 	}
 	item := shown[selected]
-	columns(c, false, 1.55, 1, func() { // compact keeps list and detail side by side (frame C3)
-		stack(c, sp3, func() {
-			card(c).Padding(0).Clip().Children(func() {
-				d.artifactTable(c, shown[:min(len(shown), a.limit)], selected)
+	columns(false, 1.55, 1, func() { // compact keeps list and detail side by side (frame C3)
+		stack(sp3, func() {
+			card().Style(style.Padding(0), style.Overflow(style.Clip)).Children(func() {
+				d.artifactTable(shown[:min(len(shown), a.limit)], selected)
 				more := len(shown) - min(len(shown), a.limit)
-				listFooter(c, fmt.Sprintf("%s · newest version first", plural(len(shown), "version", "versions")), func() {
+				listFooter(fmt.Sprintf("%s · newest version first", plural(len(shown), "version", "versions")), func() {
 					if more > 0 {
-						ui.Button(c, fmt.Sprintf("Show %d older", more)).OnClick(func() { a.limit = len(shown) })
+						ui.Button(fmt.Sprintf("Show %d older", more)).OnClick(act(func() { a.limit = len(shown) }))
 					}
 				})
 			})
-			d.artifactRun(c, item)
+			d.artifactRun(item)
 		})
 	}, func() {
 		if a.deleting == item.ID {
-			d.deleteReview(c, item)
+			d.deleteReview(item)
 		} else {
-			d.artifactInspector(c, item)
+			d.artifactInspector(item)
 		}
 	})
 }
 
 // artifactTable follows frame 15 with a version reference, metadata,
 // contents, storage and the page outcome with its reason.
-func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected int) {
+func (d *desktop) artifactTable(shown []app.Artifact, selected int) {
 	a := &d.artifacts
 	cols := []tcol{{head: "NAME"}, {head: "CONTENTS", width: 76}, {head: "STORAGE", width: 132}, {head: "PAGE", width: 132}}
 	if d.compact { // contents join the name line
 		cols = []tcol{{head: "NAME"}, {head: "STORAGE", width: 124}, {head: "PAGE", width: 120}}
 	}
-	table(c, cols, len(shown), selected, func(r int) string { return shown[r].Name + "@" + shortID(shown[r].ID) },
+	table(cols, len(shown), selected, func(r int) string { return shown[r].Name + "@" + shortID(shown[r].ID) },
 		func(r int) { d.selectArtifact(shown[r].ID) },
 		func(r, col int) {
 			item := shown[r]
@@ -284,11 +285,11 @@ func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected in
 			}
 			switch col {
 			case 0:
-				ico(c, kindIcon(item.Kind), 14, tk.Muted).Shrink(0)
-				ui.Column(c).Gap(1).MinWidth(0).Grow(1).Children(func() {
-					ui.Row(c).Gap(0).Wrap().AlignItems(ui.Baseline).Tooltip(item.Name + "@" + item.ID).Children(func() {
-						strong(c, item.Name).MinWidth(0).Multiline(true)
-						monoMuted(c, "@"+shortID(item.ID)).Shrink(0)
+				ico(kindIcon(item.Kind), 14, tk.Muted).Style(style.NoShrink(true))
+				ui.Column().Style(style.Gap(1), style.MinWidth(0), style.Grow(1)).Children(func() {
+					ui.Row().Style(style.Gap(0), style.Wrap(true), style.Align(style.Baseline)).Tooltip(item.Name + "@" + item.ID).Children(func() {
+						strong(item.Name).Style(style.MinWidth(0)).Multiline(true)
+						monoMuted("@" + shortID(item.ID)).Style(style.NoShrink(true))
 					})
 					meta := []string{item.Kind}
 					if item.Run != nil {
@@ -302,36 +303,36 @@ func (d *desktop) artifactTable(c *ui.Context, shown []app.Artifact, selected in
 					if d.compact {
 						meta = append(meta, artifactSize(item.Tree.Bytes))
 					}
-					muted(c, strings.Join(meta, " · ")).MinWidth(0).Multiline(true)
+					muted(strings.Join(meta, " · ")).Style(style.MinWidth(0)).Multiline(true)
 					if !d.compact {
-						muted(c, workTime(item.CreatedAt))
+						muted(workTime(item.CreatedAt))
 					}
 				})
 			case 1:
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, artifactSize(item.Tree.Bytes)).FontFeatures("tnum")
+				ui.Column().Style(style.Gap(1)).Children(func() {
+					ui.Text(artifactSize(item.Tree.Bytes)).Style(style.FontFeatures("tnum"))
 					files := strconv.Itoa(item.Tree.Files) + " files"
 					if item.Tree.Files == 1 {
 						files = "1 file"
 					}
-					ui.Text(c, files).FontSize(fsMeta).TextColor(tk.Muted)
+					ui.Text(files).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))
 				})
 			case 2:
-				chipState(c, item.State)
+				chipState(item.State)
 				if item.Error != "" {
-					ico(c, icAlert, 12, tk.Conflict).Tooltip(item.Error)
+					ico(icAlert, 12, tk.Conflict).Tooltip(item.Error)
 				}
 			case 3:
 				if item.URL != "" {
-					ico(c, icGlobe, 13, tk.Accent).Shrink(0)
-					ui.Text(c, hostedPageLive).FontSize(fsMeta).TextColor(tk.Accent)
+					ico(icGlobe, 13, tk.Accent).Style(style.NoShrink(true))
+					ui.Text(hostedPageLive).Style(style.FontSize(fsMeta), style.TextColor(tk.Accent))
 					return
 				}
 				icon, why := pageReason(item, d.evidence.store)
-				ico(c, icon, 13, tk.Muted).Shrink(0)
-				ui.Column(c).Gap(0).MinWidth(0).Tooltip(artifactPageNote(item, d.evidence.store)).Children(func() {
-					ui.Text(c, "No hosted page").FontSize(fsMeta).TextColor(tk.Muted)
-					cut(ui.Text(c, why).FontSize(fsMeta).TextColor(tk.Muted)).MinWidth(0)
+				ico(icon, 13, tk.Muted).Style(style.NoShrink(true))
+				ui.Column().Style(style.Gap(0), style.MinWidth(0)).Tooltip(artifactPageNote(item, d.evidence.store)).Children(func() {
+					ui.Text("No hosted page").Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))
+					cut(ui.Text(why).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))).Style(style.MinWidth(0))
 				})
 			}
 		})
@@ -375,32 +376,32 @@ func runTitle(run app.Run) string {
 
 // artifactRun is the run that produced the selected version, with a
 // cross-link to Runs.
-func (d *desktop) artifactRun(c *ui.Context, item app.Artifact) {
+func (d *desktop) artifactRun(item app.Artifact) {
 	run := item.Run
-	panel(c, icActivity, "Run", "", func() {
+	panel(icActivity, "Run", "", func() {
 		if run != nil {
-			linkButton(c, "Open in Runs", icArrowR).OnClick(func() {
+			linkButton("Open in Runs", icArrowR).OnClick(act(func() {
 				d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsRuns, ProjectID: d.route.ProjectID, RecordID: run.ID})
-			})
+			}))
 		}
 	}, func() {
 		switch {
 		case run == nil && item.RunID != "":
-			note(c, "The run is not yet on this device. It arrives with the next sync · "+shortID(item.RunID))
+			note("The run is not yet on this device. It arrives with the next sync · " + shortID(item.RunID))
 			return
 		case run == nil:
-			note(c, "Added outside a recorded run.")
+			note("Added outside a recorded run.")
 			return
 		}
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
-			strong(c, runTitle(*run))
-			chipRun(c, run.ExitCode)
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			strong(runTitle(*run))
+			chipRun(run.ExitCode)
 			if run.LocalOnly {
-				chipLocal(c)
+				chipLocal()
 			}
 		})
-		cut(mono(c, strings.Join(run.Command, " "))).Tooltip(strings.Join(run.Command, " "))
-		kvGrid(c, []kvRow{
+		cut(mono(strings.Join(run.Command, " "))).Tooltip(strings.Join(run.Command, " "))
+		kvGrid([]kvRow{
 			{k: "Finished", v: workTime(run.FinishedAt) + runDuration(*run)},
 			{k: "Device", v: d.deviceLabel(run.DeviceID, run.Device)},
 			{k: "Variant", v: runVariant(run.Variant)},
@@ -418,29 +419,29 @@ func (d *desktop) deviceLabel(id, name string) string {
 	return shortID(id)
 }
 
-func (d *desktop) artifactInspector(c *ui.Context, item app.Artifact) {
+func (d *desktop) artifactInspector(item app.Artifact) {
 	a := &d.artifacts
-	card(c).Children(func() {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ico(c, kindIcon(item.Kind), 16, tk.Muted)
-			verLabel(c, item.Name, item.ID)
-			ui.Spacer(c)
-			kindTag(c, item.Kind)
+	card().Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			ico(kindIcon(item.Kind), 16, tk.Muted)
+			verLabel(item.Name, item.ID)
+			ui.Spacer()
+			kindTag(item.Kind)
 		})
-		ui.Row(c).Gap(sp2).Wrap().Children(func() {
-			chipState(c, item.State)
+		ui.Row().Style(style.Gap(sp2), style.Wrap(true)).Children(func() {
+			chipState(item.State)
 			if item.Encrypted {
-				chipEnc(c)
+				chipEnc()
 			}
 			if item.URL != "" {
-				chipPage(c)
+				chipPage()
 			}
 		})
 		if item.Summary != "" {
-			body(c, item.Summary)
+			body(item.Summary)
 		}
 		if why := artifactPageNote(item, d.evidence.store); why != "" {
-			note(c, why)
+			note(why)
 		}
 		if item.URL != "" {
 			// Who can read the page, with the evidence behind the claim.
@@ -449,37 +450,37 @@ func (d *desktop) artifactInspector(c *ui.Context, item app.Artifact) {
 			if site.State != "" {
 				check = site.State + ", " + workTime(site.CheckedAt)
 			}
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
-				muted(c, "Readable by anyone the site's Access policy admits.")
-				chip(c, siteTone(site.State), icShield, "Last site check: "+check)
+			ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				muted("Readable by anyone the site's Access policy admits.")
+				chip(siteTone(site.State), icShield, "Last site check: "+check)
 			})
 		}
 		if a.actionErr != nil {
-			workMessage(c, "The operation did not complete", a.actionErr)
+			workMessage("The operation did not complete", a.actionErr)
 		}
 		if a.warning != "" {
-			toneNote(c, toneAttention, "Completed with a warning", a.warning)
+			toneNote(toneAttention, "Completed with a warning", a.warning)
 		}
 		if a.done != "" {
-			toneNote(c, toneOk, "", a.done)
+			toneNote(toneOk, "", a.done)
 		}
 		if item.URL != "" {
-			ui.PrimaryButton(c, "Open in browser").FillWidth().Disabled(a.busy).OnClick(func() { d.openArtifact(item, false) })
+			ui.PrimaryButton("Open in browser").Style(style.Width(style.Fill)).Disabled(a.busy).OnClick(act(func() { d.openArtifact(item, false) }))
 		}
 		if item.Entry != "" || item.Kind == "result" {
-			ui.Button(c, "Open local copy").FillWidth().Disabled(a.busy).OnClick(func() { d.openArtifact(item, true) })
+			ui.Button("Open local copy").Style(style.Width(style.Fill)).Disabled(a.busy).OnClick(act(func() { d.openArtifact(item, true) }))
 		}
-		ui.Button(c, "Download to a new folder…").FillWidth().Disabled(a.busy || d.window == nil).OnClick(func() { d.pullArtifact(item) })
+		ui.Button("Download to a new folder…").Style(style.Width(style.Fill)).Disabled(a.busy || d.window == nil).OnClick(act(func() { d.pullArtifact(item) }))
 		if item.State == "queued" {
-			ui.Button(c, "Upload now").FillWidth().Disabled(a.busy).OnClick(func() { d.retryUpload(item) })
+			ui.Button("Upload now").Style(style.Width(style.Fill)).Disabled(a.busy).OnClick(act(func() { d.retryUpload(item) }))
 		}
 		if item.State == "local" {
-			linkButton(c, "Review the upload in Uploads", icArrowR).OnClick(func() {
+			linkButton("Review the upload in Uploads", icArrowR).OnClick(act(func() {
 				d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsUploads, ProjectID: d.route.ProjectID, RecordID: item.ID})
-			})
+			}))
 		}
 		if a.busy {
-			muted(c, "Working…")
+			muted("Working…")
 		}
 		rows := []kvRow{
 			{k: "Project", v: valueOr(a.projects[item.ProjectID], shortID(item.ProjectID))},
@@ -490,17 +491,17 @@ func (d *desktop) artifactInspector(c *ui.Context, item app.Artifact) {
 		if item.Entry != "" {
 			rows = append(rows, kvRow{k: "Entry page", v: item.Entry, mono: true})
 		}
-		kvGrid(c, rows)
+		kvGrid(rows)
 		if item.URL != "" {
-			workDetail(c, "Hosted page", item.URL)
+			workDetail("Hosted page", item.URL)
 		}
 		if item.Error != "" {
-			workDetail(c, "Last upload error", item.Error)
+			workDetail("Last upload error", item.Error)
 		}
-		ui.Divider(c)
-		ui.Button(c, "Delete this version…").Disabled(a.busy).AlignSelf(ui.Start).OnClick(func() {
+		ui.Divider()
+		ui.Button("Delete this version…").Disabled(a.busy).Style(style.AlignSelf(style.Start)).OnClick(act(func() {
 			a.deleting, a.deleted, a.actionErr, a.done, a.warning = item.ID, nil, nil, "", ""
-		})
+		}))
 	})
 }
 
@@ -601,7 +602,7 @@ func pushOutcome(result app.ArtifactPushResult) (done, warning string, err error
 	return strings.Join(parts, "\n"), strings.Join(result.Warnings, " "), nil
 }
 
-func (d *desktop) deleteReview(c *ui.Context, item app.Artifact) {
+func (d *desktop) deleteReview(item app.Artifact) {
 	a := &d.artifacts
 	effects := []effect{
 		{t: toneBlocked, target: "Catalog record", detail: item.Name + "@" + shortID(item.ID) + " is deleted on every device once the deletion syncs."},
@@ -612,11 +613,11 @@ func (d *desktop) deleteReview(c *ui.Context, item app.Artifact) {
 		effects = append(effects, effect{t: toneNeutral, target: "Hosted page", detail: "None to remove."})
 	}
 	effects = append(effects, effect{t: toneNeutral, target: "Blobs", detail: "Become garbage. ctxferry artifact gc reclaims them after a sync round."})
-	previewPanelWith(c, "Delete "+item.Name+"@"+shortID(item.ID), "Cannot be undone", effects, nil, func() {
+	previewPanelWith("Delete "+item.Name+"@"+shortID(item.ID), "Cannot be undone", effects, nil, func() {
 		if a.actionErr != nil {
-			workMessage(c, "The version was not deleted", a.actionErr)
+			workMessage("The version was not deleted", a.actionErr)
 		}
-		reviewFooter(c, "Cancel keeps the version and its pages.", "Cancel", "Delete this version", a.busy,
+		reviewFooter("Cancel keeps the version and its pages.", "Cancel", "Delete this version", a.busy,
 			func() { a.deleting = "" }, func() { d.deleteArtifact(item) })
 	}, effectRows)
 }
@@ -652,29 +653,29 @@ func (d *desktop) reloadArtifactViews() {
 
 // deleteReceiptView reports the catalog deletion and the site cleanup as
 // two outcomes. Pages that could not be removed stay reachable until gc.
-func (d *desktop) deleteReceiptView(c *ui.Context, r deleteReceipt) {
+func (d *desktop) deleteReceiptView(r deleteReceipt) {
 	t := toneOk
 	if r.warning != "" {
 		t = toneAttention
 	}
-	card(c).Children(func() {
-		receiptOverline(c, t, "Deleted "+r.at.Local().Format("15:04:05"))
-		strong(c, r.item.Name+"@"+shortID(r.item.ID))
-		facts(c, func() {
-			fact(c, "Catalog record", func() { pill(c, toneOk, "Deleted") }, "Waits for publication like any shared write.")
+	card().Children(func() {
+		receiptOverline(t, "Deleted "+r.at.Local().Format("15:04:05"))
+		strong(r.item.Name + "@" + shortID(r.item.ID))
+		facts(func() {
+			fact("Catalog record", func() { pill(toneOk, "Deleted") }, "Waits for publication like any shared write.")
 			switch {
 			case r.item.URL == "":
-				fact(c, "Hosted page", func() { pill(c, toneNeutral, "None") }, "The version had no page.")
+				fact("Hosted page", func() { pill(toneNeutral, "None") }, "The version had no page.")
 			case r.warning != "":
-				fact(c, "Hosted page", func() { pill(c, toneAttention, "Not removed") }, r.warning+" The pages stay reachable until a later gc removes them.")
+				fact("Hosted page", func() { pill(toneAttention, "Not removed") }, r.warning+" The pages stay reachable until a later gc removes them.")
 			default:
-				fact(c, "Hosted page", func() { pill(c, toneOk, "Removed") }, "")
+				fact("Hosted page", func() { pill(toneOk, "Removed") }, "")
 			}
-			fact(c, "Blobs", func() { pill(c, toneNeutral, "Garbage") }, "Reclaimed by gc after a sync round.")
+			fact("Blobs", func() { pill(toneNeutral, "Garbage") }, "Reclaimed by gc after a sync round.")
 		})
-		d.commandBlock(c, desktopCommand(d.core.DataDir, "artifact", "gc", "--dry-run"), r.warning != "")
-		muted(c, "gc runs a sync round first, so it stays in the terminal. --dry-run reports totals only; the page status above stays as reported until gc runs.")
-		ui.Button(c, "Dismiss").AlignSelf(ui.Start).OnClick(func() { d.artifacts.deleted = nil })
+		d.commandBlock(desktopCommand(d.core.DataDir, "artifact", "gc", "--dry-run"), r.warning != "")
+		muted("gc runs a sync round first, so it stays in the terminal. --dry-run reports totals only; the page status above stays as reported until gc runs.")
+		ui.Button("Dismiss").Style(style.AlignSelf(style.Start)).OnClick(act(func() { d.artifacts.deleted = nil }))
 	})
 }
 
@@ -733,17 +734,17 @@ func runDuration(run app.Run) string {
 
 // columns lays out a list and its inspector side by side, or stacked in
 // the compact window.
-func columns(c *ui.Context, compact bool, left, right float32, list, inspector func()) {
+func columns(compact bool, left, right float32, list, inspector func()) {
 	if compact {
-		stack(c, sp3, func() {
+		stack(sp3, func() {
 			inspector()
 			list()
 		})
 		return
 	}
-	split(c, left, right, func() {
-		stack(c, sp3, list)
-		stack(c, sp3, inspector)
+	split(left, right, func() {
+		stack(sp3, list)
+		stack(sp3, inspector)
 	})
 }
 
@@ -751,7 +752,7 @@ const allRuns = "All runs"
 
 // runPicker filters the Library by the run that produced a version. The
 // choice is part of the route, so Run → Library and Back keep it.
-func (d *desktop) runPicker(c *ui.Context, disabled bool) {
+func (d *desktop) runPicker(disabled bool) {
 	a := &d.artifacts
 	choices, ids := []string{allRuns}, map[string]string{allRuns: ""}
 	seen := map[string]bool{}
@@ -773,7 +774,7 @@ func (d *desktop) runPicker(c *ui.Context, disabled bool) {
 		label := d.runLabelByID(a.run) + " · " + shortID(a.run)
 		choices, ids[label], a.runPick = append(choices, label), a.run, label
 	}
-	workPicker(c, "Run", &a.runPick, choices, disabled, func() {
+	workPicker("Run", &a.runPick, choices, disabled, func() {
 		a.run = ids[a.runPick]
 		d.route.Filter = a.run
 	})

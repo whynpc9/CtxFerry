@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,7 +52,7 @@ type desktopRoute struct {
 	Section                   int
 }
 
-var desktopPages = map[string]func(*desktop, *ui.Context){}
+var desktopPages = map[string]func(*desktop){}
 
 func init() {
 	desktopPages[pageOverview] = (*desktop).overview
@@ -249,28 +250,28 @@ func (d *desktop) navBadge(page string, counts map[string]int) (int, tone) {
 	return n, toneAttention
 }
 
-func (d *desktop) sidebar(c *ui.Context) {
+func (d *desktop) sidebar() {
 	selected := primaryPage(d.route.Page)
 	previous := selected
 	counts := d.attentionByPage()
-	ui.Sidebar(c, &selected, func() {
-		ui.SidebarSection(c, "", nil, func() {
+	ui.Sidebar(bindValue(&selected), func() {
+		ui.SidebarSection("", nil, func() {
 			for _, item := range navItems {
-				entry := ui.SidebarItem(c, item.page, item.icon, item.title).Disabled(d.data.ReadAt.IsZero())
+				entry := ui.SidebarItem(item.page, item.icon, item.title).Disabled(d.data.ReadAt.IsZero())
 				if previous == item.page {
-					entry.BorderWidth(0, 0, 0, 3).BorderColor(tk.Accent)
+					entry.Style(s.BorderWidth(0, 0, 0, 3), s.BorderColor(tk.Accent))
 				}
 				if n, t := d.navBadge(item.page, counts); n > 0 {
 					strongC, soft := t.colors()
 					label := fmt.Sprintf("%s: %s", item.title, plural(n, "item needs attention", "items need attention"))
 					entry.Children(func() {
-						ui.Badge(c, fmt.Sprint(n)).Background(soft).TextColor(strongC).Label(label).Tooltip(label)
+						ui.Badge(fmt.Sprint(n)).Style(s.Background(soft), s.TextColor(strongC)).Label(label).Tooltip(label)
 					})
 				}
-				if entry.Clicked() {
+				entry.OnClick(act(func() {
 					d.navigateRoot(item.page)
-				}
+				}))
 			}
 		})
-	}).Grow(1).FillWidth().Padding(0, sp2)
+	}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(0, sp2))
 }

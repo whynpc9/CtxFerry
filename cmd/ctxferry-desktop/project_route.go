@@ -2,15 +2,13 @@ package main
 
 import (
 	"context"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func init() {
 	desktopPages[pageProjects] = (*desktop).projectsView
 }
 
-func (d *desktop) projectsView(c *ui.Context) {
+func (d *desktop) projectsView() {
 	p := &d.project
 	p.host = d
 	if p.run == nil {
@@ -43,7 +41,7 @@ func (d *desktop) projectsView(c *ui.Context) {
 		p.refresh()
 	}
 	d.applyProjectRoute()
-	p.view(c)
+	p.view()
 }
 
 // applyProjectRoute selects the route's Project, Checkout and tab once the
@@ -84,26 +82,26 @@ func (d *desktop) applyProjectRoute() {
 
 // projectTab renders the tabs whose views the desktop shares with other
 // destinations, scoped to this Project.
-func (d *desktop) projectTab(c *ui.Context, tab int) {
+func (d *desktop) projectTab(tab int) {
 	id := d.project.target.ProjectID
 	switch tab {
 	case projectResources:
-		d.fleetTab(c)
+		d.fleetTab()
 	case projectCredentials:
-		d.secretsTab(c)
+		d.secretsTab()
 	case projectSkills:
 		if d.skills.project != id {
 			d.setSkillProject(id)
 		}
-		d.skillsPage(c)
+		d.skillsPage()
 	case projectRuns:
-		d.projectRunsTab(c, id)
+		d.projectRunsTab(id)
 	}
 }
 
 // projectRunsTab is the Library and Runs filtered to this Project, with the
 // capture handoffs in the selected Checkout.
-func (d *desktop) projectRunsTab(c *ui.Context, id string) {
+func (d *desktop) projectRunsTab(id string) {
 	if d.artifacts.project != id || d.runs.project != id {
 		d.enterLibrary(id, d.route.Filter, d.route.RecordID, false)
 		d.enterRuns(id, "", false)
@@ -111,13 +109,13 @@ func (d *desktop) projectRunsTab(c *ui.Context, id string) {
 	a, r := &d.artifacts, &d.runs
 	empty := a.loaded && r.loaded && a.err == nil && r.err == nil && len(a.items) == 0 && len(r.runs) == 0
 	if empty {
-		d.runHandoffIn(c, id, d.project.checkoutPath(), "Nothing captured yet",
+		d.runHandoffIn(id, d.project.checkoutPath(), "Nothing captured yet",
 			"Runs and artifacts appear here after a command or an agent captures them. The desktop never runs a Project's commands.")
 		return
 	}
-	sectionLabel(c, "RUNS", nil)
-	d.runsView(c, true)
-	sectionLabel(c, "ARTIFACTS", nil)
-	d.libraryView(c, true)
-	d.runHandoffIn(c, id, d.project.checkoutPath(), "Capture more", "Run these in a terminal, in the selected Checkout.")
+	sectionLabel("RUNS", nil)
+	d.runsView(true)
+	sectionLabel("ARTIFACTS", nil)
+	d.libraryView(true)
+	d.runHandoffIn(id, d.project.checkoutPath(), "Capture more", "Run these in a terminal, in the selected Checkout.")
 }

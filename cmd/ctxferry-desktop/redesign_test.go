@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
@@ -29,9 +28,9 @@ func TestCompactBackupReviewAndWrite(t *testing.T) {
 		update:    func(f func()) { updates <- f },
 	}
 	d.reviewBackup()
-	window := ui.NewTester(d.view, 1024, 680)
-	window.Frame()
-	control, ok := window.Access("Write backup")
+	window := newTester(t, d.view, 1024, 680)
+	redraw(window)
+	control, ok := window.AccessNamed("Write backup")
 	if !ok {
 		t.Fatal("compact Write backup is not pinned")
 	}
@@ -47,7 +46,7 @@ func TestCompactBackupReviewAndWrite(t *testing.T) {
 	select {
 	case update := <-updates:
 		update()
-		window.Frame()
+		redraw(window)
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for backup")
 	}
@@ -60,7 +59,7 @@ func TestCompactBackupReviewAndWrite(t *testing.T) {
 	if !d.syncState.backup.IncludesLocalOnly || !strings.Contains(d.syncState.backup.Boundary, "Skill installation receipts") {
 		t.Fatalf("backup scope or exclusions: %+v", d.syncState.backup)
 	}
-	if _, ok := window.Access("Backup written"); !ok {
+	if _, ok := window.AccessNamed("Backup written"); !ok {
 		t.Fatal("backup receipt is missing")
 	}
 }
@@ -69,11 +68,11 @@ func TestBackupLocksUncertainPublication(t *testing.T) {
 	d := desktop{route: desktopRoute{Page: pageSync}, syncState: syncPageState{tab: syncBackupTab}, data: app.DesktopSnapshot{
 		ReadAt: time.Now(), PublicationPending: true,
 	}}
-	window := ui.NewTester(d.view, 1024, 680)
-	if _, ok := window.Access("Backup is temporarily locked"); !ok {
+	window := newTester(t, d.view, 1024, 680)
+	if _, ok := window.AccessNamed("Backup is temporarily locked"); !ok {
 		t.Fatal("uncertain publication did not lock Backup")
 	}
-	if _, ok := window.Access("Write backup"); ok {
+	if _, ok := window.AccessNamed("Write backup"); ok {
 		t.Fatal("uncertain publication exposed a backup write")
 	}
 }

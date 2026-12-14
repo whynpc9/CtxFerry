@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
@@ -53,22 +52,22 @@ func TestLibraryWaitsForTheRoutedVersion(t *testing.T) {
 		items: []app.Artifact{prior}, selected: target.ID, reveal: target.ID,
 		kind: allKinds, state: allStates, limit: 12, loading: true, loaded: true,
 	}}
-	window := ui.NewTester(func(c *ui.Context) { d.libraryView(c, false) }, 1280, 900)
-	if _, ok := window.Access("Delete this version…"); ok || d.artifacts.selected != target.ID {
+	window := newTester(t, revised(func() { d.libraryView(false) }), 1280, 900)
+	if _, ok := window.AccessNamed("Delete this version…"); ok || d.artifacts.selected != target.ID {
 		t.Fatal("Library exposed an action or changed selection before loading the routed version")
 	}
 	d.artifacts.items, d.artifacts.loading = []app.Artifact{other, target}, false
-	window.Frame()
+	redraw(window)
 	if d.artifacts.selected != target.ID {
 		t.Fatalf("Library selected %q, want %q", d.artifacts.selected, target.ID)
 	}
 	d.route.RecordID = target.ID
 	d.artifacts.items = []app.Artifact{other}
-	window.Frame()
-	if _, ok := window.Access("Show available artifacts"); !ok {
+	redraw(window)
+	if _, ok := window.AccessNamed("Show available artifacts"); !ok {
 		t.Fatal("missing the unavailable artifact state")
 	}
-	if _, ok := window.Access("Delete this version…"); ok {
+	if _, ok := window.AccessNamed("Delete this version…"); ok {
 		t.Fatal("the missing target exposed another version's delete action")
 	}
 }

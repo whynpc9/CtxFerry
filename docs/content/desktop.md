@@ -8,7 +8,7 @@ CtxFerry desktop opens the same local Workspace as the CLI, using native MyGo wi
 
 ## Start the app
 
-Use a desktop session supported by MyGo Native UI and a Go toolchain compatible with `cmd/ctxferry-desktop/go.mod`:
+Use a desktop session supported by MyGo Native UI and a Go toolchain compatible with `cmd/ctxferry-desktop/go.mod`. On Linux and WSL, MyGo 1.0 needs GTK 4.14 or later (`libgtk-4-1` on Debian and Ubuntu):
 
 ```sh
 cd cmd/ctxferry-desktop

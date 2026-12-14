@@ -15,7 +15,7 @@ func clickProjectTab(t *testing.T, window *ui.Tester, name string) {
 	for _, control := range window.AccessAll() {
 		if (control.Segment || control.Role == ui.RoleTab) && control.Name == name {
 			box := control.Bounds
-			window.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+			window.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 			return
 		}
 	}
@@ -55,7 +55,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		project: projectPage{
 			core: core, ctx: ctx, run: func(work func() func()) { work()() },
 		}}
-	window := ui.NewTester(d.view, 1280, 1400)
+	window := newTester(t, d.view, 1280, 1400)
 	click := func(label string) {
 		t.Helper()
 		if err := window.Click(label); err != nil {
@@ -64,7 +64,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	}
 	access := func(label string) {
 		t.Helper()
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Fatalf("missing %q", label)
 		}
 	}
@@ -96,10 +96,10 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	// A variant selected only with --variant needs a first entry to exist.
 	click("New variant…")
 	d.project.editor.variant = "ci"
-	window.Frame()
+	redraw(window)
 	access("A variant needs branch patterns or at least one entry; one with neither is removed.")
 	d.project.editor.entry, d.project.editor.template = "LOG", "trace"
-	window.Frame()
+	redraw(window)
 	click("Review change")
 	access("Not set → trace")
 	click("Create variant ci")
@@ -114,7 +114,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.project.editor.input = "debug"
-	window.Frame()
+	redraw(window)
 	click("Review change")
 	click("Save to base env")
 	access("This changed on another device or in the CLI since you opened it. Cancel, check the current value, and edit again. (revision-conflict)")
@@ -130,7 +130,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 		t.Fatalf("overlay editor read %q", d.project.overlay.body)
 	}
 	d.project.overlay.body = "Prefer table-driven tests.\nRun go vet first."
-	window.Frame()
+	redraw(window)
 	click("Review change")
 	access("Body replaced · 1 line → 2 lines")
 	click("Save overlay")
@@ -147,7 +147,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	}
 
 	clickProjectTab(t, window, "Resources")
-	if _, ok := window.Access("Saved locally"); ok {
+	if _, ok := window.AccessNamed("Saved locally"); ok {
 		t.Fatal("the Context save notice is still shown on Resources")
 	}
 	clickProjectTab(t, window, "Context")
@@ -159,7 +159,7 @@ func TestProjectEnvRemovalThroughNativeView(t *testing.T) {
 	}
 	click("New overlay document…")
 	d.project.overlay.name, d.project.overlay.body = "runbook", "Overlay text."
-	window.Frame()
+	redraw(window)
 	click("Review change")
 	click("Save overlay")
 	access("A document with this name already exists in this scope, possibly a reference document. Choose another name, or open that document to edit it. (document-exists)")
@@ -189,8 +189,8 @@ func TestProjectTabsRenderInPlace(t *testing.T) {
 			core: core, ctx: ctx, run: func(work func() func()) { work()() },
 		},
 	}
-	window := ui.NewTester(d.view, 1280, 900)
-	if _, ok := window.Access("sample"); !ok {
+	window := newTester(t, d.view, 1280, 900)
+	if _, ok := window.AccessNamed("sample"); !ok {
 		t.Fatal("project route did not open the requested Project")
 	}
 	for i, tab := range projectTabs {
@@ -199,7 +199,7 @@ func TestProjectTabsRenderInPlace(t *testing.T) {
 			t.Fatalf("%s: route %+v origins %v", tab, d.route, d.origins)
 		}
 	}
-	if _, ok := window.Access("Catalog"); ok {
+	if _, ok := window.AccessNamed("Catalog"); ok {
 		t.Fatal("Catalog is still reachable")
 	}
 }
@@ -222,15 +222,15 @@ func TestAutoExecRuleThroughReview(t *testing.T) {
 	}
 	d := desktop{core: core, data: snap, route: desktopRoute{Page: pageProjects, ProjectID: bound.Project.ID, Section: projectEnv},
 		project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }}}
-	w := ui.NewTester(d.view, 1280, 1800)
+	w := newTester(t, d.view, 1280, 1800)
 	if err := w.Click("Add rule…"); err != nil {
 		t.Fatal(err)
 	}
-	box, ok := w.Access("Program and leading arguments")
+	box, ok := w.AccessNamed("Program and leading arguments")
 	if !ok {
 		t.Fatal("missing the rule field")
 	}
-	w.ClickAt(box.Bounds.X+5, box.Bounds.Y+box.Bounds.H/2)
+	w.ClickAt(ui.Point{X: box.Bounds.X + 5, Y: box.Bounds.Y + box.Bounds.H/2})
 	w.Type("/usr/bin/go test")
 	if err := w.Click("Review"); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestAutoExecRuleThroughReview(t *testing.T) {
 		t.Fatal("a path was not refused before review")
 	}
 	d.project.rule.input = "dotnet test"
-	w.Frame()
+	redraw(w)
 	if err := w.Click("Review"); err != nil {
 		t.Fatal(err)
 	}
