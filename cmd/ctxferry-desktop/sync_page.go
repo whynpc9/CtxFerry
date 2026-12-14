@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -28,11 +29,10 @@ const (
 type syncPageState struct {
 	tab           int
 	filter        int
-	list          ui.ListState
 	selected      int
 	returnRoute   desktopRoute
 	restoreRecord string
-	scroll        ui.ScrollState
+	scroll        *ui.ScrollState
 
 	checking   bool
 	remote     remoteObservation
@@ -63,49 +63,48 @@ type remoteObservation struct {
 func (s *syncPageState) setFilter(filter queueFilter) {
 	if s.filter != int(filter) {
 		s.filter = int(filter)
-		s.list = ui.ListState{}
 		s.selected = 0
 	}
 }
 
-func (d *desktop) syncPage(c *ui.Context) {
+func (d *desktop) syncPage() {
 	state := &d.syncState
-	pageHeader(c, "Sync", "Repository evidence, local publication state and recovery.", func() { d.syncSummary(c) })
+	pageHeader("Sync", "Repository evidence, local publication state and recovery.", func() { d.syncSummary() })
 	if d.data.SyncErr != nil {
-		banner(c, toneBlocked, "Local sync records are unavailable", "Run ctxferry doctor, then Refresh. Other local Project data remains available.", nil)
+		banner(toneBlocked, "Local sync records are unavailable", "Run ctxferry doctor, then Refresh. Other local Project data remains available.", nil)
 	} else if message := syncProblem(d.data.LastOutcome); message != "" {
-		banner(c, toneAttention, "Repository attention", message, nil)
+		banner(toneAttention, "Repository attention", message, nil)
 	}
 	queueLabel := "Queue"
 	if d.data.SyncErr == nil {
 		queueLabel = fmt.Sprintf("Queue · %d", len(d.data.Queue))
 	}
 	previous := state.tab
-	ui.Tabs(c, &state.tab, "Repository", queueLabel, "Backup").Label("Sync sections")
+	ui.Tabs(bindValue(&state.tab), "Repository", queueLabel, "Backup").Label("Sync sections")
 	if previous != state.tab {
-		state.scroll = ui.ScrollState{}
+		state.scroll = nil
 	}
 	switch state.tab {
 	case syncQueueTab:
 		if d.data.SyncErr == nil {
-			d.queue(c)
+			d.queue()
 		}
 	case syncBackupTab:
-		d.backupPage(c)
+		d.backupPage()
 	default:
-		d.repository(c)
+		d.repository()
 	}
 }
 
-func (d *desktop) queue(c *ui.Context) {
+func (d *desktop) queue() {
 	state := &d.syncState
 	previous := state.filter
-	ui.Row(c).FillWidth().Gap(sp2).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
-			section(c, "Publication queue")
-			muted(c, "Waiting means pending with neither a conflict nor a blocked-only flag. Each stable record ID appears once.")
+	ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+			section("Publication queue")
+			muted("Waiting means pending with neither a conflict nor a blocked-only flag. Each stable record ID appears once.")
 		})
-		ui.Segmented(c.Key("queue-filter"), &state.filter, "All", "Conflicts", "Blocked", "Waiting").Label("Queue filter")
+		ui.Segmented(bindValue(&state.filter), "All", "Conflicts", "Blocked", "Waiting").Key("queue-filter").Label("Queue filter")
 	})
 	if previous != state.filter {
 		filter := state.filter
@@ -120,35 +119,34 @@ func (d *desktop) queue(c *ui.Context) {
 				break
 			}
 		}
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			scopeBar(c, []scopeItem{{label: "Project", value: name, id: d.route.ProjectID, icon: icFolder}}, nil).Grow(1)
-			ui.Button(c, "Clear Project filter").OnClick(func() {
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			scopeBar([]scopeItem{{label: "Project", value: name, id: d.route.ProjectID, icon: icFolder}}, nil).Style(style.Grow(1))
+			ui.Button("Clear Project filter").OnClick(act(func() {
 				d.route.ProjectID = ""
-				state.list, state.selected = ui.ListState{}, 0
-			})
+				state.selected = 0
+			}))
 		})
 	}
 	rows := d.filteredQueue()
 	restore := state.restoreRecord
 	state.restoreRecord = ""
 	if len(rows) == 0 {
-		card(c).Children(func() {
-			cardHeader(c, icInbox, "No records in this view", "", nil)
+		card().Children(func() {
+			cardHeader(icInbox, "No records in this view", "", nil)
 			switch {
 			case len(d.data.Queue) == 0:
-				muted(c, "The Workspace queue is empty: there are no waiting, conflicted or blocked records.")
+				muted("The Workspace queue is empty: there are no waiting, conflicted or blocked records.")
 			case state.filter == int(queueConflicts):
-				muted(c, "No active conflicts match this filter. The last resolution receipt remains separate from publication evidence.")
+				muted("No active conflicts match this filter. The last resolution receipt remains separate from publication evidence.")
 			default:
-				muted(c, "No records match this filter. Choose All to inspect the complete local queue.")
+				muted("No records match this filter. Choose All to inspect the complete local queue.")
 			}
 			if state.filter != int(queueAll) {
-				ui.Button(c, "Show all records").AlignSelf(ui.Start).OnClick(func() { state.setFilter(queueAll) })
+				ui.Button("Show all records").Style(style.AlignSelf(style.Start)).OnClick(act(func() { state.setFilter(queueAll) }))
 			}
 		})
 		return
 	}
-	state.list.Selected = &state.selected
 	if restore != "" {
 		for i, row := range rows {
 			if row.ID == restore {
@@ -157,27 +155,26 @@ func (d *desktop) queue(c *ui.Context) {
 			}
 		}
 	}
-	state.list.RowHeight = 34
-	state.list.Key = func(row int) any { return rows[row].ID }
-	state.list.Label = func(row int) string { return recordName(rows[row]) }
-	managementColumns(c, func() {
-		card(c).Padding(0).Clip().Children(func() {
+	managementColumns(func() {
+		card().Style(style.Padding(0), style.Overflow(style.Clip)).Children(func() {
 			columns := []ui.TableColumn{{Title: "Record"}, {Title: "Project", Width: 130}, {Title: "State", Width: 92}}
-			ui.Table(c.Key("sync-queue"), &state.list, columns, len(rows), func(row, col int) {
-				r := rows[row]
-				ui.Text(c, []string{recordName(r), valueOr(r.Project, "—"), recordState(r)}[col]).NoWrap()
-			}).Label("Sync record queue").Grow(1).Height(tableHeight(len(rows)))
-			listFooter(c, fmt.Sprintf("Showing %d of %d · stable record IDs", len(rows), len(rows)), nil)
+			key := func(r app.DesktopQueueRecord) string { return r.ID }
+			table := ui.Table(rows, key, columns, func(r app.DesktopQueueRecord, col int) {
+				ui.Text([]string{recordName(r), valueOr(r.Project, "—"), recordState(r)}[col]).Style(style.NoWrap(true))
+			}).Select(bindIndex(&state.selected, rows, key, nil)).RowHeight(34).RowLabel(recordName).
+				Label("Sync record queue")
+			table.Key("sync-queue").Style(style.Grow(1), style.Height(tableHeight(len(rows))))
+			if restore != "" {
+				table.AutoFocus()
+			}
+			listFooter(fmt.Sprintf("Showing %d of %d · stable record IDs", len(rows), len(rows)), nil)
 		})
-		if restore != "" {
-			state.list.Focus(c)
-		}
 	}, func() {
 		if state.selected < 0 || state.selected >= len(rows) {
-			card(c).Children(func() { muted(c, "Select a record to inspect its local evidence.") })
+			card().Children(func() { muted("Select a record to inspect its local evidence.") })
 			return
 		}
-		d.queueInspector(c, rows[state.selected])
+		d.queueInspector(rows[state.selected])
 	})
 }
 
@@ -206,15 +203,15 @@ func (d *desktop) filteredQueue() []app.DesktopQueueRecord {
 	return rows
 }
 
-func (d *desktop) queueInspector(c *ui.Context, r app.DesktopQueueRecord) {
+func (d *desktop) queueInspector(r app.DesktopQueueRecord) {
 	t := tonePending
 	if r.Conflict {
 		t = toneConflict
 	} else if r.Blocked {
 		t = toneBlocked
 	}
-	card(c).Children(func() {
-		cardHeader(c, t.icon(), recordName(r), valueOr(r.Kind, "Shared record"), func() { pill(c, t, recordState(r)) })
+	card().Children(func() {
+		cardHeader(t.icon(), recordName(r), valueOr(r.Kind, "Shared record"), func() { pill(t, recordState(r)) })
 		fields := []kvRow{
 			{k: "Record ID", v: r.ID, mono: true},
 			{k: "Project", v: valueOr(r.Project, "Unknown or unavailable locally")},
@@ -223,37 +220,37 @@ func (d *desktop) queueInspector(c *ui.Context, r app.DesktopQueueRecord) {
 		if r.Revision != "" {
 			fields = append(fields, kvRow{k: "Local revision", v: r.Revision, mono: true})
 		}
-		kvGrid(c, fields)
+		kvGrid(fields)
 		if r.Revision != "" && r.Revision == d.resolvedRevision {
-			pill(c, tonePending, "New local revision · waiting")
+			pill(tonePending, "New local revision · waiting")
 		}
 		if r.Blocked {
 			for _, blocked := range d.data.Sync.Blocked {
 				if blocked.ID == r.ID {
-					detail(c, "Blocking reason", blocked.Reason)
+					detail("Blocking reason", blocked.Reason)
 				}
 			}
 		}
 		if r.Waiting() {
-			evidenceList(c, evidence{
+			evidenceList(evidence{
 				written: "Saved locally", writtenDetail: valueOr(r.Revision, "Revision evidence unavailable"),
 				read: "Read " + d.data.ReadAt.Local().Format("15:04:05"), readDetail: "Still in Waiting after the latest local reread",
 				published: "Not yet", pubDetail: valueOr(d.waitingHold(), "Queued for the running service"), pubTone: tonePending,
 			})
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "sync"), false)
-			d.afterRun(c, "After sync finishes, Refresh rereads the confirmed commit, journal and queue.")
+			d.commandBlock(desktopCommand(d.core.DataDir, "sync"), false)
+			d.afterRun("After sync finishes, Refresh rereads the confirmed commit, journal and queue.")
 		}
 		if r.Conflict {
-			ui.PrimaryButton(c, "Open comparison").OnClick(func() {
+			ui.PrimaryButton("Open comparison").OnClick(act(func() {
 				d.navigate(desktopRoute{Page: pageConflict, ProjectID: r.ProjectID, RecordID: r.ID})
-			})
+			}))
 		} else if r.Blocked {
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "sync", "status"), true)
-			muted(c, "Repair the named definition or dependency in the CLI, run sync, then Refresh to see whether this record can publish.")
+			d.commandBlock(desktopCommand(d.core.DataDir, "sync", "status"), true)
+			muted("Repair the named definition or dependency in the CLI, run sync, then Refresh to see whether this record can publish.")
 			if r.ProjectID != "" {
-				ui.Button(c, "Open Project").AlignSelf(ui.Start).OnClick(func() {
+				ui.Button("Open Project").Style(style.AlignSelf(style.Start)).OnClick(act(func() {
 					d.navigate(desktopRoute{Page: pageProjects, ProjectID: r.ProjectID})
-				})
+				}))
 			}
 		}
 	})
@@ -296,52 +293,52 @@ func syncProblem(outcome string) string {
 	}[outcome]
 }
 
-func (d *desktop) repository(c *ui.Context) {
+func (d *desktop) repository() {
 	s, state := d.data.Sync, &d.syncState
 	if d.data.SyncErr != nil {
 		return
 	}
 	if d.publicationUnknown() {
-		d.publicationRecovery(c)
+		d.publicationRecovery()
 	}
 	switch {
 	case s.Config == nil:
-		card(c).Children(func() {
-			cardHeader(c, icCloudOff, "No private repository configured", "Local work is fully available without a remote.", nil)
-			kvGrid(c, []kvRow{{k: "Remote", v: "Not configured"}, {k: "Confirmed commit", v: "None"}, {k: "Sync service", v: d.serviceLabel()}})
+		card().Children(func() {
+			cardHeader(icCloudOff, "No private repository configured", "Local work is fully available without a remote.", nil)
+			kvGrid([]kvRow{{k: "Remote", v: "Not configured"}, {k: "Confirmed commit", v: "None"}, {k: "Sync service", v: d.serviceLabel()}})
 		})
-		d.recoveryCommand(c, "Connect a private repository", "Replace the example with a dedicated private GitHub repository. Privacy must be verified before publication.", desktopCommand(d.core.DataDir, "sync", "enable", "--remote", "git@github.com:OWNER/REPO.git"))
+		d.recoveryCommand("Connect a private repository", "Replace the example with a dedicated private GitHub repository. Privacy must be verified before publication.", desktopCommand(d.core.DataDir, "sync", "enable", "--remote", "git@github.com:OWNER/REPO.git"))
 	default:
-		card(c).Children(func() {
-			cardHeader(c, icDatabase, "Sync repository", syncState(s.State), func() {
-				ui.Button(c, "Check remote").Disabled(d.err != nil || d.loading || state.checking).OnClick(func() { d.remoteButton(c) })
+		card().Children(func() {
+			cardHeader(icDatabase, "Sync repository", syncState(s.State), func() {
+				ui.Button("Check remote").Disabled(d.err != nil || d.loading || state.checking).OnClick(act(func() { d.remoteButton() }))
 			})
-			kvGrid(c, []kvRow{
+			kvGrid([]kvRow{
 				{k: "Remote", v: s.Config.Remote, mono: true},
 				{k: "Branch", v: s.Config.Branch, mono: true},
 				{k: "Confirmed head", v: valueOr(s.Head, "No confirmed publication"), mono: true},
 				{k: "History size", v: d.historyLabel()},
 				{k: "Sync service", v: d.serviceLabel()},
 			})
-			note(c, "Artifact bytes never travel through this repository: they go to the artifact store, and only their records sync.")
-			ui.Row(c).Gap(sp2).Children(func() {
-				ui.Button(c, "Open in browser").Disabled(d.err != nil || d.loading).OnClick(func() {
+			note("Artifact bytes never travel through this repository: they go to the artifact store, and only their records sync.")
+			ui.Row().Style(style.Gap(sp2)).Children(func() {
+				ui.Button("Open in browser").Disabled(d.err != nil || d.loading).OnClick(act(func() {
 					state.browserErr = mygo.Shell.OpenExternal(d.data.RepositoryURL) != nil
-				})
+				}))
 				if state.browserErr {
-					muted(c, "The system browser could not be opened.")
+					muted("The system browser could not be opened.")
 				}
 			})
-			d.remoteStatus(c)
+			d.remoteStatus()
 		})
 		if h := s.History; h != nil && h.Warning != "" {
-			banner(c, toneAttention, "History size warning", "Git history is large; previously published plaintext remains in history.", nil)
+			banner(toneAttention, "History size warning", "Git history is large; previously published plaintext remains in history.", nil)
 		}
 		if !d.publicationUnknown() {
 			if s.Head == "" {
-				d.firstPublication(c)
+				d.firstPublication()
 			} else {
-				d.routineSync(c)
+				d.routineSync()
 			}
 		}
 	}
@@ -354,50 +351,50 @@ func (d *desktop) historyLabel() string {
 	return historySize(d.data.Sync.History.RawBytes)
 }
 
-func (d *desktop) firstPublication(c *ui.Context) {
+func (d *desktop) firstPublication() {
 	state := &d.syncState
 	check := d.currentRemoteCheck()
 	verified := check != nil && check.GitReachable && check.Privacy == "private"
-	card(c).Children(func() {
-		cardHeader(c, icUpload, "Review first publication", "A preview describes possible effects; only sync init publishes.", nil)
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			stepNumber(c, "1", map[bool]tone{true: toneOk, false: toneUnknown}[verified])
-			body(c, "Check that the remote is reachable and private.").Grow(1)
+	card().Children(func() {
+		cardHeader(icUpload, "Review first publication", "A preview describes possible effects; only sync init publishes.", nil)
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			stepNumber("1", map[bool]tone{true: toneOk, false: toneUnknown}[verified])
+			body("Check that the remote is reachable and private.").Style(style.Grow(1))
 			if !verified {
-				muted(c, "Use Check remote above first")
+				muted("Use Check remote above first")
 			}
 		})
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			stepNumber(c, "2", toneUnknown)
-			body(c, "Generate and inspect the actual export manifest.").Grow(1)
-			ui.Button(c, "Review export…").Disabled(!verified || state.previewing || d.err != nil).OnClick(d.reviewFirstPublication)
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			stepNumber("2", toneUnknown)
+			body("Generate and inspect the actual export manifest.").Style(style.Grow(1))
+			ui.Button("Review export…").Disabled(!verified || state.previewing || d.err != nil).OnClick(act(d.reviewFirstPublication))
 		})
 		if state.previewing {
-			muted(c, "Building the local export preview…")
+			muted("Building the local export preview…")
 		}
 		if state.previewErr != "" {
-			banner(c, toneBlocked, "Preview failed", state.previewErr, nil)
+			banner(toneBlocked, "Preview failed", state.previewErr, nil)
 		}
 		if state.firstPreview.PreviewID != "" {
 			preview := state.firstPreview
-			previewBadge(c)
-			detail(c, "Preview ID", preview.PreviewID)
-			detail(c, "Files", plural(len(preview.Files), "export file", "export files")+" with paths, sizes and SHA-256 digests")
-			ui.Scroll(c).Height(132).FillWidth().Children(func() {
-				ui.Column(c).Gap(sp2).Children(func() {
+			previewBadge()
+			detail("Preview ID", preview.PreviewID)
+			detail("Files", plural(len(preview.Files), "export file", "export files")+" with paths, sizes and SHA-256 digests")
+			ui.ScrollView().Style(style.Height(132), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Gap(sp2)).Children(func() {
 					for _, file := range preview.Files {
-						ui.Row(c).Gap(sp2).AlignItems(ui.Start).Children(func() {
-							mono(c, file.Path).Width(220).Shrink(0)
-							muted(c, fmt.Sprintf("%d B", file.Bytes)).Width(76).Shrink(0)
-							monoMuted(c, file.SHA256).Grow(1).Selectable()
+						ui.Row().Style(style.Gap(sp2), style.Align(style.Start)).Children(func() {
+							mono(file.Path).Style(style.Width(220), style.NoShrink(true))
+							muted(fmt.Sprintf("%d B", file.Bytes)).Style(style.Width(76), style.NoShrink(true))
+							monoMuted(file.SHA256).Style(style.Grow(1)).Selectable()
 						})
 					}
 				})
 			})
-			banner(c, toneAttention, "Plaintext review is separate", "Inspect original shared documents and artifact payloads for pasted secrets. A manifest hash does not make sensitive content safe to publish.", nil)
-			strong(c, "Creates "+d.data.Sync.Config.Branch+" only if absent. Pushed history cannot be recalled.")
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "sync", "init", "--preview", preview.PreviewID), true)
-			d.afterRun(c, "After it finishes, Refresh rereads the confirmed commit and publication journal before unlocking Backup or Conflict.")
+			banner(toneAttention, "Plaintext review is separate", "Inspect original shared documents and artifact payloads for pasted secrets. A manifest hash does not make sensitive content safe to publish.", nil)
+			strong("Creates " + d.data.Sync.Config.Branch + " only if absent. Pushed history cannot be recalled.")
+			d.commandBlock(desktopCommand(d.core.DataDir, "sync", "init", "--preview", preview.PreviewID), true)
+			d.afterRun("After it finishes, Refresh rereads the confirmed commit and publication journal before unlocking Backup or Conflict.")
 		}
 	})
 }
@@ -415,38 +412,38 @@ func (d *desktop) reviewFirstPublication() {
 	})
 }
 
-func (d *desktop) routineSync(c *ui.Context) {
-	card(c).Children(func() {
-		cardHeader(c, icSync, "Sync via CLI", "Run one cycle for this exact data root. A running service normally processes eligible records automatically.", nil)
-		muted(c, valueOr(d.waitingHold(), "The service is running. Waiting records remain queued until a confirmed commit includes them."))
-		d.commandBlock(c, desktopCommand(d.core.DataDir, "sync"), true)
-		d.afterRun(c, "After it finishes, Refresh rereads the confirmed commit, journal and queue.")
+func (d *desktop) routineSync() {
+	card().Children(func() {
+		cardHeader(icSync, "Sync via CLI", "Run one cycle for this exact data root. A running service normally processes eligible records automatically.", nil)
+		muted(valueOr(d.waitingHold(), "The service is running. Waiting records remain queued until a confirmed commit includes them."))
+		d.commandBlock(desktopCommand(d.core.DataDir, "sync"), true)
+		d.afterRun("After it finishes, Refresh rereads the confirmed commit, journal and queue.")
 	})
 }
 
-func (d *desktop) publicationRecovery(c *ui.Context) {
+func (d *desktop) publicationRecovery() {
 	if d.data.Sync.Head == "" {
 		preview := d.data.PublicationPreview
-		card(c).Children(func() {
-			cardHeader(c, icAlert, "Resume first publication", "The first push lost its acknowledgement. Reuse the original reviewed preview ID; a new ID cannot reconcile this journal.", func() {
-				pill(c, toneAttention, "Outcome unknown")
+		card().Children(func() {
+			cardHeader(icAlert, "Resume first publication", "The first push lost its acknowledgement. Reuse the original reviewed preview ID; a new ID cannot reconcile this journal.", func() {
+				pill(toneAttention, "Outcome unknown")
 			})
-			detail(c, "Original preview ID", valueOr(preview, "Unavailable · inspect sync status"))
+			detail("Original preview ID", valueOr(preview, "Unavailable · inspect sync status"))
 			if preview != "" {
-				d.commandBlock(c, desktopCommand(d.core.DataDir, "sync", "init", "--preview", preview), true)
+				d.commandBlock(desktopCommand(d.core.DataDir, "sync", "init", "--preview", preview), true)
 			} else {
-				d.commandBlock(c, desktopCommand(d.core.DataDir, "sync", "status"), true)
+				d.commandBlock(desktopCommand(d.core.DataDir, "sync", "status"), true)
 			}
-			d.afterRun(c, "After reconciliation, Refresh rereads the confirmed commit and journal before unlocking Backup or Conflict.")
+			d.afterRun("After reconciliation, Refresh rereads the confirmed commit and journal before unlocking Backup or Conflict.")
 		})
 		return
 	}
-	card(c).Children(func() {
-		cardHeader(c, icAlert, "Reconcile publication", "A routine push has an uncertain outcome. Local work is preserved; Backup and Conflict remain locked until the journal clears.", func() {
-			pill(c, toneAttention, "Outcome unknown")
+	card().Children(func() {
+		cardHeader(icAlert, "Reconcile publication", "A routine push has an uncertain outcome. Local work is preserved; Backup and Conflict remain locked until the journal clears.", func() {
+			pill(toneAttention, "Outcome unknown")
 		})
-		d.commandBlock(c, desktopCommand(d.core.DataDir, "sync"), true)
-		d.afterRun(c, "After reconciliation, Refresh rereads the confirmed commit and clears the journal before another write.")
+		d.commandBlock(desktopCommand(d.core.DataDir, "sync"), true)
+		d.afterRun("After reconciliation, Refresh rereads the confirmed commit and clears the journal before another write.")
 	})
 }
 
@@ -457,7 +454,7 @@ func historySize(bytes int64) string {
 	return fmt.Sprintf("%.1f MiB (%d B)", float64(bytes)/(1<<20), bytes)
 }
 
-func (d *desktop) remoteButton(c *ui.Context) {
+func (d *desktop) remoteButton() {
 	state := &d.syncState
 	if state.checking {
 		return
@@ -491,13 +488,13 @@ func (d *desktop) currentRemoteCheck() *app.SyncCheck {
 	return &remote.check
 }
 
-func (d *desktop) remoteStatus(c *ui.Context) {
+func (d *desktop) remoteStatus() {
 	if d.syncState.remoteErr {
-		banner(c, toneBlocked, "Remote check did not complete", "Run ctxferry sync check to inspect local Git configuration, then Refresh and retry.", nil)
+		banner(toneBlocked, "Remote check did not complete", "Run ctxferry sync check to inspect local Git configuration, then Refresh and retry.", nil)
 	}
 	check := d.currentRemoteCheck()
 	if check == nil {
-		detail(c, "Latest check", "Not checked in this window")
+		detail("Latest check", "Not checked in this window")
 		return
 	}
 	git := "Remote read failed"
@@ -505,13 +502,13 @@ func (d *desktop) remoteStatus(c *ui.Context) {
 		git = "Remote readable"
 	}
 	privacy := valueOr(map[string]string{"private": "private repository verified", "public": "public repository · publication blocked"}[check.Privacy], "privacy unconfirmed")
-	detail(c, "Latest check", git+" · "+privacy+" · "+d.syncState.remote.at.Format("15:04:05"))
+	detail("Latest check", git+" · "+privacy+" · "+d.syncState.remote.at.Format("15:04:05"))
 	if check.Failure != "" {
 		message := valueOr(map[string]string{
 			"offline": "The GitHub privacy check could not be reached.", "git-error": "Git read failed; check network and authentication.",
 			"auth-required": "This check requires Git or GitHub authentication.", "unlock-required": "Unlock the Git credential helper or SSH agent.",
 			"privacy-unconfirmed": "The remote did not pass the privacy check.",
 		}[check.Failure], "The remote check did not pass completely.")
-		banner(c, toneAttention, "Remote check", message, nil)
+		banner(toneAttention, "Remote check", message, nil)
 	}
 }

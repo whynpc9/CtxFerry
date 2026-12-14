@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,55 +31,55 @@ func registerFonts() {
 
 // Design tokens. Every colour used by the fixture comes from here.
 type palette struct {
-	Canvas       ui.Color // sidebar and window chrome
-	Page         ui.Color // scrolling page behind cards
-	Surface      ui.Color // top bar, cards
-	Sunken       ui.Color // code, key-value wells, table headers
-	Border       ui.Color
-	BorderStrong ui.Color
-	Text         ui.Color
-	Muted        ui.Color
-	Subtle       ui.Color
+	Canvas       s.Color // sidebar and window chrome
+	Page         s.Color // scrolling page behind cards
+	Surface      s.Color // top bar, cards
+	Sunken       s.Color // code, key-value wells, table headers
+	Border       s.Color
+	BorderStrong s.Color
+	Text         s.Color
+	Muted        s.Color
+	Subtle       s.Color
 
-	Accent      ui.Color // navigation, primary action, links
-	AccentHover ui.Color
-	AccentSoft  ui.Color
-	AccentText  ui.Color
+	Accent      s.Color // navigation, primary action, links
+	AccentHover s.Color
+	AccentSoft  s.Color
+	AccentText  s.Color
 
 	// Status families. Each has a strong (icon, text) and a soft (fill) tone.
-	Pending, PendingSoft   ui.Color // waiting / awaiting publication
-	Conflict, ConflictSoft ui.Color // conflicting revisions
-	Blocked, BlockedSoft   ui.Color // blocked, failed, destructive
-	Ok, OkSoft             ui.Color // confirmed, verified, reachable
-	Unknown, UnknownSoft   ui.Color // unknown, stale, not checked
+	Pending, PendingSoft   s.Color // waiting / awaiting publication
+	Conflict, ConflictSoft s.Color // conflicting revisions
+	Blocked, BlockedSoft   s.Color // blocked, failed, destructive
+	Ok, OkSoft             s.Color // confirmed, verified, reachable
+	Unknown, UnknownSoft   s.Color // unknown, stale, not checked
 }
 
 var tk = palette{
-	Canvas:       ui.Hex("#F3F4F6"),
-	Page:         ui.Hex("#F8F9FB"),
-	Surface:      ui.Hex("#FFFFFF"),
-	Sunken:       ui.Hex("#F7F8FA"),
-	Border:       ui.Hex("#E2E5E9"),
-	BorderStrong: ui.Hex("#C9CED6"),
-	Text:         ui.Hex("#15181D"),
-	Muted:        ui.Hex("#4A5563"),
-	Subtle:       ui.Hex("#5B6573"),
+	Canvas:       s.Hex("#F3F4F6"),
+	Page:         s.Hex("#F8F9FB"),
+	Surface:      s.Hex("#FFFFFF"),
+	Sunken:       s.Hex("#F7F8FA"),
+	Border:       s.Hex("#E2E5E9"),
+	BorderStrong: s.Hex("#C9CED6"),
+	Text:         s.Hex("#15181D"),
+	Muted:        s.Hex("#4A5563"),
+	Subtle:       s.Hex("#5B6573"),
 
-	Accent:      ui.Hex("#0B6B83"),
-	AccentHover: ui.Hex("#08586C"),
-	AccentSoft:  ui.Hex("#E3F1F4"),
-	AccentText:  ui.Hex("#FFFFFF"),
+	Accent:      s.Hex("#0B6B83"),
+	AccentHover: s.Hex("#08586C"),
+	AccentSoft:  s.Hex("#E3F1F4"),
+	AccentText:  s.Hex("#FFFFFF"),
 
-	Pending:      ui.Hex("#4353B8"),
-	PendingSoft:  ui.Hex("#ECEEFB"),
-	Conflict:     ui.Hex("#94480A"),
-	ConflictSoft: ui.Hex("#FDF1E1"),
-	Blocked:      ui.Hex("#B42318"),
-	BlockedSoft:  ui.Hex("#FDECEA"),
-	Ok:           ui.Hex("#136B41"),
-	OkSoft:       ui.Hex("#E6F4EC"),
-	Unknown:      ui.Hex("#525A66"),
-	UnknownSoft:  ui.Hex("#EEF0F3"),
+	Pending:      s.Hex("#4353B8"),
+	PendingSoft:  s.Hex("#ECEEFB"),
+	Conflict:     s.Hex("#94480A"),
+	ConflictSoft: s.Hex("#FDF1E1"),
+	Blocked:      s.Hex("#B42318"),
+	BlockedSoft:  s.Hex("#FDECEA"),
+	Ok:           s.Hex("#136B41"),
+	OkSoft:       s.Hex("#E6F4EC"),
+	Unknown:      s.Hex("#525A66"),
+	UnknownSoft:  s.Hex("#EEF0F3"),
 }
 
 // Type scale (DIPs). Line heights are set where text wraps.
@@ -125,8 +126,8 @@ func theme() *ui.Theme {
 	t := ui.LightTheme().WithAccent(tk.Accent)
 	t.Background = tk.Surface
 	t.Surface = tk.Sunken
-	t.SurfaceHover = ui.Hex("#EEF0F3")
-	t.SurfacePressed = ui.Hex("#E4E7EB")
+	t.SurfaceHover = s.Hex("#EEF0F3")
+	t.SurfacePressed = s.Hex("#E4E7EB")
 	t.Border = tk.Border
 	t.Text = tk.Text
 	t.TextMuted = tk.Muted
@@ -135,7 +136,7 @@ func theme() *ui.Theme {
 	t.Warning = tk.Conflict
 	t.Success = tk.Ok
 	t.InactiveAccent = tk.Accent
-	t.Focus = ui.Hex("#1A8FB0")
+	t.Focus = s.Hex("#1A8FB0")
 	t.FocusRingWidth = 2
 	t.FocusRingOffset = 2
 	t.Radius = radiusControl
@@ -158,7 +159,7 @@ const (
 	toneAttention // amber like conflict, but an alert: stale, unavailable, changed, outcome unknown
 )
 
-func (t tone) colors() (strong, soft ui.Color) {
+func (t tone) colors() (strong, soft s.Color) {
 	switch t {
 	case toneAccent:
 		return tk.Accent, tk.AccentSoft

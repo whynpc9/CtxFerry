@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -19,19 +20,19 @@ func init() {
 	desktopPages[pageConflict] = (*desktop).conflictView
 }
 
-func identifier(c *ui.Context, label, value string) {
-	ui.Text(c, label+" "+value).Font(fontMono).FontSize(fsMono).FillWidth().TextColor(tk.Muted).Selectable()
+func identifier(label, value string) {
+	ui.Text(label+" "+value).Style(s.Font(fontMono), s.FontSize(fsMono), s.Width(s.Fill), s.TextColor(tk.Muted)).Selectable()
 }
 
-func (d *desktop) conflictToolbar(c *ui.Context) {
+func (d *desktop) conflictToolbar() {
 	p := d.conflict
-	ui.Button(c, "Back to Queue").Disabled(p.writing).OnClick(d.back)
+	ui.Button("Back to Queue").Disabled(p.writing).OnClick(act(d.back))
 	if p.revision == "" {
-		ui.Button(c, "Refresh comparison").Disabled(p.loading || p.writing).OnClick(d.loadConflict)
+		ui.Button("Refresh comparison").Disabled(p.loading || p.writing).OnClick(act(d.loadConflict))
 	}
 }
 
-func (d *desktop) conflictView(c *ui.Context) {
+func (d *desktop) conflictView() {
 	p := d.conflict
 	if p == nil {
 		return
@@ -41,7 +42,7 @@ func (d *desktop) conflictView(c *ui.Context) {
 		if !d.data.ReadAt.IsZero() && !d.data.ReadAt.Before(p.resolvedAt) {
 			read = "Reread " + d.data.ReadAt.Local().Format("15:04:05")
 		}
-		receiptPanel(c, receipt{
+		receiptPanel(receipt{
 			heading: conflictReceipt,
 			rows: []kvRow{
 				{k: "Document", v: p.resolvedTitle()},
@@ -55,35 +56,35 @@ func (d *desktop) conflictView(c *ui.Context) {
 				published: "Not yet", pubDetail: valueOr(d.waitingHold(), "Queued for the running service"), pubTone: tonePending,
 			},
 			actions: func() {
-				ui.PrimaryButton(c, "View waiting revision").Disabled(d.loading).OnClick(func() {
+				ui.PrimaryButton("View waiting revision").Disabled(d.loading).OnClick(act(func() {
 					d.back()
 					d.syncState.setFilter(queuePending)
-				})
+				}))
 			},
 		})
 		return
 	}
-	pageHeader(c, "Resolve conflict", "Keep one whole side, or replace the document with new content. The result is saved locally, then queued for publication.", func() {
-		ui.Button(c, "Refresh comparison").Disabled(p.loading || p.writing).OnClick(d.loadConflict)
+	pageHeader("Resolve conflict", "Keep one whole side, or replace the document with new content. The result is saved locally, then queued for publication.", func() {
+		ui.Button("Refresh comparison").Disabled(p.loading || p.writing).OnClick(act(d.loadConflict))
 	})
 	if p.detail.ConflictID != "" {
 		items := []scopeItem{{label: "Record", value: p.title(), id: p.id, icon: icFile}, {label: "Conflict token", value: shortID(p.detail.ConflictID), id: p.detail.ConflictID, icon: icKey}}
 		if p.detail.Project != "" {
 			items = append([]scopeItem{{label: "Project", value: p.detail.Project, icon: icFolder}}, items...)
 		}
-		scopeBar(c, items, nil)
+		scopeBar(items, nil)
 	}
 	if p.loading {
-		muted(c, "Reading base, local and remote versions…")
+		muted("Reading base, local and remote versions…")
 	}
 	if p.err != "" {
-		banner(c, toneAttention, "Comparison needs attention", p.err, nil)
+		banner(toneAttention, "Comparison needs attention", p.err, nil)
 	}
 	if p.detail.ConflictID == "" {
 		return
 	}
-	d.conflictComparison(c, p)
-	d.conflictResolution(c, p)
+	d.conflictComparison(p)
+	d.conflictResolution(p)
 }
 
 func (p *conflictPage) title() string {
@@ -191,7 +192,7 @@ func comparisonFields(versions [3]map[string]any) []comparisonField {
 	return fields
 }
 
-func (d *desktop) conflictComparison(c *ui.Context, p *conflictPage) {
+func (d *desktop) conflictComparison(p *conflictPage) {
 	versions := [3]*app.ConflictVersion{p.detail.Base, p.detail.Local, p.detail.Remote}
 	names := [3]string{"Common base", "Local version", "Remote version"}
 	choices := [3]string{"", "local", "remote"}
@@ -203,17 +204,16 @@ func (d *desktop) conflictComparison(c *ui.Context, p *conflictPage) {
 			changed++
 		}
 	}
-	ui.Row(c).FillWidth().Gap(sp2).Wrap().Children(func() {
-		section(c, "Three-way comparison")
-		muted(c, plural(changed, "visible field differs", "visible fields differ"))
-		ui.Spacer(c)
-		ui.Checkbox(c, &p.all, "Show all fields")
+	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Wrap(true)).Children(func() {
+		section("Three-way comparison")
+		muted(plural(changed, "visible field differs", "visible fields differ"))
+		ui.Spacer()
+		ui.Checkbox(bindValue(&p.all), "Show all fields")
 	})
-	width, _ := c.Size()
-	narrow := width < 980
-	cards := ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(sp3)
+	narrow := width < stackedVersions
+	cards := ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(sp3))
 	if narrow {
-		cards.Column()
+		cards.Style(s.Direction(s.Vertical))
 	}
 	cards.Children(func() {
 		for i, v := range versions {
@@ -222,42 +222,42 @@ func (d *desktop) conflictComparison(c *ui.Context, p *conflictPage) {
 			if selected {
 				border = tk.Accent
 			}
-			card := ui.Column(c).Key(names[i]).MinWidth(0).Gap(sp2).Padding(sp4).Border(1, border).Radius(radiusCard).Background(tk.Surface)
+			card := ui.Column().Key(names[i]).Style(s.MinWidth(0), s.Gap(sp2), s.Padding(sp4), s.BorderWidth(1), s.BorderColor(border), s.Radius(radiusCard), s.Background(tk.Surface))
 			if !narrow {
-				card.Grow(1).Basis(0)
+				card.Style(s.Grow(1), s.Basis(0))
 			}
 			card.Children(func() {
-				d.conflictCard(c, names[i], v, selected, maps[i], fields, p.diffs[i], p.all)
+				d.conflictCard(names[i], v, selected, maps[i], fields, p.diffs[i], p.all)
 			})
 		}
 	})
 }
 
-func (d *desktop) conflictCard(c *ui.Context, name string, v *app.ConflictVersion, selected bool, values map[string]any, fields []comparisonField, diffs map[string]*conflictTextDiff, all bool) {
-	ui.Row(c).FillWidth().Gap(sp2).Children(func() {
-		h2(c, name)
+func (d *desktop) conflictCard(name string, v *app.ConflictVersion, selected bool, values map[string]any, fields []comparisonField, diffs map[string]*conflictTextDiff, all bool) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2)).Children(func() {
+		h2(name)
 		if selected {
-			pill(c, toneAccent, "Selected")
+			pill(toneAccent, "Selected")
 		}
 	})
 	if v == nil {
-		muted(c, "This side does not exist")
+		muted("This side does not exist")
 		return
 	}
-	strong(c, d.conflictDevice(v.Provenance.DeviceID))
-	monoMuted(c, v.Provenance.DeviceID).Selectable()
-	muted(c, conflictTime(v.Provenance.UpdatedAt))
-	identifier(c, "Revision", v.Revision)
+	strong(d.conflictDevice(v.Provenance.DeviceID))
+	monoMuted(v.Provenance.DeviceID).Selectable()
+	muted(conflictTime(v.Provenance.UpdatedAt))
+	identifier("Revision", v.Revision)
 	if v.Deleted {
-		pill(c, toneBlocked, "Deleted on this side")
+		pill(toneBlocked, "Deleted on this side")
 	}
-	ui.Divider(c)
+	ui.Divider()
 	for _, field := range fields {
 		if !all && !field.changed && !(field.key == "record.deleted" && v.Deleted) {
 			continue
 		}
 		if diff := diffs[field.key]; diff != nil {
-			diff.show(c, field.label)
+			diff.show(field.label)
 			continue
 		}
 		value, present := values[field.key]
@@ -265,11 +265,11 @@ func (d *desktop) conflictCard(c *ui.Context, name string, v *app.ConflictVersio
 		if field.changed {
 			label += " · changed"
 		}
-		ui.Text(c, label).FontSize(fsMeta).Bold().TextColor(tk.Muted)
-		conflictValue(c, v, field, value, present)
+		ui.Text(label).Style(s.FontSize(fsMeta), s.FontWeight(s.Bold), s.TextColor(tk.Muted))
+		conflictValue(v, field, value, present)
 	}
 	if slices.Contains(v.Hidden, "body") {
-		muted(c, "Body not included in this version")
+		muted("Body not included in this version")
 	}
 }
 
@@ -295,14 +295,14 @@ func conflictTime(raw string) string {
 	return stamp.Format("2006-01-02 15:04:05")
 }
 
-func conflictValue(c *ui.Context, v *app.ConflictVersion, field comparisonField, value any, present bool) {
+func conflictValue(v *app.ConflictVersion, field comparisonField, value any, present bool) {
 	switch {
 	case !present && slices.Contains(v.Hidden, field.key):
-		muted(c, "Not included in this version")
+		muted("Not included in this version")
 	case !present || value == nil:
-		muted(c, "Not set")
+		muted("Not set")
 	case value == "":
-		muted(c, "(empty text)")
+		muted("(empty text)")
 	default:
 		body, ok := value.(string)
 		if !ok {
@@ -310,9 +310,9 @@ func conflictValue(c *ui.Context, v *app.ConflictVersion, field comparisonField,
 			body = string(data)
 		}
 		if len(body) > 1200 {
-			ui.TextArea(c, &body).Label(field.label).ReadOnly(true).Height(148).FillWidth()
+			textArea(&body, "conflict_view.body").Label(field.label).ReadOnly(true).Style(s.Height(148), s.Width(s.Fill))
 		} else {
-			ui.Text(c, body).FontSize(fsBody).TextColor(tk.Text).Selectable().LineHeight(1.45)
+			ui.Text(body).Style(s.FontSize(fsBody), s.TextColor(tk.Text), s.LineHeight(1.45)).Selectable()
 		}
 	}
 }
@@ -343,20 +343,21 @@ func choiceDescription(choice string, v *app.ConflictVersion) string {
 	return "Restores this side's complete visible revision as the new local result."
 }
 
-func (d *desktop) conflictResolution(c *ui.Context, p *conflictPage) {
-	card(c).Children(func() {
-		cardHeader(c, icMerge, "Resolution", "Compare all available evidence before choosing. Nothing is written until confirmation.", nil)
-		ui.RadioGroup(c, func() {
+func (d *desktop) conflictResolution(p *conflictPage) {
+	card().Children(func() {
+		cardHeader(icMerge, "Resolution", "Compare all available evidence before choosing. Nothing is written until confirmation.", nil)
+		chosen := bindValue(&p.choice)
+		ui.RadioGroup(func() {
 			for _, choice := range []string{"local", "remote"} {
 				v := p.version(choice)
-				ui.Radio(c, &p.choice, choice, choiceLabel(choice, v)).Disabled(p.loading || p.writing || p.review || v == nil)
+				ui.Radio(chosen, choice, choiceLabel(choice, v)).Disabled(p.loading || p.writing || p.review || v == nil)
 			}
 			if p.editSource() != nil {
-				ui.Radio(c, &p.choice, "edit", choiceLabel("edit", nil)).Disabled(p.loading || p.writing || p.review)
+				ui.Radio(chosen, "edit", choiceLabel("edit", nil)).Disabled(p.loading || p.writing || p.review)
 			}
-		}).Row().Wrap().Gap(sp3).Label("Resolution choice")
+		}).Style(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(sp3)).Label("Resolution choice")
 		if p.choice != "" {
-			muted(c, choiceDescription(p.choice, p.version(p.choice)))
+			muted(choiceDescription(p.choice, p.version(p.choice)))
 		}
 		switch p.choice {
 		case "edit":
@@ -364,31 +365,31 @@ func (d *desktop) conflictResolution(c *ui.Context, p *conflictPage) {
 				p.startDraft()
 			}
 			if p.draft != nil {
-				p.editView(c)
+				p.editView()
 			}
 		case "local", "remote":
 			if v := p.version(p.choice); v != nil {
-				d.conflictPreview(c, v)
+				d.conflictPreview(v)
 			}
 		default:
-			muted(c, "Choose a whole side or replace an eligible Context document.")
+			muted("Choose a whole side or replace an eligible Context document.")
 		}
 		if p.choice != "" && !d.compact {
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-				confirmToken(c, confirmSpec{tokenLabel: "conflict token", token: p.detail.ConflictID})
-				ui.Spacer(c)
-				ui.Button(c, "Cancel").Disabled(p.writing).OnClick(d.back)
-				ui.PrimaryButton(c, choiceLabel(p.choice, p.version(p.choice))).Label("Confirm " + choiceLabel(p.choice, p.version(p.choice))).Disabled(!p.canConfirm()).OnClick(func() { d.resolveConflict(p) })
+			ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
+				confirmToken(confirmSpec{tokenLabel: "conflict token", token: p.detail.ConflictID})
+				ui.Spacer()
+				ui.Button("Cancel").Disabled(p.writing).OnClick(act(d.back))
+				ui.PrimaryButton(choiceLabel(p.choice, p.version(p.choice))).Label("Confirm " + choiceLabel(p.choice, p.version(p.choice))).Disabled(typed(func() bool { return !p.canConfirm() })).OnClick(act(func() { d.resolveConflict(p) }))
 			})
 			if p.writing {
-				muted(c, "Saving the local revision and rereading the Queue…")
+				muted("Saving the local revision and rereading the Queue…")
 			}
 		}
 	})
 }
 
-func (d *desktop) conflictPreview(c *ui.Context, v *app.ConflictVersion) {
-	previewPanel(c, "Result preview", choiceDescription(d.conflict.choice, v), []effect{
+func (d *desktop) conflictPreview(v *app.ConflictVersion) {
+	previewPanel("Result preview", choiceDescription(d.conflict.choice, v), []effect{
 		{toneAccent, d.conflictDevice(v.Provenance.DeviceID), "Source revision " + v.Revision},
 		{tonePending, "Publication", "Saved locally and queued; other devices receive it only after a confirmed commit."},
 	}, nil, func() {
@@ -398,44 +399,44 @@ func (d *desktop) conflictPreview(c *ui.Context, v *app.ConflictVersion) {
 				if field.key == "summary" && !present {
 					continue
 				}
-				conflictValue(c, v, field, value, present)
+				conflictValue(v, field, value, present)
 			}
 		}
 	})
 }
 
-func (p *conflictPage) editView(c *ui.Context) {
+func (p *conflictPage) editView() {
 	draft := p.draft
 	input := &draft.input
-	well(c).Disabled(p.writing || p.loading || p.review).Children(func() {
-		strong(c, "Replacement body")
-		muted(c, "This input replaces the complete body. The document keeps its name and scope.")
-		ui.TextArea(c, &input.Body).Label("Edit replacement body").FillWidth().Height(112)
-		ui.Collapsible(c, "Edit title and summary", &p.metadata, func() {
-			muted(c, "Title")
-			ui.TextInput(c, &input.Title).Label("Title").FillWidth()
-			muted(c, "Document summary")
-			ui.TextArea(c, &draft.summary).Label("Document summary").FillWidth().Height(70)
+	well().Disabled(p.writing || p.loading || p.review).Children(func() {
+		strong("Replacement body")
+		muted("This input replaces the complete body. The document keeps its name and scope.")
+		textArea(&input.Body, "conflict_view.input.Body").Label("Edit replacement body").Style(s.Width(s.Fill), s.Height(112))
+		ui.Collapsible("Edit title and summary", bindValue(&p.metadata), func() {
+			muted("Title")
+			textInput(&input.Title, "conflict_view.input.Title").Label("Title").Style(s.Width(s.Fill))
+			muted("Document summary")
+			textArea(&draft.summary, "conflict_view.draft.summary").Label("Document summary").Style(s.Width(s.Fill), s.Height(70))
 		})
 	})
 }
 
-func (d *desktop) conflictConfirmation(c *ui.Context, p *conflictPage) {
+func (d *desktop) conflictConfirmation(p *conflictPage) {
 	if !p.confirm {
 		return
 	}
-	ui.Modal(c, &p.confirm, func() {
-		ui.Column(c).Width(420).Gap(sp3).Children(func() {
-			section(c, "Confirm local revision")
-			strong(c, p.description())
-			muted(c, "Resolution · "+choiceLabel(p.choice, p.version(p.choice)))
-			confirmToken(c, confirmSpec{tokenLabel: "conflict token", token: p.detail.ConflictID})
-			ui.Row(c).Gap(sp2).Justify(ui.End).Children(func() {
-				ui.Button(c, "Cancel").AutoFocus().OnClick(func() { p.confirm = false })
-				ui.PrimaryButton(c, "Confirm revision").OnClick(func() {
+	ui.Dialog(bindValue(&p.confirm), func(ui.Element) {
+		ui.Column().Style(s.Width(420), s.Gap(sp3)).Children(func() {
+			section("Confirm local revision")
+			strong(p.description())
+			muted("Resolution · " + choiceLabel(p.choice, p.version(p.choice)))
+			confirmToken(confirmSpec{tokenLabel: "conflict token", token: p.detail.ConflictID})
+			ui.Row().Style(s.Gap(sp2), s.Justify(s.End)).Children(func() {
+				ui.Button("Cancel").AutoFocus().OnClick(act(func() { p.confirm = false }))
+				ui.PrimaryButton("Confirm revision").OnClick(act(func() {
 					p.confirm = false
 					d.resolveConflict(p)
-				})
+				}))
 			})
 		})
 	})

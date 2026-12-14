@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -48,110 +49,110 @@ func desktopCommand(dataRoot string, args ...string) string {
 	return strings.Join(parts, " ")
 }
 
-func (d *desktop) commandBlock(c *ui.Context, command string, primary bool) ui.Element {
+func (d *desktop) commandBlock(command string, primary bool) ui.Element {
 	label := "Copy command"
 	if d.copiedCommand == command {
 		label = "Copied"
 	}
-	return ui.Column(c).Gap(sp2).Children(func() {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ico(c, icTerminal, 13, tk.Muted)
-			muted(c, "Run in a terminal").Grow(1)
-			iconButton(c, icCopy, label, primary).Label("Copy command: " + command).Tooltip("Copies the full command, including --data-dir").OnClick(func() {
+	return ui.Column().Style(s.Gap(sp2)).Children(func() {
+		ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
+			ico(icTerminal, 13, tk.Muted)
+			muted("Run in a terminal").Style(s.Grow(1))
+			iconButton(icCopy, label, primary).Label("Copy command: " + command).Tooltip("Copies the full command, including --data-dir").OnClick(act(func() {
 				mygo.Clipboard.WriteText(command)
 				d.copiedCommand = command
-			})
+			}))
 		})
-		ui.Row(c).Background(ui.Hex("#11161C")).Radius(radiusControl).Padding(sp2+2, sp3).Gap(sp3).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, "$").Font(fontMono).FontSize(fsMono).TextColor(ui.Hex("#94A0AE")).Shrink(0)
-			ui.Text(c, command).Font(fontMono).FontSize(fsMono).TextColor(ui.Hex("#E6EDF3")).LineHeight(1.5).Grow(1).Selectable()
+		ui.Row().Style(s.Background(s.Hex("#11161C")), s.Radius(radiusControl), s.Padding(sp2+2, sp3), s.Gap(sp3), s.Align(s.Start)).Children(func() {
+			ui.Text("$").Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#94A0AE")), s.NoShrink(true))
+			ui.Text(command).Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#E6EDF3")), s.LineHeight(1.5), s.Grow(1)).Selectable()
 		})
 	})
 }
 
-func (d *desktop) afterRun(c *ui.Context, text string) ui.Element {
-	return ui.Row(c).Gap(sp2).Padding(sp2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
-		muted(c, text).Grow(1).Shrink(1)
-		quietButton(c, icSync, "Refresh").OnClick(d.refresh)
+func (d *desktop) afterRun(text string) ui.Element {
+	return ui.Row().Style(s.Gap(sp2), s.Padding(sp2, 0, 0, 0), s.BorderColor(tk.Border), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		muted(text).Style(s.Grow(1), s.Shrink(1))
+		quietButton(icSync, "Refresh").OnClick(act(d.refresh))
 	})
 }
 
-func (d *desktop) readinessView(c *ui.Context) {
+func (d *desktop) readinessView() {
 	if d.loading && d.err == nil {
-		pageHeader(c, "Opening this Workspace", "Reading the local catalog and its device evidence.", nil)
-		card(c).Children(func() {
-			cardHeader(c, icDatabase, "Data root", d.core.DataDir, nil)
+		pageHeader("Opening this Workspace", "Reading the local catalog and its device evidence.", nil)
+		card().Children(func() {
+			cardHeader(icDatabase, "Data root", d.core.DataDir, nil)
 		})
 		return
 	}
 	heading, subtitle := readinessError(d.err)
-	pageHeader(c, heading, subtitle, nil)
-	card(c).Children(func() {
-		cardHeader(c, icDatabase, "Data root", "Every action on this screen uses this exact location.", nil)
-		mono(c, d.core.DataDir).FillWidth().Selectable()
-		ui.Divider(c)
-		muted(c, "Wrong location? Restart CtxFerry with CTXFERRY_DATA_DIR set to another data root. Every copied command carries the same explicit --data-dir.")
+	pageHeader(heading, subtitle, nil)
+	card().Children(func() {
+		cardHeader(icDatabase, "Data root", "Every action on this screen uses this exact location.", nil)
+		mono(d.core.DataDir).Style(s.Width(s.Fill)).Selectable()
+		ui.Divider()
+		muted("Wrong location? Restart CtxFerry with CTXFERRY_DATA_DIR set to another data root. Every copied command carries the same explicit --data-dir.")
 	})
 	state := app.ClassifyCatalog(d.err)
 	switch state {
 	case app.CatalogUninitialized:
-		d.setupView(c)
+		d.setupView()
 	case app.CatalogMigrationRequired:
-		d.recoveryCommand(c, "Migrate with the matching CLI", "Open the catalog once with the matching CtxFerry CLI. The migration preserves the data root.", desktopCommand(d.core.DataDir, "project", "list"))
+		d.recoveryCommand("Migrate with the matching CLI", "Open the catalog once with the matching CtxFerry CLI. The migration preserves the data root.", desktopCommand(d.core.DataDir, "project", "list"))
 	case app.CatalogUnsupportedSchema:
-		banner(c, toneUnknown, "Update required", "No write action is available for a newer schema.", nil)
+		banner(toneUnknown, "Update required", "No write action is available for a newer schema.", nil)
 	default:
-		d.recoveryCommand(c, "Diagnose this data root", "The desktop does not expose raw database diagnostics. Use the CLI report to identify the failed catalog check.", desktopCommand(d.core.DataDir, "doctor", "--json"))
+		d.recoveryCommand("Diagnose this data root", "The desktop does not expose raw database diagnostics. Use the CLI report to identify the failed catalog check.", desktopCommand(d.core.DataDir, "doctor", "--json"))
 	}
 	if state != app.CatalogReady && state != app.CatalogUninitialized {
-		ui.Row(c).Justify(ui.End).Children(func() {
-			iconButton(c, icSync, "Refresh", false).OnClick(d.refresh)
+		ui.Row().Style(s.Justify(s.End)).Children(func() {
+			iconButton(icSync, "Refresh", false).OnClick(act(d.refresh))
 		})
 	}
 }
 
-func (d *desktop) setupView(c *ui.Context) {
-	ui.Grid(c).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
-		card(c).Children(func() {
-			cardHeader(c, icDatabase, "Create a Workspace", "Start locally; configure private publication later.", nil)
-			body(c, "Initialize the catalog on this device.")
-			body(c, "Bind a directory to create the first Project.")
-			body(c, "Nothing is written until you confirm.")
+func (d *desktop) setupView() {
+	ui.Box().Style(s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.GapX(sp4), s.Align(s.Start)).Children(func() {
+		card().Children(func() {
+			cardHeader(icDatabase, "Create a Workspace", "Start locally; configure private publication later.", nil)
+			body("Initialize the catalog on this device.")
+			body("Bind a directory to create the first Project.")
+			body("Nothing is written until you confirm.")
 			if !d.setup.createConfirm {
-				ui.PrimaryButton(c, "Create Workspace").OnClick(func() {
+				ui.PrimaryButton("Create Workspace").OnClick(act(func() {
 					d.setup.join = false
 					d.setup.createConfirm = true
-				})
+				}))
 			}
 		})
-		card(c).Children(func() {
-			cardHeader(c, icDownload, "Join a Workspace", "Read an existing private repository onto this device.", nil)
-			body(c, "Subscribe to Projects by slug or ID.")
-			body(c, "Bind directories after Refresh resolves their Project IDs.")
-			ui.Divider(c)
-			muted(c, "Requires Git access to the private repository · not checked yet")
-			ui.Button(c, "Join a Workspace…").OnClick(func() {
+		card().Children(func() {
+			cardHeader(icDownload, "Join a Workspace", "Read an existing private repository onto this device.", nil)
+			body("Subscribe to Projects by slug or ID.")
+			body("Bind directories after Refresh resolves their Project IDs.")
+			ui.Divider()
+			muted("Requires Git access to the private repository · not checked yet")
+			ui.Button("Join a Workspace…").OnClick(act(func() {
 				d.setup.join = true
 				d.setup.createConfirm = false
-			})
+			}))
 		})
 	})
 	if d.setup.err != "" {
-		banner(c, toneBlocked, "Setup did not complete", d.setup.err, nil)
+		banner(toneBlocked, "Setup did not complete", d.setup.err, nil)
 	}
 	if d.setup.createConfirm && !d.setup.join {
-		previewPanel(c, "Create a local Workspace", "Target data root: "+d.core.DataDir, []effect{
+		previewPanel("Create a local Workspace", "Target data root: "+d.core.DataDir, []effect{
 			{toneAccent, "Local catalog", "Creates a new Workspace and this device's identity; no remote is configured."},
 			{toneNeutral, "Publication", "Nothing is uploaded. Projects and Sync remain available locally."},
 		}, nil, func() {
-			ui.Row(c).Gap(sp2).Justify(ui.End).Children(func() {
-				ui.Button(c, "Cancel").Disabled(d.setup.creating).OnClick(func() { d.setup.createConfirm = false })
-				ui.PrimaryButton(c, "Create Workspace here").Disabled(d.setup.creating).OnClick(d.createWorkspace)
+			ui.Row().Style(s.Gap(sp2), s.Justify(s.End)).Children(func() {
+				ui.Button("Cancel").Disabled(d.setup.creating).OnClick(act(func() { d.setup.createConfirm = false }))
+				ui.PrimaryButton("Create Workspace here").Disabled(d.setup.creating).OnClick(act(d.createWorkspace))
 			})
 		})
 	}
 	if d.setup.join {
-		d.joinView(c)
+		d.joinView()
 	}
 }
 
@@ -170,35 +171,37 @@ func (d *desktop) createWorkspace() {
 	})
 }
 
-func (d *desktop) joinView(c *ui.Context) {
-	ui.Grid(c).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapX(sp4).AlignItems(ui.Start).Children(func() {
-		card(c).Children(func() {
-			cardHeader(c, icLink, "Join details", "Stage 1 of 2 · join and subscribe. Bind after Refresh.", nil)
-			ui.Text(c, "Private repository").FontSize(fsMeta).TextColor(tk.Muted)
-			ui.TextInput(c, &d.setup.remote).FillWidth().Label("Private repository").Placeholder("git@github.com:OWNER/REPO.git")
-			ui.Text(c, "Subscribe to (comma-separated slugs or IDs)").FontSize(fsMeta).TextColor(tk.Muted)
-			ui.TextInput(c, &d.setup.subscriptions).FillWidth().Label("Project subscriptions").Placeholder("atlas-api, billing-worker")
-			ui.Text(c, "Checkout directory (optional, for stage 2)").FontSize(fsMeta).TextColor(tk.Muted)
-			ui.TextInput(c, &d.setup.checkout).FillWidth().Label("Checkout directory").Placeholder("/absolute/path/to/checkout")
-			muted(c, "Copying changes nothing. Join runs only in your terminal.")
+func (d *desktop) joinView() {
+	ui.Box().Style(s.Columns(s.Tracks(s.Fr(1), s.Fr(1))), s.GapX(sp4), s.Align(s.Start)).Children(func() {
+		card().Children(func() {
+			cardHeader(icLink, "Join details", "Stage 1 of 2 · join and subscribe. Bind after Refresh.", nil)
+			ui.Text("Private repository").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
+			textInput(&d.setup.remote, "readiness.d.setup.remote").Placeholder("git@github.com:OWNER/REPO.git").Style(s.Width(s.Fill)).Label("Private repository")
+			ui.Text("Subscribe to (comma-separated slugs or IDs)").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
+			textInput(&d.setup.subscriptions, "readiness.d.setup.subscriptions").Placeholder("atlas-api, billing-worker").Style(s.Width(s.Fill)).Label("Project subscriptions")
+			ui.Text("Checkout directory (optional, for stage 2)").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
+			textInput(&d.setup.checkout, "readiness.d.setup.checkout").Placeholder("/absolute/path/to/checkout").Style(s.Width(s.Fill)).Label("Checkout directory")
+			muted("Copying changes nothing. Join runs only in your terminal.")
 		})
-		card(c).Children(func() {
-			cardHeader(c, icTerminal, "Join in two stages", "Review the exact command before opening a terminal.", nil)
-			remote := strings.TrimSpace(d.setup.remote)
-			if remote == "" {
-				banner(c, toneUnknown, "Repository required", "Enter the private Git remote to generate the join command.", nil)
-				return
-			}
-			d.commandBlock(c, desktopCommand(d.core.DataDir, joinArgs(remote, d.setup.subscriptions)...), true)
-			d.afterRun(c, "After it finishes, Refresh reads the joined catalog and resolves each Project ID. Bind a Checkout from Projects.")
+		card().Children(func() {
+			cardHeader(icTerminal, "Join in two stages", "Review the exact command before opening a terminal.", nil)
+			live(func() {
+				remote := strings.TrimSpace(d.setup.remote)
+				if remote == "" {
+					banner(toneUnknown, "Repository required", "Enter the private Git remote to generate the join command.", nil)
+					return
+				}
+				d.commandBlock(desktopCommand(d.core.DataDir, joinArgs(remote, d.setup.subscriptions)...), true)
+				d.afterRun("After it finishes, Refresh reads the joined catalog and resolves each Project ID. Bind a Checkout from Projects.")
+			})
 		})
 	})
 }
 
-func (d *desktop) recoveryCommand(c *ui.Context, heading, description, command string) {
-	card(c).Children(func() {
-		cardHeader(c, icTerminal, heading, description, nil)
-		d.commandBlock(c, command, true)
-		d.afterRun(c, "After it finishes, Refresh rereads this same data root.")
+func (d *desktop) recoveryCommand(heading, description, command string) {
+	card().Children(func() {
+		cardHeader(icTerminal, heading, description, nil)
+		d.commandBlock(command, true)
+		d.afterRun("After it finishes, Refresh rereads this same data root.")
 	})
 }

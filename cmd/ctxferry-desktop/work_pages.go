@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -18,6 +19,7 @@ func desktopJob[T any](d *desktop, read func(context.Context) (T, error), done f
 	if d.window == nil {
 		value, err := read(context.Background())
 		done(value, err)
+		invalidate()
 		return
 	}
 	workspace, device := d.data.Workspace.ID, d.data.Device.ID
@@ -93,9 +95,9 @@ func (d *desktop) loadWorkProjects(refresh bool) {
 
 const allProjects = "All Projects"
 
-func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled bool, changed func(string)) {
+func (d *desktop) projectPicker(id string, allowAll, disabled bool, changed func(string)) {
 	if d.workProjects.err != nil {
-		workMessage(c, "The Project directory could not be read", d.workProjects.err)
+		workMessage("The Project directory could not be read", d.workProjects.err)
 		return
 	}
 	options := make([]string, 0, len(d.workProjects.items)+1)
@@ -116,7 +118,7 @@ func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled boo
 	if id != "" && label == "Select Project" {
 		label = "Project unavailable"
 	}
-	workPicker(c, "Project", &label, options, disabled || d.workProjects.loading, func() {
+	workPicker("Project", &label, options, disabled || d.workProjects.loading, func() {
 		index := slices.IndexFunc(d.workProjects.items, func(p app.Project) bool { return p.Slug == label })
 		if index >= 0 {
 			changed(d.workProjects.items[index].ID)
@@ -126,18 +128,18 @@ func (d *desktop) projectPicker(c *ui.Context, id string, allowAll, disabled boo
 	})
 }
 
-func workPicker(c *ui.Context, label string, value *string, choices []string, disabled bool, onChange func()) {
-	ui.Column(c).Grow(1).MinWidth(120).Gap(4).Children(func() {
-		ui.Text(c, label).TextColor(tk.Muted).FontSize(fsMeta)
-		ui.Select(c, value, choices).FillWidth().Label(label).Disabled(disabled || len(choices) == 0).OnChange(onChange)
+func workPicker(label string, value *string, choices []string, disabled bool, onChange func()) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(4)).Children(func() {
+		ui.Text(label).Style(s.TextColor(tk.Muted), s.FontSize(fsMeta))
+		ui.Select(bindChoice(value, onChange), choices).Style(s.Width(s.Fill)).Label(label).Disabled(disabled || len(choices) == 0)
 	})
 }
 
-func workMessage(c *ui.Context, label string, err error) {
+func workMessage(label string, err error) {
 	text := workErrorText(err)
-	ui.Column(c).Gap(4).FillWidth().Padding(sp3, sp4).Radius(radiusCard).Background(tk.ConflictSoft).Children(func() {
-		ui.Text(c, label).Bold().TextColor(tk.Conflict)
-		ui.Text(c, text).TextColor(tk.Conflict)
+	ui.Column().Style(s.Gap(4), s.Width(s.Fill), s.Padding(sp3, sp4), s.Radius(radiusCard), s.Background(tk.ConflictSoft)).Children(func() {
+		ui.Text(label).Style(s.FontWeight(s.Bold), s.TextColor(tk.Conflict))
+		ui.Text(text).Style(s.TextColor(tk.Conflict))
 	})
 }
 
@@ -170,13 +172,13 @@ func workErrorText(err error) string {
 var workWarning = tk.Conflict
 var workWarningBG = tk.ConflictSoft
 
-func workInspector(c *ui.Context, build func()) {
-	card(c).WidthPercent(35).MinWidth(240).Children(build)
+func workInspector(build func()) {
+	card().Style(s.Width(s.Percent(35)), s.MinWidth(240)).Children(build)
 }
 
-func workDetail(c *ui.Context, label, value string) {
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		ui.Text(c, label).FontSize(fsMeta).TextColor(tk.Muted)
-		ui.Text(c, value).FillWidth().TextColor(tk.Text).Selectable().LineHeight(1.4)
+func workDetail(label, value string) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		ui.Text(label).Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
+		ui.Text(value).Style(s.Width(s.Fill), s.TextColor(tk.Text), s.LineHeight(1.4)).Selectable()
 	})
 }

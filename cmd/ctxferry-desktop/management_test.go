@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/provider"
 )
@@ -42,10 +41,10 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 			Device:    local,
 		}},
 	}
-	window := ui.NewTester(d.view, 1280, 1400)
+	window := newTester(t, d.view, 1280, 1400)
 	for _, label := range []string{"test-database:reader", "infisical://team/backend/dev/db#DB_READER", "Used by variant dev",
 		"Sign-in required", "Entry readable", "Resource endpoint", "postgres://app@127.0.0.1:15432/app", "Persistent", "Check authentication and entry", "Open Infisical console ↗"} {
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Errorf("credential page missing %q", label)
 		}
 	}
@@ -53,7 +52,7 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, label := range []string{"Bind a credential", "Alias", "Source", "Review shared change…"} {
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Errorf("binding editor missing %q", label)
 		}
 	}
@@ -67,11 +66,11 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 		t.Fatalf("resource navigation lost its scope: %+v", d.route)
 	}
 	for _, label := range []string{"Endpoint on this device", "postgres://app@db.internal:5432/app", "This device", "{{res.test-database.url}}", "Save override", "Clear"} {
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Errorf("Resources tab missing %q", label)
 		}
 	}
-	if _, ok := window.Access("Probe TCP on this device…"); ok {
+	if _, ok := window.AccessNamed("Probe TCP on this device…"); ok {
 		t.Error("the Resources tab still offers a probe")
 	}
 	// Credential → Resource is a cross-link: Back returns to Credentials.
@@ -79,7 +78,7 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 		t.Fatalf("back label %q", got)
 	}
 	d.back()
-	window.Frame()
+	redraw(window)
 	if d.route.Section != projectCredentials || d.route.ProjectID != p.ID {
 		t.Fatalf("Back did not restore Credentials: %+v", d.route)
 	}

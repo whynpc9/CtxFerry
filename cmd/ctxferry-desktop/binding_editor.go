@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -31,7 +32,7 @@ func newBindingDraft(catalog app.DesktopSecrets) *bindingDraft {
 	return draft
 }
 
-func (d *desktop) bindingEditor(c *ui.Context) {
+func (d *desktop) bindingEditor() {
 	s, draft := &d.secrets, d.secrets.draft
 	resources := []desktopOption{{standaloneBinding, "Standalone credential"}}
 	for _, r := range s.catalog.Resources {
@@ -41,22 +42,22 @@ func (d *desktop) bindingEditor(c *ui.Context) {
 	for _, p := range s.catalog.Providers {
 		providers = append(providers, p.Provider+"://"+p.Name)
 	}
-	card(c).Children(func() {
-		cardHeader(c, icLink, "Bind a credential", "Name the provider entry by reference. Secret values are never placed in drafts or commands.", nil)
-		labeledInput(c, "Alias", &draft.alias, "password", s.wait)
-		optionPicker(c, "Resource", draft.resource, resources, s.wait, func(id string) { draft.resource, draft.issue = id, "" })
-		labeledInput(c, "Source", &draft.from, "infisical://team/app/dev#DB_PASSWORD", s.wait)
-		muted(c, "Providers: "+strings.Join(providers, ", ")+". Infisical takes /<project>/<env>/<path>#<key> unless the provider sets defaults; Bitwarden takes /<item-uuid>.")
-		labeledInput(c, "Purpose", &draft.purpose, "Application database login", s.wait)
-		ui.Checkbox(c, &draft.confirmEachRun, "Confirm each run").Label("Require confirmation on each run")
-		showManagementError(c, draft.issue)
-		ui.Row(c).FillWidth().Gap(sp2).Children(func() {
-			ui.Spacer(c)
-			ui.Button(c, "Cancel").Disabled(s.wait).OnClick(func() { s.draft = nil })
-			ui.PrimaryButton(c, "Review shared change…").Disabled(s.wait || !draft.valid()).OnClick(func() {
+	card().Children(func() {
+		cardHeader(icLink, "Bind a credential", "Name the provider entry by reference. Secret values are never placed in drafts or commands.", nil)
+		labeledInput("Alias", &draft.alias, "password", s.wait)
+		optionPicker("Resource", draft.resource, resources, s.wait, func(id string) { draft.resource, draft.issue = id, "" })
+		labeledInput("Source", &draft.from, "infisical://team/app/dev#DB_PASSWORD", s.wait)
+		muted("Providers: " + strings.Join(providers, ", ") + ". Infisical takes /<project>/<env>/<path>#<key> unless the provider sets defaults; Bitwarden takes /<item-uuid>.")
+		labeledInput("Purpose", &draft.purpose, "Application database login", s.wait)
+		ui.Checkbox(bindValue(&draft.confirmEachRun), "Confirm each run").Label("Require confirmation on each run")
+		showManagementError(draft.issue)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp2)).Children(func() {
+			ui.Spacer()
+			ui.Button("Cancel").Disabled(s.wait).OnClick(act(func() { s.draft = nil }))
+			ui.PrimaryButton("Review shared change…").Disabled(typed(func() bool { return s.wait || !draft.valid() })).OnClick(act(func() {
 				draft.confirmed = draft.input()
 				s.confirm = true
-			})
+			}))
 		})
 	})
 	if s.confirm {
@@ -66,16 +67,16 @@ func (d *desktop) bindingEditor(c *ui.Context) {
 			ref = in.Resource + ":" + in.Alias
 		}
 		message := fmt.Sprintf("%s → %s\n\nThis saves a shared reference. Once published, other devices of this Project use the same reference. Provider-held values are not copied.", ref, in.From)
-		if ui.AlertDialog(c, &s.confirm, "Confirm shared credential binding", message, "Back to edit", "Save binding") == 1 {
-			d.saveBinding(draft)
-		}
+		ui.AlertDialog(bindValue(&s.confirm), "Confirm shared credential binding", message,
+			ui.AlertButton{Label: "Back to edit"},
+			ui.AlertButton{Label: "Save binding", OnClick: act(func() { d.saveBinding(draft) })})
 	}
 }
 
-func labeledInput(c *ui.Context, name string, value *string, hint string, disabled bool) {
-	ui.Column(c).FillWidth().Gap(3).Children(func() {
-		ui.Text(c, name).FontSize(fsMeta).TextColor(tk.Muted)
-		ui.TextInput(c, value).Label(name).Placeholder(hint).FillWidth().Disabled(disabled)
+func labeledInput(name string, value *string, hint string, disabled bool) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+		ui.Text(name).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))
+		textInput(value, "binding."+name).Placeholder(hint).Label(name).Style(style.Width(style.Fill)).Disabled(disabled)
 	})
 }
 
@@ -104,7 +105,7 @@ func (d *desktop) saveBinding(draft *bindingDraft) {
 		if err != nil {
 			return
 		}
-		s.draft, s.scroll.Y = nil, 0
+		s.draft, s.scroll = nil, nil
 		state := "Unchanged"
 		switch {
 		case result.Created:

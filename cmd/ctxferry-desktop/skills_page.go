@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -26,7 +28,6 @@ type skillsState struct {
 	receipt                          string
 	scanned                          time.Time
 	row                              int
-	table                            ui.ListState
 	diff                             *editor.DiffState
 	showLocal                        bool
 	showPackages                     bool
@@ -72,9 +73,14 @@ func (d *desktop) loadSkills() {
 	})
 }
 
-func (s *skillsState) clearPreview() {
+// clearPreview forgets the preview of the candidate pin, and reports
+// whether there was one to forget.
+func (s *skillsState) clearPreview() bool {
+	stale := s.action != "" || !s.scanned.IsZero() || s.row != -1 || s.diff != nil || s.showLocal || s.showPackages ||
+		!reflect.DeepEqual(s.preview, app.DesktopSkillPreview{})
 	s.preview, s.action, s.scanned = app.DesktopSkillPreview{}, "", time.Time{}
-	s.row, s.table, s.diff, s.showLocal, s.showPackages = -1, ui.ListState{}, nil, false, false
+	s.row, s.diff, s.showLocal, s.showPackages = -1, nil, false, false
+	return stale
 }
 
 func (d *desktop) loadSkillTarget() {
@@ -178,112 +184,112 @@ func (d *desktop) confirmSkill() {
 	})
 }
 
-func (d *desktop) skillsPage(c *ui.Context) {
+func (d *desktop) skillsPage() {
 	s := &d.skills
-	card(c).Children(func() {
-		ui.Row(c).FillWidth().Gap(sp3).Wrap().Children(func() {
-			d.projectPicker(c, s.project, true, s.busy || s.loading, d.setSkillProject)
+	card().Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp3), style.Wrap(true)).Children(func() {
+			d.projectPicker(s.project, true, s.busy || s.loading, d.setSkillProject)
 			names := make([]string, 0, len(s.entries))
 			for _, entry := range s.entries {
 				names = append(names, entry.Name)
 			}
-			workPicker(c, "Skill", &s.name, names, s.busy || s.loading, func() {
+			workPicker("Skill", &s.name, names, s.busy || s.loading, func() {
 				s.ref, s.receipt = "", ""
 				s.candidate = "update"
 				d.loadSkillTarget()
 			})
-			workPicker(c, "Install target", &s.target, []string{"codex", "claude-code"}, s.busy || s.loading, func() {
+			workPicker("Install target", &s.target, []string{"codex", "claude-code"}, s.busy || s.loading, func() {
 				s.ref, s.receipt = "", ""
 				s.candidate = "update"
 				d.loadSkillTarget()
 			})
 			if s.targetState.Installed == nil && s.targetState.Status != "recovery-pending" {
-				workPicker(c, "Install mode", &s.mode, []string{"Managed copy", "Managed symlink"}, s.busy || s.loading, d.loadSkillTarget)
+				workPicker("Install mode", &s.mode, []string{"Managed copy", "Managed symlink"}, s.busy || s.loading, d.loadSkillTarget)
 			}
 			if pin := s.sharedPin(); pin != nil {
-				ui.Column(c).MinWidth(112).Gap(4).Children(func() {
-					ui.Text(c, "Approved shared pin").TextColor(tk.Muted)
-					ui.Text(c, skillShortPin(pin)).Bold().TextColor(tk.Text)
+				ui.Column().Style(style.MinWidth(112), style.Gap(4)).Children(func() {
+					ui.Text("Approved shared pin").Style(style.TextColor(tk.Muted))
+					ui.Text(skillShortPin(pin)).Style(style.FontWeight(style.Bold), style.TextColor(tk.Text))
 				})
 			}
 			if s.targetState.Status == "installed" && s.targetState.Installed != nil {
-				s.candidatePicker(c)
+				s.candidatePicker()
 			}
 		})
 	})
 	if s.loading {
-		muted(c, "Reading the Skill catalog and local installation…")
+		muted("Reading the Skill catalog and local installation…")
 		return
 	}
 	if s.err != nil {
-		workMessage(c, "Skill operation did not complete", s.err)
+		workMessage("Skill operation did not complete", s.err)
 	}
 	if s.name == "" {
 		if s.err == nil {
 			if s.project == "" {
-				muted(c, "No Skills are registered in this Workspace. Use ctxferry skill add, then Refresh.")
+				muted("No Skills are registered in this Workspace. Use ctxferry skill add, then Refresh.")
 			} else {
-				muted(c, "This Project has no shared Skills selected.")
+				muted("This Project has no shared Skills selected.")
 			}
 		}
 		return
 	}
 	if s.receipt != "" {
-		banner(c, toneOk, "Local installation receipt", s.receipt+" · Shared pin approval is unchanged.", nil)
+		banner(toneOk, "Local installation receipt", s.receipt+" · Shared pin approval is unchanged.", nil)
 	}
-	managementColumns(c, func() {
+	managementColumns(func() {
 		if s.action != "" {
-			d.skillPlanView(c)
+			d.skillPlanView()
 		}
-		d.skillInstallView(c)
+		d.skillInstallView()
 	}, func() {
 		selected := s.row >= 0 && s.row < len(s.preview.Files)
 		if selected && !s.showPackages {
-			s.skillFileInspector(c)
-			ui.Button(c, "View versions and source").OnClick(func() { s.showPackages = true })
+			s.skillFileInspector()
+			ui.Button("View versions and source").OnClick(act(func() { s.showPackages = true }))
 		} else {
-			d.skillSourceInspector(c)
+			d.skillSourceInspector()
 			if selected {
-				ui.Button(c, "Back to selected file").OnClick(func() { s.showPackages = false })
+				ui.Button("Back to selected file").OnClick(act(func() { s.showPackages = false }))
 			}
 		}
 	})
 }
 
-func (d *desktop) skillInstallView(c *ui.Context) {
+func (d *desktop) skillInstallView() {
 	s := &d.skills
 	state := s.targetState
-	card(c).Children(func() {
-		cardHeader(c, icSkill, "Local installation", "User-level target on "+d.data.Device.Name, nil)
-		workDetail(c, "Target path", state.Path)
+	card().Children(func() {
+		cardHeader(icSkill, "Local installation", "User-level target on "+d.data.Device.Name, nil)
+		workDetail("Target path", state.Path)
 		switch state.Status {
 		case "installed":
 			label := "Installed"
 			if len(state.Issues) != 0 {
 				label = "Installed receipt present · files need review"
 			}
-			strong(c, label+" · "+skillMode(state.Mode))
+			strong(label + " · " + skillMode(state.Mode))
 			if state.Installed != nil && !state.Shared && state.Installed.SourceKind == "git" && s.candidate != "rollback" {
-				muted(c, "Candidate Git pin")
-				ui.TextInput(c, &s.ref).FillWidth().Label("Candidate Git pin").Placeholder("Full commit or refs/tags/<release>").Disabled(s.busy).OnChange(s.clearPreview)
+				muted("Candidate Git pin")
+				textInput(&s.ref, "skills_page.s.ref").Placeholder("Full commit or refs/tags/<release>").Style(style.Width(style.Fill)).Label("Candidate Git pin").Disabled(s.busy).OnChange(typing(s.clearPreview))
 			}
 			actionLabel := "Preview " + skillAction(s.candidate, "") + "…"
 			noApprovedPin := s.candidate != "rollback" && state.Shared && s.sharedPin() == nil
-			ui.Button(c, actionLabel).Disabled(s.busy || state.Installed == nil || noApprovedPin).OnClick(func() { d.previewSkill(s.candidate) })
+			ui.Button(actionLabel).Disabled(s.busy || state.Installed == nil || noApprovedPin).OnClick(act(func() { d.previewSkill(s.candidate) }))
 		case "recovery-pending":
-			banner(c, toneAttention, "Interrupted installation", "Review the recovery plan before any other change to this target.", nil)
-			ui.Button(c, "Preview recovery…").Disabled(s.busy).OnClick(func() { d.previewSkill("install") })
+			banner(toneAttention, "Interrupted installation", "Review the recovery plan before any other change to this target.", nil)
+			ui.Button("Preview recovery…").Disabled(s.busy).OnClick(act(func() { d.previewSkill("install") }))
 		default:
-			muted(c, "Not installed")
-			ui.Button(c, "Preview install…").Disabled(s.busy || len(state.Issues) > 0).OnClick(func() { d.previewSkill("install") })
+			muted("Not installed")
+			ui.Button("Preview install…").Disabled(s.busy || len(state.Issues) > 0).OnClick(act(func() { d.previewSkill("install") }))
 		}
 		if s.action == "" {
-			skillIssues(c, state.Issues)
+			skillIssues(state.Issues)
 		}
 	})
 }
 
-func (s *skillsState) candidatePicker(c *ui.Context) {
+func (s *skillsState) candidatePicker() {
 	state := s.targetState
 	update := "Reread local source"
 	switch {
@@ -308,7 +314,7 @@ func (s *skillsState) candidatePicker(c *ui.Context) {
 			selected = rollback
 		}
 	}
-	workPicker(c, "Candidate pin", &selected, choices, s.busy, func() {
+	workPicker("Candidate pin", &selected, choices, s.busy, func() {
 		s.candidate = "update"
 		if selected == rollback {
 			s.candidate = "rollback"
@@ -317,14 +323,14 @@ func (s *skillsState) candidatePicker(c *ui.Context) {
 	})
 }
 
-func (d *desktop) skillPlanView(c *ui.Context) {
+func (d *desktop) skillPlanView() {
 	s := &d.skills
 	p := &s.preview
 	title := skillAction(s.action, p.Status)
-	ui.Column(c).FillWidth().Gap(sp3).Padding(sp4).Radius(radiusCard).Background(tk.Surface).Border(1.5, tk.BorderStrong).BorderStyle(ui.BorderDashed).Children(func() {
-		ui.Row(c).FillWidth().Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
-			previewBadge(c)
-			section(c, title+" plan")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(sp3), style.Padding(sp4), style.Radius(radiusCard), style.Background(tk.Surface), style.BorderWidth(1.5), style.BorderColor(tk.BorderStrong), style.BorderStyle(style.Dashed)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			previewBadge()
+			section(title + " plan")
 			if len(p.Issues) > 0 {
 				localChanges := 0
 				for _, file := range p.Files {
@@ -336,36 +342,33 @@ func (d *desktop) skillPlanView(c *ui.Context) {
 				if localChanges > 0 {
 					message = fmt.Sprintf("%s local drift · %s paused", plural(localChanges, "file has", "files have"), title)
 				}
-				pill(c, toneAttention, message)
+				pill(toneAttention, message)
 			} else if !s.scanned.IsZero() {
-				pill(c, toneOk, "Rescanned · 0 blockers · "+s.scanned.Local().Format("15:04:05"))
+				pill(toneOk, "Rescanned · 0 blockers · "+s.scanned.Local().Format("15:04:05"))
 			}
 		})
 		if s.busy {
-			muted(c, "Building "+s.name+" · "+s.target+" plan…")
+			muted("Building " + s.name + " · " + s.target + " plan…")
 			return
 		}
 		if p.Status == "" {
-			ui.Button(c, "Rescan and build plan").OnClick(func() { d.previewSkill(s.action) })
+			ui.Button("Rescan and build plan").OnClick(act(func() { d.previewSkill(s.action) }))
 			return
 		}
 		if len(p.Issues) == 0 && s.scanned.IsZero() {
 			switch p.Status {
 			case "unchanged":
-				muted(c, "The candidate pin matches the local installation.")
+				muted("The candidate pin matches the local installation.")
 			case "installed":
-				muted(c, "This target already has the planned version.")
+				muted("This target already has the planned version.")
 			default:
-				muted(c, plural(len(p.Files), "file record", "file records")+" · waiting for confirmation")
+				muted(plural(len(p.Files), "file record", "file records") + " · waiting for confirmation")
 			}
 		}
 		if len(p.Files) > 0 {
-			s.table.Selected = &s.row
-			s.table.Key = func(row int) any { return p.Files[row].Path }
-			s.table.Label = func(row int) string { return p.Files[row].Path }
 			columns := []ui.TableColumn{{Title: "Target file"}, {Title: "Plan", Width: 82}, {Title: "Local copy", Width: 110}}
-			ui.Table(c, &s.table, columns, len(p.Files), func(row, col int) {
-				file := p.Files[row]
+			path := func(file app.DesktopSkillDiff) string { return file.Path }
+			ui.Table(p.Files, path, columns, func(file app.DesktopSkillDiff, col int) {
 				value := file.Path
 				if col == 1 {
 					value = skillFileAction(file)
@@ -380,37 +383,37 @@ func (d *desktop) skillPlanView(c *ui.Context) {
 						value = "Matches receipt"
 					}
 				}
-				ui.Text(c, value).NoWrap().Ellipsis("…").Tooltip(value)
-			}).FillWidth().Height(float32(min(8, len(p.Files))+1)*31 + 10).OnChange(func() {
+				ui.Text(value).Style(style.NoWrap(true), style.Ellipsis("…")).Tooltip(value)
+			}).Select(bindIndex(&s.row, p.Files, path, func() {
 				if s.row >= 0 && s.row < len(p.Files) {
 					s.showLocal = p.Files[s.row].LocalChanged
 				}
 				s.updateDiff()
-			})
+			})).RowLabel(path).Style(style.Width(style.Fill), style.Height(float32(min(8, len(p.Files))+1)*31+10))
 		}
-		ui.Row(c).FillWidth().Gap(sp4).Wrap().Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(sp4), style.Wrap(true)).Children(func() {
 			if p.Before != nil && p.Before.Digest != "" {
-				muted(c, "Installed · "+skillShortPin(p.Before))
+				muted("Installed · " + skillShortPin(p.Before))
 			}
 			if p.After != nil {
-				strong(c, "Candidate · "+skillShortPin(p.After))
+				strong("Candidate · " + skillShortPin(p.After))
 			}
 		})
 		if s.diff != nil {
-			s.skillDiffView(c)
+			s.skillDiffView()
 		}
 		scope := "Writes only the local user-level target and installation receipt."
 		if s.sharedPin() != nil {
 			scope += " The approved shared pin remains unchanged."
 		}
-		muted(c, scope)
-		confirmToken(c, confirmSpec{tokenLabel: "Skill plan token", token: p.Confirmation})
-		ui.Row(c).Gap(sp2).Wrap().Children(func() {
-			ui.Button(c, "Rescan and build plan").OnClick(func() { d.previewSkill(s.action) })
-			ui.Spacer(c)
-			ui.PrimaryButton(c, "Confirm "+title).Disabled(p.Confirmation == "" || s.err != nil).OnClick(d.confirmSkill)
+		muted(scope)
+		confirmToken(confirmSpec{tokenLabel: "Skill plan token", token: p.Confirmation})
+		ui.Row().Style(style.Gap(sp2), style.Wrap(true)).Children(func() {
+			ui.Button("Rescan and build plan").OnClick(act(func() { d.previewSkill(s.action) }))
+			ui.Spacer()
+			ui.PrimaryButton("Confirm " + title).Disabled(p.Confirmation == "" || s.err != nil).OnClick(act(d.confirmSkill))
 		})
-		skillIssues(c, p.Issues)
+		skillIssues(p.Issues)
 	})
 }
 
@@ -423,7 +426,7 @@ func (s *skillsState) sharedPin() *app.SkillPackage {
 	return nil
 }
 
-func (s *skillsState) skillDiffView(c *ui.Context) {
+func (s *skillsState) skillDiffView() {
 	file := s.preview.Files[s.row]
 	label := "Installed version → candidate version"
 	switch {
@@ -432,70 +435,70 @@ func (s *skillsState) skillDiffView(c *ui.Context) {
 	case s.action == "install":
 		label = "Existing target file → version to be written"
 	}
-	ui.Text(c, label+" · "+file.Path).Bold().TextColor(tk.Text)
-	editor.DiffView(c, s.diff).FillWidth().Height(160)
+	ui.Text(label+" · "+file.Path).Style(style.FontWeight(style.Bold), style.TextColor(tk.Text))
+	editor.DiffView(s.diff).Style(style.Width(style.Fill), style.Height(160))
 }
 
-func (d *desktop) skillSourceInspector(c *ui.Context) {
+func (d *desktop) skillSourceInspector() {
 	s := &d.skills
-	card(c).Children(func() {
-		cardHeader(c, icLayers, "Installation intent and source", "Approved shared intent is independent of the local receipt.", nil)
+	card().Children(func() {
+		cardHeader(icLayers, "Installation intent and source", "Approved shared intent is independent of the local receipt.", nil)
 		if pin := s.sharedPin(); pin != nil {
-			workDetail(c, "Shared pin", skillPin(pin))
-			workDetail(c, "Shared source", skillSource(pin))
+			workDetail("Shared pin", skillPin(pin))
+			workDetail("Shared source", skillSource(pin))
 		}
 		if pkg := s.targetState.Installed; pkg != nil {
-			ui.Divider(c)
-			workDetail(c, "Installed pin", skillPin(pkg))
-			workDetail(c, "Installation source", skillSource(pkg))
+			ui.Divider()
+			workDetail("Installed pin", skillPin(pkg))
+			workDetail("Installation source", skillSource(pkg))
 			if pkg.Commit != "" {
-				workDetail(c, "Installed package SHA-256", pkg.Digest)
+				workDetail("Installed package SHA-256", pkg.Digest)
 			}
-			workDetail(c, "Ownership", "This device · CtxFerry · "+skillMode(s.targetState.Mode))
+			workDetail("Ownership", "This device · CtxFerry · "+skillMode(s.targetState.Mode))
 		} else if pkg := s.targetState.Available; pkg != nil {
-			workDetail(c, "Available pin", skillPin(pkg))
-			workDetail(c, "Package source", skillSource(pkg))
+			workDetail("Available pin", skillPin(pkg))
+			workDetail("Package source", skillSource(pkg))
 		}
 		if pkg := s.preview.After; pkg != nil {
-			ui.Divider(c)
-			workDetail(c, "Candidate pin", skillPin(pkg))
-			workDetail(c, "Candidate source", skillSource(pkg))
-			workDetail(c, "License", pkg.License)
+			ui.Divider()
+			workDetail("Candidate pin", skillPin(pkg))
+			workDetail("Candidate source", skillSource(pkg))
+			workDetail("License", pkg.License)
 			if pkg.Commit != "" {
-				workDetail(c, "Candidate package SHA-256", pkg.Digest)
+				workDetail("Candidate package SHA-256", pkg.Digest)
 			}
 			if s.preview.Link != "" {
-				workDetail(c, "Symlink source", s.preview.Link)
+				workDetail("Symlink source", s.preview.Link)
 			}
 		}
 	})
 }
 
-func (s *skillsState) skillFileInspector(c *ui.Context) {
+func (s *skillsState) skillFileInspector() {
 	file := s.preview.Files[s.row]
-	card(c).Children(func() {
-		cardHeader(c, icFile, "Selected target file", skillFileAction(file), nil)
-		workDetail(c, "Destination", filepath.Join(s.preview.Path, filepath.FromSlash(file.Path)))
+	card().Children(func() {
+		cardHeader(icFile, "Selected target file", skillFileAction(file), nil)
+		workDetail("Destination", filepath.Join(s.preview.Path, filepath.FromSlash(file.Path)))
 		if file.LocalChanged {
-			banner(c, toneAttention, "Local drift", "The current file differs from the installation receipt. Candidate and drift diffs are separate views.", nil)
+			banner(toneAttention, "Local drift", "The current file differs from the installation receipt. Candidate and drift diffs are separate views.", nil)
 		}
-		skillFileDigest(c, "Installed file", file.Before)
-		skillFileDigest(c, "Candidate file", file.After)
+		skillFileDigest("Installed file", file.Before)
+		skillFileDigest("Candidate file", file.After)
 		if file.LocalChanged {
-			skillFileDigest(c, "Current local file", file.Local)
-			ui.Button(c, "View installed → local drift").Disabled(s.showLocal).OnClick(func() {
+			skillFileDigest("Current local file", file.Local)
+			ui.Button("View installed → local drift").Disabled(s.showLocal).OnClick(act(func() {
 				s.showLocal = true
 				s.updateDiff()
-			})
-			ui.Button(c, "View installed → candidate").Disabled(!s.showLocal).OnClick(func() {
+			}))
+			ui.Button("View installed → candidate").Disabled(!s.showLocal).OnClick(act(func() {
 				s.showLocal = false
 				s.updateDiff()
-			})
+			}))
 		}
 	})
 }
 
-func skillFileDigest(c *ui.Context, title string, file *app.DesktopSkillText) {
+func skillFileDigest(title string, file *app.DesktopSkillText) {
 	if file == nil {
 		return
 	}
@@ -511,7 +514,7 @@ func skillFileDigest(c *ui.Context, title string, file *app.DesktopSkillText) {
 	case "unavailable":
 		label = title + " · content unavailable for preview"
 	}
-	workDetail(c, label, file.Digest)
+	workDetail(label, file.Digest)
 }
 
 func (s *skillsState) updateDiff() {
@@ -543,7 +546,7 @@ func (s *skillsState) updateDiff() {
 	}
 }
 
-func skillIssues(c *ui.Context, issues []app.SkillProblem) {
+func skillIssues(issues []app.SkillProblem) {
 	for _, issue := range issues {
 		message := issue.Message
 		switch issue.Code {
@@ -552,9 +555,9 @@ func skillIssues(c *ui.Context, issues []app.SkillProblem) {
 		case "platform-unsupported":
 			message = "This Skill does not apply to the current platform. " + issue.Message
 		}
-		ui.Text(c, message+" · "+issue.Code).FillWidth().TextColor(tk.Conflict)
+		ui.Text(message+" · "+issue.Code).Style(style.Width(style.Fill), style.TextColor(tk.Conflict))
 		for _, path := range issue.Paths {
-			ui.Text(c, path).FillWidth().Selectable().TextColor(tk.Conflict)
+			ui.Text(path).Style(style.Width(style.Fill), style.TextColor(tk.Conflict)).Selectable()
 		}
 	}
 }

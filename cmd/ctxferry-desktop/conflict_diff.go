@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -47,19 +48,18 @@ func conflictTextDiffs(detail app.ConflictDetail) [3]map[string]*conflictTextDif
 	return diffs
 }
 
-func (diff *conflictTextDiff) show(c *ui.Context, label string) {
+func (diff *conflictTextDiff) show(label string) {
 	if diff.parts == nil {
-		ui.Text(c, label+" · changed").FontSize(13).Bold().TextColor(tk.Muted)
-		value := diff.version
-		ui.TextArea(c, &value).ReadOnly(true).Label(label).Height(112).FillWidth()
-		ui.Collapsible(c, "View line additions and removals", &diff.open, func() {
+		ui.Text(label+" · changed").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(tk.Muted))
+		ui.TextArea(ui.NewSignal(diff.version)).ReadOnly(true).Label(label).Style(s.Height(112), s.Width(s.Fill))
+		ui.Collapsible("View line additions and removals", bindValue(&diff.open), func() {
 			if diff.viewer == nil {
 				diff.viewer = &editor.DiffState{
 					Old: editor.NewBuffer(diff.base), New: editor.NewBuffer(diff.version),
 					Layout: editor.DiffUnified, Wrap: true, Indicators: editor.DiffClassic,
 				}
 			}
-			editor.DiffView(c, diff.viewer).Height(180).FillWidth()
+			editor.DiffView(diff.viewer).Style(s.Height(180), s.Width(s.Fill))
 		})
 		return
 	}
@@ -74,26 +74,26 @@ func (diff *conflictTextDiff) show(c *ui.Context, label string) {
 			removed = append(removed, part.Text)
 			continue
 		case diffmatchpatch.DiffInsert:
-			span.Background = ui.Hex("#c5e6c1")
+			span.Style = s.Background(s.Hex("#c5e6c1"))
 			added = true
 		}
 		spans = append(spans, span)
 	}
-	ui.Row(c).Gap(8).Children(func() {
-		ui.Text(c, label).FontSize(13).Bold().TextColor(tk.Muted)
+	ui.Row().Style(s.Gap(8)).Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(tk.Muted))
 		if added {
-			ui.Text(c, "+ Added").FontSize(13).Bold().TextColor(ui.Hex("#256042"))
+			ui.Text("+ Added").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Hex("#256042")))
 		}
 	})
 	if diff.version == "" {
-		ui.Text(c, "(empty text)").TextColor(tk.Muted)
+		ui.Text("(empty text)").Style(s.TextColor(tk.Muted))
 	} else {
-		ui.RichText(c, spans...).FontSize(15).TextColor(ink).Selectable()
+		ui.Spans(spans).Style(s.FontSize(15), s.TextColor(ink)).Selectable()
 	}
 	if len(removed) > 0 {
-		ui.Text(c, "− Removed").FontSize(13).Bold().TextColor(ui.Hex("#823632"))
+		ui.Text("− Removed").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Hex("#823632")))
 		for _, text := range removed {
-			ui.Text(c, text).TextColor(ui.Hex("#823632")).Strikethrough().Selectable()
+			ui.Text(text).Style(s.TextColor(s.Hex("#823632")), s.Strikethrough(true)).Selectable()
 		}
 	}
 }

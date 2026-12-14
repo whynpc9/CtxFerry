@@ -16,7 +16,7 @@ type conflictPage struct {
 	diffs      [3]map[string]*conflictTextDiff
 	choice     string
 	draft      *conflictDraft
-	scroll     ui.ScrollState
+	scroll     *ui.ScrollState
 	all        bool
 	metadata   bool
 	confirm    bool

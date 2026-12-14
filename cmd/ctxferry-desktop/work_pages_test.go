@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
@@ -67,7 +66,7 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	}
 	d := desktop{core: core, route: desktopRoute{Page: pageOverview}, data: snapshot,
 		project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }}}
-	window := ui.NewTester(d.view, 1280, 1400)
+	window := newTester(t, d.view, 1280, 1400)
 	click := func(label string) {
 		t.Helper()
 		if err := window.Click(label); err != nil {
@@ -76,20 +75,20 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	}
 	see := func(label string) {
 		t.Helper()
-		if _, ok := window.Access(label); !ok {
+		if _, ok := window.AccessNamed(label); !ok {
 			t.Fatalf("missing %q · route=%+v skills=%+v", label, d.route, d.skills.project)
 		}
 	}
 	// Device Skills live in This device and keep no Project scope.
 	d.navigate(desktopRoute{Page: pageDevice, Section: deviceSkills})
-	window.Frame()
+	redraw(window)
 	see("Preview install…")
 	if d.skills.project != "" {
 		t.Fatalf("device Skills kept Project %s", d.skills.project)
 	}
 	d.navigate(desktopRoute{Page: pageProjects, ProjectID: projectID, Section: projectSkills})
-	window.Frame()
-	window.Frame()
+	redraw(window)
+	redraw(window)
 	if d.skills.project != projectID || d.skills.name != "sample-skill" {
 		t.Fatalf("Project Skills did not take the Project ID: %q %+v", d.skills.project, d.skills.entries)
 	}
@@ -113,22 +112,22 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 
 	// Library across one Project, then Run → Library filtered by the run.
 	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: projectID})
-	window.Frame()
+	redraw(window)
 	see("2 versions · newest version first")
 	if d.artifacts.project != projectID || len(d.artifacts.items) != 2 {
 		t.Fatal("Library did not take the Project ID")
 	}
 	older := d.artifacts.items[1]
 	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsRuns, ProjectID: projectID, RecordID: older.RunID})
-	window.Frame()
+	redraw(window)
 	click("Open in Library")
-	window.Frame()
+	redraw(window)
 	see("1 version · newest version first")
 	if d.route.Filter != older.RunID || d.backLabel() != "Artifacts · Runs" {
 		t.Fatalf("run filter route %+v back %q", d.route, d.backLabel())
 	}
 	d.back()
-	window.Frame()
+	redraw(window)
 	if d.route.Section != artifactsRuns || d.route.RecordID != older.RunID {
 		t.Fatalf("Back did not restore the run: %+v", d.route)
 	}
@@ -136,8 +135,8 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	// The Project tab owns separate Run and artifact selections. Refresh
 	// and Back must still restore the artifact after choosing another Run.
 	d.navigate(desktopRoute{Page: pageProjects, Section: projectRuns, ProjectID: projectID})
-	window.Frame()
-	window.Frame()
+	redraw(window)
+	redraw(window)
 	newer := d.artifacts.items[0]
 	click(ver(older.Name, older.ID))
 	click(runTitle(*newer.Run))
@@ -145,10 +144,10 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 		t.Fatalf("run selection overwrote the artifact route: %+v", d.route)
 	}
 	d.enterWorkPage(true)
-	window.Frame()
+	redraw(window)
 	click("Open in Library")
 	d.back()
-	window.Frame()
+	redraw(window)
 	if d.artifacts.selected != older.ID || d.route.RecordID != older.ID {
 		t.Fatalf("wrong artifact after refresh and Back: selected %q, route %+v", d.artifacts.selected, d.route)
 	}
@@ -156,28 +155,28 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	// A Library link opens the exact version's review, both when Uploads
 	// first loads and when a previous review is already in its history.
 	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: projectID, RecordID: older.ID})
-	window.Frame()
+	redraw(window)
 	click("Review the upload in Uploads")
 	see("Upload " + ver(older.Name, older.ID))
-	if _, ok := window.Access("Upload all queued · sample"); ok {
+	if _, ok := window.AccessNamed("Upload all queued · sample"); ok {
 		t.Fatal("bulk upload offered for local versions")
 	}
 	d.back()
-	window.Frame()
+	redraw(window)
 	click(ver(newer.Name, newer.ID))
 	click("Review the upload in Uploads")
 	see("Upload " + ver(newer.Name, newer.ID))
-	if _, ok := window.Access("Upload " + ver(older.Name, older.ID)); ok {
+	if _, ok := window.AccessNamed("Upload " + ver(older.Name, older.ID)); ok {
 		t.Fatal("the previous artifact still has a review")
 	}
 	click("Cancel")
 	d.enterWorkPage(true)
-	window.Frame()
-	if _, ok := window.Access("Upload this artifact"); ok {
+	redraw(window)
+	if _, ok := window.AccessNamed("Upload this artifact"); ok {
 		t.Fatal("refresh reopened the cancelled upload review")
 	}
 	d.back()
-	window.Frame()
+	redraw(window)
 	click("Review the upload in Uploads")
 	see("Upload this artifact")
 	click("Upload this artifact")
@@ -193,12 +192,12 @@ func TestNavigateSkillsAndArtifacts(t *testing.T) {
 	}
 
 	d.navigate(desktopRoute{Page: pageArtifacts, Section: artifactsRuns, ProjectID: projectID, RecordID: older.RunID})
-	window.Frame()
+	redraw(window)
 	click("Open " + older.Name + " in the Library")
 	d.deleteArtifact(older)
 	d.back()
-	window.Frame()
-	if _, ok := window.Access("Open " + older.Name + " in the Library"); ok {
+	redraw(window)
+	if _, ok := window.AccessNamed("Open " + older.Name + " in the Library"); ok {
 		t.Fatal("the deleted version remains linked from its run")
 	}
 	if _, ok := d.runs.byID[older.ID]; ok || len(d.runs.produced[older.RunID]) != 0 {
@@ -227,13 +226,13 @@ func TestRunsAndArtifactsEmptyOffersCapture(t *testing.T) {
 		route:   desktopRoute{Page: pageProjects, ProjectID: bound.Project.ID, Section: projectRuns},
 		project: projectPage{core: core, ctx: ctx, run: func(work func() func()) { work()() }},
 	}
-	window := ui.NewTester(d.view, 1180, 900)
-	window.Frame()
-	if _, ok := window.Access("Nothing captured yet"); !ok {
+	window := newTester(t, d.view, 1180, 900)
+	redraw(window)
+	if _, ok := window.AccessNamed("Nothing captured yet"); !ok {
 		t.Fatalf("missing the empty state; route %+v", d.route)
 	}
 	want := cdCommand(bound.Binding.Path, execCommand(core.DataDir, []string{"--run", "--label", "<label>", "--capture-output", "--collect", "<glob>"}, "<command>"))
-	if _, ok := window.Access("Copy command: " + want); !ok {
+	if _, ok := window.AccessNamed("Copy command: " + want); !ok {
 		t.Fatalf("missing the exec --run handoff %q", want)
 	}
 }

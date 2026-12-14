@@ -3,15 +3,16 @@ module github.com/whynpc9/CtxFerry/cmd/ctxferry-desktop
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/google/uuid v1.6.0
 	github.com/sergi/go-diff v1.4.5
 	github.com/whynpc9/CtxFerry v0.0.0
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
 	filippo.io/age v1.2.1 // indirect
+	github.com/cloudflare/circl v1.6.2 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect

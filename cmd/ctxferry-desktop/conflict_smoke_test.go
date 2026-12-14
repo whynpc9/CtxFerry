@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
 
@@ -84,13 +83,13 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	snapshot, err := local.ReadDesktopSnapshot(ctx)
 	require(err)
 	d := desktop{ctx: ctx, core: local, data: snapshot, route: desktopRoute{Page: pageOverview}, update: func(f func()) { updates <- f }}
-	window := ui.NewTester(d.view, 1280, 1600)
+	window := newTester(t, d.view, 1280, 1600)
 	applyUpdate := func() {
 		t.Helper()
 		select {
 		case f := <-updates:
 			f()
-			window.Frame()
+			redraw(window)
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for desktop update")
 		}
@@ -102,7 +101,7 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 	visible := func(labels ...string) {
 		t.Helper()
 		for _, label := range labels {
-			if _, ok := window.Access(label); !ok {
+			if _, ok := window.AccessNamed(label); !ok {
 				t.Errorf("missing %q", label)
 			}
 		}
@@ -110,8 +109,8 @@ func TestConflictFromQueueToSharedRevision(t *testing.T) {
 
 	click("Queue · Conflicts")
 	visible("测试环境说明")
-	revision, hasRevision := window.Access(localVersion.Revision)
-	comparison, hasComparison := window.Access("Open comparison")
+	revision, hasRevision := window.AccessNamed(localVersion.Revision)
+	comparison, hasComparison := window.AccessNamed("Open comparison")
 	if !hasRevision || !hasComparison || revision.Bounds.X+revision.Bounds.W > comparison.Bounds.X+comparison.Bounds.W+1 {
 		t.Fatalf("local revision must fit inside the queue inspector: revision=%+v, comparison=%+v",
 			revision.Bounds, comparison.Bounds)

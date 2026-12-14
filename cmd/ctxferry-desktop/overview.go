@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/provider"
@@ -14,7 +15,6 @@ import (
 )
 
 type overviewState struct {
-	list     ui.ListState
 	selected int
 	// setupCommands unfolds the delivery step's handoff in the setup card.
 	setupCommands, revealSetup bool
@@ -26,54 +26,54 @@ type overviewProject struct {
 	pending, conflicts int
 }
 
-func (d *desktop) overview(c *ui.Context) {
-	pageHeader(c, "Home", "What needs attention on "+valueOr(d.data.Device.Name, "this device")+".", nil)
+func (d *desktop) overview() {
+	pageHeader("Home", "What needs attention on "+valueOr(d.data.Device.Name, "this device")+".", nil)
 	if d.data.SyncErr != nil {
-		banner(c, toneAttention, "Sync evidence is unavailable", "Queue counts are unknown until Refresh succeeds; no empty state is inferred.", nil)
+		banner(toneAttention, "Sync evidence is unavailable", "Queue counts are unknown until Refresh succeeds; no empty state is inferred.", nil)
 	} else if message := syncProblem(d.data.LastOutcome); message != "" {
-		banner(c, toneAttention, "Publication needs attention", message, nil)
+		banner(toneAttention, "Publication needs attention", message, nil)
 	}
 	if d.setupVisible() { // the most prescriptive card goes first (issue #89)
-		d.setupCard(c)
+		d.setupCard()
 	}
-	d.attentionCard(c)
+	d.attentionCard()
 	if d.compact { // reports keep their place after Attention (frame C1)
-		stack(c, sp3, func() {
-			d.recentReports(c)
-			d.boundProjects(c)
-			d.deviceSummary(c)
+		stack(sp3, func() {
+			d.recentReports()
+			d.boundProjects()
+			d.deviceSummary()
 		})
 		return
 	}
-	split(c, 1.3, 1, func() {
-		stack(c, sp3, func() { d.recentReports(c) })
-		stack(c, sp3, func() {
-			d.boundProjects(c)
-			d.deviceSummary(c)
+	split(1.3, 1, func() {
+		stack(sp3, func() { d.recentReports() })
+		stack(sp3, func() {
+			d.boundProjects()
+			d.deviceSummary()
 		})
 	})
 }
 
 // attentionCard is the one Attention list, grouped by owner.
-func (d *desktop) attentionCard(c *ui.Context) {
+func (d *desktop) attentionCard() {
 	items := d.attention()
 	read := d.data.ReadAt.Local().Format("15:04:05")
-	card(c).Padding(0).Children(func() {
-		ui.Row(c).Padding(sp4).Gap(sp3).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+	card().Style(style.Padding(0)).Children(func() {
+		ui.Row().Style(style.Padding(sp4), style.Gap(sp3), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			icon, t := icAlert, toneAttention
 			if len(items) == 0 {
 				icon, t = icCheckCircle, toneOk
 			}
 			strongC, soft := t.colors()
-			ui.Box(c).Size(32, 32).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, icon, 17, strongC) })
-			h2(c, "Attention").Grow(1)
+			ui.Box().Style(style.Width(32), style.Height(32), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ico(icon, 17, strongC) })
+			h2("Attention").Style(style.Grow(1))
 			switch {
 			case !d.evidence.loaded:
-				subtle(c, "reading device evidence…")
+				subtle("reading device evidence…")
 			case len(items) == 0 && d.setupVisible():
-				subtle(c, "Nothing else needs attention · read "+read)
+				subtle("Nothing else needs attention · read " + read)
 			default:
-				subtle(c, plural(len(items), "item", "items")+" · grouped by owner · read "+read)
+				subtle(plural(len(items), "item", "items") + " · grouped by owner · read " + read)
 			}
 		})
 		if len(items) == 0 && d.setupVisible() {
@@ -82,13 +82,13 @@ func (d *desktop) attentionCard(c *ui.Context) {
 			return
 		}
 		if len(items) == 0 {
-			ui.Column(c).Padding(sp4).Gap(sp1).Children(func() {
-				strong(c, "Nothing needs attention on this device")
-				muted(c, "Last read "+read+". Items clear here after Refresh, without a receipt.")
+			ui.Column().Style(style.Padding(sp4), style.Gap(sp1)).Children(func() {
+				strong("Nothing needs attention on this device")
+				muted("Last read " + read + ". Items clear here after Refresh, without a receipt.")
 			})
 			return
 		}
-		ui.Column(c).Dividers(1, tk.Border).Children(func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, owner := range attentionOwners {
 				var group []attentionItem
 				total := 0
@@ -101,22 +101,22 @@ func (d *desktop) attentionCard(c *ui.Context) {
 				if len(group) == 0 {
 					continue
 				}
-				ui.Row(c.Key(owner)).Padding(sp3, sp4).Gap(sp3).AlignItems(ui.Start).Children(func() {
-					ui.Row(c).Width(152).Shrink(0).Gap(sp2).Padding(4, 0, 0, 0).Children(func() {
-						overline(c, strings.ToUpper(owner))
-						ui.Text(c, strconv.Itoa(total)).FontSize(fsOverline).FontWeight(650).TextColor(tk.Conflict)
+				ui.Row().Key(owner).Style(style.Padding(sp3, sp4), style.Gap(sp3), style.Align(style.Start)).Children(func() {
+					ui.Row().Style(style.Width(152), style.NoShrink(true), style.Gap(sp2), style.Padding(4, 0, 0, 0)).Children(func() {
+						overline(strings.ToUpper(owner))
+						ui.Text(strconv.Itoa(total)).Style(style.FontSize(fsOverline), style.FontWeight(650), style.TextColor(tk.Conflict))
 					})
-					ui.Column(c).Grow(1).MinWidth(0).Gap(sp3).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(sp3)).Children(func() {
 						for i, item := range group {
 							item := item
 							strongC, soft := item.tone.colors()
-							ui.Row(c.Key(i)).Gap(sp3).AlignItems(ui.Start).Children(func() {
-								ui.Box(c).Size(28, 28).Shrink(0).Radius(radiusControl).Background(soft).Center().Children(func() { ico(c, item.icon, 15, strongC) })
-								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-									strong(c, item.title)
-									muted(c, item.reason)
+							ui.Row().Key(i).Style(style.Gap(sp3), style.Align(style.Start)).Children(func() {
+								ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ico(item.icon, 15, strongC) })
+								ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+									strong(item.title)
+									muted(item.reason)
 								})
-								linkButton(c, item.target, icArrowR).Shrink(0).Tooltip(item.title).OnClick(item.open)
+								linkButton(item.target, icArrowR).Style(style.NoShrink(true)).Tooltip(item.title).OnClick(act(item.open))
 							})
 						}
 					})
@@ -128,17 +128,17 @@ func (d *desktop) attentionCard(c *ui.Context) {
 
 // recentReports is the newest version of up to five report names across
 // subscribed Projects.
-func (d *desktop) recentReports(c *ui.Context) {
+func (d *desktop) recentReports() {
 	e := &d.evidence
-	panel(c, icFile, "Recent reports", "Newest version of up to five report names, all subscribed Projects", func() {
-		linkButton(c, "Library", icArrowR).OnClick(func() { d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary}) })
+	panel(icFile, "Recent reports", "Newest version of up to five report names, all subscribed Projects", func() {
+		linkButton("Library", icArrowR).OnClick(act(func() { d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary}) }))
 	}, func() {
 		switch {
 		case !e.loaded:
-			muted(c, "Reading artifacts…")
+			muted("Reading artifacts…")
 			return
 		case e.artifactsErr != nil:
-			workMessage(c, "Artifacts could not be read", e.artifactsErr)
+			workMessage("Artifacts could not be read", e.artifactsErr)
 			return
 		}
 		seen := map[string]bool{}
@@ -154,37 +154,37 @@ func (d *desktop) recentReports(c *ui.Context) {
 			reports = append(reports, a)
 		}
 		if len(reports) == 0 {
-			muted(c, "No reports yet. Agents add them with ctxferry artifact add <path> in a Project.")
+			muted("No reports yet. Agents add them with ctxferry artifact add <path> in a Project.")
 			return
 		}
 		if d.artifacts.actionErr != nil {
-			workMessage(c, "The report could not be opened", d.artifacts.actionErr)
+			workMessage("The report could not be opened", d.artifacts.actionErr)
 		}
-		facts(c, func() {
+		facts(func() {
 			for _, a := range reports {
 				a := a
-				ui.Row(c.Key(a.ID)).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Grow(1).MinWidth(0).Gap(sp2).AlignItems(ui.Baseline).Children(func() {
-						cut(strong(c, a.Name))
-						cut(muted(c, e.artifacts.Projects[a.ProjectID]))
+				ui.Row().Key(a.ID).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(sp2), style.Align(style.Baseline)).Children(func() {
+						cut(strong(a.Name))
+						cut(muted(e.artifacts.Projects[a.ProjectID]))
 					})
 					if !d.compact {
-						muted(c, workTime(a.CreatedAt)).Shrink(0)
+						muted(workTime(a.CreatedAt)).Style(style.NoShrink(true))
 					}
 					switch {
 					case a.URL != "":
-						chipPage(c)
+						chipPage()
 					case a.Encrypted:
-						chipEnc(c)
+						chipEnc()
 					case a.State == "stored":
-						chip(c, toneNeutral, icCloudOff, "No hosted page")
+						chip(toneNeutral, icCloudOff, "No hosted page")
 					default:
-						chipState(c, a.State)
+						chipState(a.State)
 					}
 					if a.URL != "" {
-						linkButton(c, "Open page", icExternal).Shrink(0).Label("Open the hosted page of " + a.Name).OnClick(func() { d.openArtifact(a, false) })
+						linkButton("Open page", icExternal).Style(style.NoShrink(true)).Label("Open the hosted page of " + a.Name).OnClick(act(func() { d.openArtifact(a, false) }))
 					} else {
-						linkButton(c, "Local copy", icFolderOp).Shrink(0).Label("Open a local copy of " + a.Name).Disabled(d.artifacts.busy).OnClick(func() { d.openArtifact(a, true) })
+						linkButton("Local copy", icFolderOp).Style(style.NoShrink(true)).Label("Open a local copy of " + a.Name).Disabled(d.artifacts.busy).OnClick(act(func() { d.openArtifact(a, true) }))
 					}
 				})
 			}
@@ -192,45 +192,45 @@ func (d *desktop) recentReports(c *ui.Context) {
 	})
 }
 
-func (d *desktop) boundProjects(c *ui.Context) {
-	panel(c, icFolder, "Bound Projects", "Checkouts on this device · variant · trust", func() {
-		linkButton(c, "All Projects", icArrowR).OnClick(func() { d.navigateRoot(pageProjects) })
+func (d *desktop) boundProjects() {
+	panel(icFolder, "Bound Projects", "Checkouts on this device · variant · trust", func() {
+		linkButton("All Projects", icArrowR).OnClick(act(func() { d.navigateRoot(pageProjects) }))
 	}, func() {
 		switch {
 		case d.data.BindingsErr != nil:
-			banner(c, toneBlocked, "Project bindings could not be read", "Refresh to retry. No Project list has been substituted.", nil)
+			banner(toneBlocked, "Project bindings could not be read", "Refresh to retry. No Project list has been substituted.", nil)
 			return
 		case len(d.data.Bindings) == 0:
-			strong(c, "No bound directories yet")
+			strong("No bound directories yet")
 			if d.setupVisible() { // the setup card above carries the handoff
-				muted(c, "Bind a repository from the setup steps above, then Refresh.")
+				muted("Bind a repository from the setup steps above, then Refresh.")
 				return
 			}
-			muted(c, "Bind a repository to create or join a Project, then Refresh.")
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "project", "bind", "."), true)
+			muted("Bind a repository to create or join a Project, then Refresh.")
+			d.commandBlock(desktopCommand(d.core.DataDir, "project", "bind", "."), true)
 			return
 		}
 		for _, b := range d.data.Bindings {
 			b := b
-			well(c.Key(b.Path)).Cursor(ui.CursorPointer).Label("Open " + b.Project + " at " + b.Path).OnClick(func() {
+			well().Style(style.Cursor(style.CursorPointer)).Label("Open " + b.Project + " at " + b.Path).OnClick(act(func() {
 				d.crossLink(desktopRoute{Page: pageProjects, ProjectID: b.ProjectID, Checkout: b.Path})
-			}).Children(func() {
+			})).Children(func() {
 				// Name and path on one line, chips below: the card is narrow.
-				ui.Column(c).Gap(sp1).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(sp2).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
-						strong(c, b.Project).Shrink(0)
-						cut(monoMuted(c, b.Path)).MinWidth(0).Tooltip(b.Path)
+				ui.Column().Style(style.Gap(sp1), style.MinWidth(0)).Children(func() {
+					ui.Row().Style(style.Gap(sp2), style.Align(style.Baseline), style.MinWidth(0)).Children(func() {
+						strong(b.Project).Style(style.NoShrink(true))
+						cut(monoMuted(b.Path)).Style(style.MinWidth(0)).Tooltip(b.Path)
 					})
-					ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						if info, err := os.Stat(b.Path); err != nil || !info.IsDir() {
-							pill(c, toneAttention, "Directory missing")
+							pill(toneAttention, "Directory missing")
 						}
 						for _, t := range d.evidence.trust {
 							if t.Path == b.Path && t.ProjectID == b.ProjectID {
 								if t.Error == nil {
-									chip(c, toneNeutral, icLayers, runVariant(t.Review.Variant))
+									chip(toneNeutral, icLayers, runVariant(t.Review.Variant))
 								}
-								trustChip(c, t)
+								trustChip(t)
 							}
 						}
 					})
@@ -240,75 +240,75 @@ func (d *desktop) boundProjects(c *ui.Context) {
 	})
 }
 
-func (d *desktop) deviceSummary(c *ui.Context) {
+func (d *desktop) deviceSummary() {
 	e := &d.evidence
-	panel(c, icLaptop, "This device", d.data.Device.Name+" · "+d.data.Device.OS+"/"+d.data.Device.Arch, func() {
-		linkButton(c, "Open", icChevR).OnClick(func() { d.navigateRoot(pageDevice) })
+	panel(icLaptop, "This device", d.data.Device.Name+" · "+d.data.Device.OS+"/"+d.data.Device.Arch, func() {
+		linkButton("Open", icChevR).OnClick(act(func() { d.navigateRoot(pageDevice) }))
 	}, func() {
 		if !e.loaded {
-			muted(c, "Reading…")
+			muted("Reading…")
 			return
 		}
-		ui.Row(c).Gap(sp2).Wrap().Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Wrap(true)).Children(func() {
 			switch {
 			case e.shimsErr != nil:
-				chip(c, toneUnknown, icRoute, "Shims unknown")
+				chip(toneUnknown, icRoute, "Shims unknown")
 			case len(e.shims.Shims) == 0:
-				chip(c, toneNeutral, icRoute, "No rules need shims")
+				chip(toneNeutral, icRoute, "No rules need shims")
 			case !e.shims.Enabled:
-				chip(c, toneAttention, icRoute, "Shims disabled · "+plural(ruleCount(e.shims), "rule", "rules"))
+				chip(toneAttention, icRoute, "Shims disabled · "+plural(ruleCount(e.shims), "rule", "rules"))
 			case notRouted(e.shims) > 0:
-				chip(c, toneAttention, icRoute, plural(notRouted(e.shims), "program not routed", "programs not routed"))
+				chip(toneAttention, icRoute, plural(notRouted(e.shims), "program not routed", "programs not routed"))
 			default:
-				chipRouted(c)
+				chipRouted()
 			}
 			if d.deliveryStep().state == stepUnreadable {
 				// Never derive a mode from a delivery that could not be read.
-				chip(c, toneUnknown, icBot, "Agent delivery: unreadable")
+				chip(toneUnknown, icBot, "Agent delivery: unreadable")
 			} else if e.deliveryErr == nil {
 				mode := deliveryMode(e.delivery)
 				t := toneOk
 				if deliveryAttention(e.delivery) != "" {
 					t = toneAttention
 				}
-				chip(c, t, icBot, "Agent delivery: "+mode)
+				chip(t, icBot, "Agent delivery: "+mode)
 			}
 			if e.siteFound && e.siteErr == nil {
 				t := toneOk
 				if siteAttention(e.site) != "" {
 					t = toneAttention
 				}
-				chip(c, t, icGlobe, "Site "+siteStateLabel(e.site))
+				chip(t, icGlobe, "Site "+siteStateLabel(e.site))
 			}
 		})
-		kvGrid(c, []kvRow{
+		kvGrid([]kvRow{
 			{k: "Data root", v: d.core.DataDir, mono: true},
 			{k: "Local catalog", v: "Schema " + strconv.Itoa(store.SchemaVersion) + " · compatible"},
-			{k: "Sync service", fn: func() { pill(c, d.serviceTone(), d.serviceLabel()) }},
+			{k: "Sync service", fn: func() { pill(d.serviceTone(), d.serviceLabel()) }},
 		})
 	})
 }
 
-func (d *desktop) homeAttentionTile(c *ui.Context, t tone, count int, label, description string, filter queueFilter) {
+func (d *desktop) homeAttentionTile(t tone, count int, label, description string, filter queueFilter) {
 	strongC, soft := t.colors()
-	card(c).Grow(1).Basis(0).Gap(sp2).Children(func() {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(28, 28).Radius(radiusControl).Background(soft).Center().Children(func() {
-				ico(c, t.icon(), 15, strongC)
+	card().Style(style.Grow(1), style.Basis(0), style.Gap(sp2)).Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(28), style.Height(28), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ico(t.icon(), 15, strongC)
 			})
-			strong(c, label)
+			strong(label)
 		})
 		value := strconv.Itoa(count)
 		if d.data.SyncErr != nil {
 			value = "—"
 		}
-		ui.Text(c, value).FontSize(fsStat).FontWeight(650).FontFeatures("tnum")
-		muted(c, description)
-		linkButton(c, "Queue · "+label, icArrowR).OnClick(func() {
+		ui.Text(value).Style(style.FontSize(fsStat), style.FontWeight(650), style.FontFeatures("tnum"))
+		muted(description)
+		linkButton("Queue · "+label, icArrowR).OnClick(act(func() {
 			d.syncState.tab = syncQueueTab
 			d.syncState.setFilter(filter)
 			d.navigate(desktopRoute{Page: pageSync})
-		})
+		}))
 	})
 }
 
@@ -337,26 +337,26 @@ func overviewProjects(data app.DesktopSnapshot) []overviewProject {
 	return projects
 }
 
-func (d *desktop) queueLink(c *ui.Context, filter queueFilter, project, label string, visible bool) func() {
+func (d *desktop) queueLink(filter queueFilter, project, label string, visible bool) func() {
 	if !visible {
 		return nil
 	}
 	return func() {
-		linkButton(c, label, icArrowR).OnClick(func() {
+		linkButton(label, icArrowR).OnClick(act(func() {
 			d.syncState.tab = syncQueueTab
 			d.syncState.setFilter(filter)
 			d.navigate(desktopRoute{Page: pageSync, ProjectID: project})
-		})
+		}))
 	}
 }
 
-func (d *desktop) connectionDetails(c *ui.Context) {
+func (d *desktop) connectionDetails() {
 	s := d.data
 	switch {
 	case s.SyncErr != nil:
-		detail(c, "Git authentication", "Unknown · sync evidence is unavailable")
+		detail("Git authentication", "Unknown · sync evidence is unavailable")
 	case s.Sync.Config == nil:
-		detail(c, "Git authentication", "No sync repository configured")
+		detail("Git authentication", "No sync repository configured")
 	default:
 		git := "Current authentication not checked · check the remote from Sync"
 		switch s.LastOutcome {
@@ -377,19 +377,19 @@ func (d *desktop) connectionDetails(c *ui.Context) {
 				git = "Remote read unavailable · authentication not verified"
 			}
 		}
-		detail(c, "Git authentication", git)
+		detail("Git authentication", git)
 	}
 	switch {
 	case s.ProvidersErr != nil:
-		detail(c, "Provider authentication", "Unknown · bindings could not be read")
+		detail("Provider authentication", "Unknown · bindings could not be read")
 	case len(s.Providers) == 0:
-		detail(c, "Provider authentication", "No provider profiles referenced by bound Projects")
+		detail("Provider authentication", "No provider profiles referenced by bound Projects")
 	default:
 		for _, p := range s.Providers {
-			detail(c, p.Profile.Provider, p.Profile.Name+" · "+providerStatus(p))
+			detail(p.Profile.Provider, p.Profile.Name+" · "+providerStatus(p))
 		}
 	}
-	detail(c, "Background sync", d.serviceLabel())
+	detail("Background sync", d.serviceLabel())
 }
 
 func providerStatus(p app.DoctorProvider) string {
@@ -407,30 +407,30 @@ func providerStatus(p app.DoctorProvider) string {
 	}
 }
 
-func (d *desktop) syncSummary(c *ui.Context) {
-	ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
+func (d *desktop) syncSummary() {
+	ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
 		if d.conflictCount() > 0 {
-			ico(c, icMerge, 14, tk.Conflict)
-			strong(c, fmt.Sprint(d.conflictCount())).TextColor(tk.Conflict)
-			muted(c, map[bool]string{true: "conflict", false: "conflicts"}[d.conflictCount() == 1])
+			ico(icMerge, 14, tk.Conflict)
+			strong(fmt.Sprint(d.conflictCount())).Style(style.TextColor(tk.Conflict))
+			muted(map[bool]string{true: "conflict", false: "conflicts"}[d.conflictCount() == 1])
 		}
 		if d.blockedCount() > 0 {
-			ico(c, icBan, 14, tk.Blocked)
-			strong(c, fmt.Sprint(d.blockedCount())).TextColor(tk.Blocked)
-			muted(c, "blocked")
+			ico(icBan, 14, tk.Blocked)
+			strong(fmt.Sprint(d.blockedCount())).Style(style.TextColor(tk.Blocked))
+			muted("blocked")
 		}
 		if d.waitingCount() > 0 {
-			ico(c, icClock, 14, tk.Pending)
-			strong(c, fmt.Sprint(d.waitingCount())).TextColor(tk.Pending)
-			muted(c, "waiting")
+			ico(icClock, 14, tk.Pending)
+			strong(fmt.Sprint(d.waitingCount())).Style(style.TextColor(tk.Pending))
+			muted("waiting")
 		}
 		if d.attentionCount() == 0 && d.waitingCount() == 0 {
-			ico(c, icCheckCircle, 14, tk.Ok)
-			muted(c, "All published")
+			ico(icCheckCircle, 14, tk.Ok)
+			muted("All published")
 		}
 		if hold := d.waitingHold(); hold != "" && d.waitingCount() > 0 {
-			ui.Box(c).Width(1).Height(16).Background(tk.BorderStrong)
-			muted(c, hold)
+			ui.Box().Style(style.Width(1), style.Height(16), style.Background(tk.BorderStrong))
+			muted(hold)
 		}
 	})
 }

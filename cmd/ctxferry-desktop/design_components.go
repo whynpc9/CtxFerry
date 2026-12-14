@@ -6,77 +6,78 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // ---------- Text roles ----------
 
-func title(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsTitle).FontWeight(680).LetterSpacing(-0.5)
+func title(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsTitle), style.FontWeight(680), style.LetterSpacing(-0.5))
 }
 
-func h2(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsSection).FontWeight(650).LetterSpacing(-0.15)
+func h2(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsSection), style.FontWeight(650), style.LetterSpacing(-0.15))
 }
 
-func body(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsBody).LineHeight(1.45)
+func body(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsBody), style.LineHeight(1.45))
 }
 
-func strong(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsBody).FontWeight(600)
+func strong(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsBody), style.FontWeight(600))
 }
 
-func muted(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsMeta).TextColor(tk.Muted).LineHeight(1.4)
+func muted(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted), style.LineHeight(1.4))
 }
 
-func subtle(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsMeta).TextColor(tk.Subtle)
+func subtle(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsMeta), style.TextColor(tk.Subtle))
 }
 
-func overline(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(fsOverline).FontWeight(600).LetterSpacing(0.6).TextColor(tk.Subtle)
+func overline(s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(fsOverline), style.FontWeight(600), style.LetterSpacing(0.6), style.TextColor(tk.Subtle))
 }
 
-func mono(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).Font(fontMono).FontSize(fsMono)
+func mono(s string) ui.Element {
+	return ui.Text(s).Style(style.Font(fontMono), style.FontSize(fsMono))
 }
 
-func monoMuted(c *ui.Context, s string) ui.Element {
-	return mono(c, s).TextColor(tk.Muted)
+func monoMuted(s string) ui.Element {
+	return mono(s).Style(style.TextColor(tk.Muted))
 }
 
-func ico(c *ui.Context, s *ui.SVG, size float32, col ui.Color) ui.Element {
-	return ui.Icon(c, s).FontSize(size).TextColor(col)
+func ico(s *ui.SVG, size float32, col style.Color) ui.Element {
+	return ui.Icon(s).Style(style.FontSize(size), style.TextColor(col))
 }
 
 // ---------- Containers ----------
 
-func card(c *ui.Context) ui.Element {
-	return ui.Column(c).Background(tk.Surface).Border(1, tk.Border).Radius(radiusCard).Padding(sp4).Gap(sp3)
+func card() ui.Element {
+	return ui.Column().Style(style.Background(tk.Surface), style.BorderWidth(1), style.BorderColor(tk.Border), style.Radius(radiusCard), style.Padding(sp4), style.Gap(sp3))
 }
 
-func well(c *ui.Context) ui.Element {
-	return ui.Column(c).Background(tk.Sunken).Radius(radiusControl).Padding(sp3).Gap(sp2)
+func well() ui.Element {
+	return ui.Column().Style(style.Background(tk.Sunken), style.Radius(radiusControl), style.Padding(sp3), style.Gap(sp2))
 }
 
 // cardHeader: icon, title, optional subtitle, trailing content.
-func cardHeader(c *ui.Context, icon *ui.SVG, t, sub string, trailing func()) {
-	ui.Row(c).Gap(sp3).AlignItems(ui.Start).Children(func() {
+func cardHeader(icon *ui.SVG, t, sub string, trailing func()) {
+	ui.Row().Style(style.Gap(sp3), style.Align(style.Start)).Children(func() {
 		if icon != nil {
-			ui.Box(c).Size(28, 28).Radius(radiusControl).Background(tk.AccentSoft).Center().Shrink(0).Children(func() {
-				ico(c, icon, 15, tk.Accent)
+			ui.Box().Style(style.Width(28), style.Height(28), style.Radius(radiusControl), style.Background(tk.AccentSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+				ico(icon, 15, tk.Accent)
 			})
 		}
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			h2(c, t)
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+			h2(t)
 			if sub != "" {
-				muted(c, sub)
+				muted(sub)
 			}
 		})
 		if trailing != nil {
-			ui.Row(c).Gap(sp2).Shrink(0).Children(trailing)
+			ui.Row().Style(style.Gap(sp2), style.NoShrink(true)).Children(trailing)
 		}
 	})
 }
@@ -84,26 +85,26 @@ func cardHeader(c *ui.Context, icon *ui.SVG, t, sub string, trailing func()) {
 // ---------- Status ----------
 
 // pill is a compact status label: icon + text on the tone's soft fill.
-func pill(c *ui.Context, t tone, label string) ui.Element {
+func pill(t tone, label string) ui.Element {
 	strongC, soft := t.colors()
-	return ui.Row(c).Gap(5).Padding(2, 8, 2, 6).Radius(radiusPill).Background(soft).Shrink(0).Children(func() {
-		ico(c, t.icon(), 12, strongC)
-		cut(ui.Text(c, label).FontSize(fsMeta).FontWeight(560).TextColor(strongC))
+	return ui.Row().Style(style.Gap(5), style.Padding(2, 8, 2, 6), style.Radius(radiusPill), style.Background(soft), style.NoShrink(true)).Children(func() {
+		ico(t.icon(), 12, strongC)
+		cut(ui.Text(label).Style(style.FontSize(fsMeta), style.FontWeight(560), style.TextColor(strongC)))
 	})
 }
 
 // tag is a neutral label for kinds and layers.
-func tag(c *ui.Context, label string) ui.Element {
-	return ui.Row(c).Padding(1, 7).Radius(4).Background(tk.UnknownSoft).Shrink(0).Children(func() {
-		cut(ui.Text(c, label).FontSize(fsMeta - 0.5).FontWeight(520).TextColor(tk.Muted))
+func tag(label string) ui.Element {
+	return ui.Row().Style(style.Padding(1, 7), style.Radius(4), style.Background(tk.UnknownSoft), style.NoShrink(true)).Children(func() {
+		cut(ui.Text(label).Style(style.FontSize(fsMeta-0.5), style.FontWeight(520), style.TextColor(tk.Muted)))
 	})
 }
 
 // idChip shows a shortened stable ID as quiet mono text; the full value is
 // in its tooltip. No fill: IDs are evidence, not controls.
-func idChip(c *ui.Context, id string) ui.Element {
-	return ui.Row(c).Padding(1, 2).Shrink(0).Tooltip(id).Children(func() {
-		ui.Text(c, shortID(id)).Font(fontMono).FontSize(fsMono - 1).TextColor(tk.Subtle)
+func idChip(id string) ui.Element {
+	return ui.Row().Style(style.Padding(1, 2), style.NoShrink(true)).Tooltip(id).Children(func() {
+		ui.Text(shortID(id)).Style(style.Font(fontMono), style.FontSize(fsMono-1), style.TextColor(tk.Subtle))
 	})
 }
 
@@ -113,15 +114,17 @@ func ver(name, id string) string { return name + "@" + shortID(id) }
 
 // verLabel shows a version as its series name, then @ and the ID prefix
 // in quiet mono, so every list, review and receipt names the same version.
-func verLabel(c *ui.Context, name, id string) ui.Element {
+func verLabel(name, id string) ui.Element {
 	// In a narrow column the name ellipsizes and the short ID stays whole.
-	return ui.Row(c).Gap(0).AlignItems(ui.Baseline).MinWidth(0).Tooltip(name + "@" + id).Children(func() {
-		cut(ui.Text(c, name).FontSize(fsBody).FontWeight(600)).MinWidth(0)
-		ui.Text(c, "@"+shortID(id)).Font(fontMono).FontSize(fsMono - 0.5).TextColor(tk.Muted).Shrink(0)
+	return ui.Row().Style(style.Gap(0), style.Align(style.Baseline), style.MinWidth(0)).Tooltip(name + "@" + id).Children(func() {
+		cut(ui.Text(name).Style(style.FontSize(fsBody), style.FontWeight(600))).Style(style.MinWidth(0))
+		ui.Text("@"+shortID(id)).Style(style.Font(fontMono), style.FontSize(fsMono-0.5), style.TextColor(tk.Muted), style.NoShrink(true))
 	})
 }
 
-func cut(e ui.Element) ui.Element { return e.SingleLine() }
+func cut(e ui.Element) ui.Element {
+	return e.Style(style.SingleLine(true))
+}
 
 func shortID(id string) string {
 	if len(id) <= 8 {
@@ -130,8 +133,8 @@ func shortID(id string) string {
 	return id[:8]
 }
 
-func dot(c *ui.Context, col ui.Color) ui.Element {
-	return ui.Box(c).Size(8, 8).Radius(4).Background(col).Shrink(0)
+func dot(col style.Color) ui.Element {
+	return ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(col), style.NoShrink(true))
 }
 
 // ---------- Key/value ----------
@@ -143,17 +146,17 @@ type kvRow struct {
 	fn   func() // custom value, overrides v
 }
 
-func kvGrid(c *ui.Context, rows []kvRow) ui.Element {
-	return ui.Grid(c).ColumnTracks(ui.Fixed(136), ui.Fr(1)).GapX(sp3).GapY(sp2 + 2).Children(func() {
+func kvGrid(rows []kvRow) ui.Element {
+	return ui.Box().Style(style.Columns(style.Tracks(style.Fixed(136), style.Fr(1))), style.GapX(sp3), style.GapY(sp2+2)).Children(func() {
 		for _, r := range rows {
-			ui.Text(c, r.k).FontSize(fsMeta).TextColor(tk.Muted).Padding(1, 0, 0, 0)
+			ui.Text(r.k).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted), style.Padding(1, 0, 0, 0))
 			switch {
 			case r.fn != nil:
-				ui.Row(c).Gap(sp2).AlignItems(ui.Center).Wrap().Children(r.fn)
+				ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(r.fn)
 			case r.mono:
-				mono(c, r.v)
+				mono(r.v)
 			default:
-				body(c, r.v)
+				body(r.v)
 			}
 		}
 	})
@@ -161,24 +164,24 @@ func kvGrid(c *ui.Context, rows []kvRow) ui.Element {
 
 // ---------- Buttons ----------
 
-func iconButton(c *ui.Context, icon *ui.SVG, label string, primary bool) ui.Element {
+func iconButton(icon *ui.SVG, label string, primary bool) ui.Element {
 	var b ui.Element
 	if primary {
-		b = ui.PrimaryButton(c, "")
+		b = ui.PrimaryButton("")
 	} else {
-		b = ui.Button(c, "")
+		b = ui.Button("")
 	}
 	return b.Children(func() {
-		ui.Icon(c, icon).FontSize(14)
-		cut(ui.Text(c, label))
+		ui.Icon(icon).Style(style.FontSize(14))
+		cut(ui.Text(label))
 	})
 }
 
-func linkButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
-	return ui.ButtonBase(c).Gap(4).Padding(2, 0).Cursor(ui.CursorPointer).Children(func() {
-		cut(ui.Text(c, label).FontSize(fsBody).FontWeight(560).TextColor(tk.Accent))
+func linkButton(label string, icon *ui.SVG) ui.Element {
+	return ui.ButtonBase().Style(style.Gap(4), style.Padding(2, 0), style.Cursor(style.CursorPointer)).Children(func() {
+		cut(ui.Text(label).Style(style.FontSize(fsBody), style.FontWeight(560), style.TextColor(tk.Accent)))
 		if icon != nil {
-			ico(c, icon, 13, tk.Accent)
+			ico(icon, 13, tk.Accent)
 		}
 	})
 }
@@ -188,44 +191,44 @@ func linkButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
 // cmdBlock is a command the operator runs elsewhere. Its copy action is a
 // labelled native button above the command, never a bare icon, and it is the
 // primary action of its card unless the caller says otherwise.
-func cmdBlock(c *ui.Context, cmd string) ui.Element {
-	return cmdBlockP(c, cmd, true)
+func cmdBlock(cmd string) ui.Element {
+	return cmdBlockP(cmd, true)
 }
 
-func cmdBlockP(c *ui.Context, cmd string, primary bool) ui.Element {
+func cmdBlockP(cmd string, primary bool) ui.Element {
 	first := strings.SplitN(cmd, " \\", 2)[0]
-	return ui.Column(c).Gap(sp2).Children(func() {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ico(c, icTerminal, 13, tk.Muted)
-			muted(c, "Run in a terminal").Grow(1)
-			iconButton(c, icCopy, "Copy command", primary).Label("Copy command: " + first).Tooltip("Copies the full command, including --data-dir")
+	return ui.Column().Style(style.Gap(sp2)).Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			ico(icTerminal, 13, tk.Muted)
+			muted("Run in a terminal").Style(style.Grow(1))
+			iconButton(icCopy, "Copy command", primary).Label("Copy command: " + first).Tooltip("Copies the full command, including --data-dir")
 		})
-		ui.Row(c).Background(ui.Hex("#11161C")).Radius(radiusControl).Padding(sp2+2, sp3).Gap(sp3).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, "$").Font(fontMono).FontSize(fsMono).TextColor(ui.Hex("#94A0AE")).Shrink(0)
-			ui.Text(c, cmd).Font(fontMono).FontSize(fsMono).TextColor(ui.Hex("#E6EDF3")).LineHeight(1.5).Grow(1)
+		ui.Row().Style(style.Background(style.Hex("#11161C")), style.Radius(radiusControl), style.Padding(sp2+2, sp3), style.Gap(sp3), style.Align(style.Start)).Children(func() {
+			ui.Text("$").Style(style.Font(fontMono), style.FontSize(fsMono), style.TextColor(style.Hex("#94A0AE")), style.NoShrink(true))
+			ui.Text(cmd).Style(style.Font(fontMono), style.FontSize(fsMono), style.TextColor(style.Hex("#E6EDF3")), style.LineHeight(1.5), style.Grow(1))
 		})
 	})
 }
 
 // quietButton is a borderless accent action for a step that comes after the
 // main one, such as Refresh once a CLI command has finished.
-func quietButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return ui.ButtonBase(c).Gap(5).Padding(4, 6).Radius(radiusControl).Cursor(ui.CursorPointer).Shrink(0).Label(label).Children(func() {
-		ico(c, icon, 13, tk.Accent)
-		cut(ui.Text(c, label).FontSize(fsBody).FontWeight(560).TextColor(tk.Accent))
+func quietButton(icon *ui.SVG, label string) ui.Element {
+	return ui.ButtonBase().Style(style.Gap(5), style.Padding(4, 6), style.Radius(radiusControl), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label).Children(func() {
+		ico(icon, 13, tk.Accent)
+		cut(ui.Text(label).Style(style.FontSize(fsBody), style.FontWeight(560), style.TextColor(tk.Accent)))
 	})
 }
 
 // afterRun is the return step of every CLI handoff: what Refresh will read,
 // and a quiet Refresh. It stays subordinate to Copy command until the
 // operator has run the command.
-func afterRun(c *ui.Context, after, label string) ui.Element {
+func afterRun(after, label string) ui.Element {
 	if label == "" {
 		label = "Refresh"
 	}
-	return ui.Row(c).Gap(sp2).Padding(sp2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
-		muted(c, after).Grow(1).Shrink(1)
-		quietButton(c, icSync, label)
+	return ui.Row().Style(style.Gap(sp2), style.Padding(sp2, 0, 0, 0), style.BorderColor(tk.Border), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		muted(after).Style(style.Grow(1), style.Shrink(1))
+		quietButton(icSync, label)
 	})
 }
 
@@ -252,24 +255,24 @@ func cli(dataRoot, first string, more ...string) string {
 // cliHandoff is the standard card for an action that continues in the CLI:
 // prerequisites, the exact command (which carries the data root), and how
 // to come back.
-func cliHandoff(c *ui.Context, h handoff) ui.Element {
-	return card(c).Children(func() {
-		cardHeader(c, icTerminal, h.title, h.why, nil)
+func cliHandoff(h handoff) ui.Element {
+	return card().Children(func() {
+		cardHeader(icTerminal, h.title, h.why, nil)
 		if len(h.prereqs) > 0 {
-			ui.Column(c).Gap(6).Children(func() {
+			ui.Column().Style(style.Gap(6)).Children(func() {
 				for _, p := range h.prereqs {
-					ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
 						col, _ := p.t.colors()
-						ico(c, p.t.icon(), 14, col)
-						body(c, p.label)
+						ico(p.t.icon(), 14, col)
+						body(p.label)
 					})
 				}
 			})
 		}
 		for i, cmd := range h.commands {
-			cmdBlockP(c, cmd, i == 0)
+			cmdBlockP(cmd, i == 0)
 		}
-		afterRun(c, h.after, h.refresh)
+		afterRun(h.after, h.refresh)
 	})
 }
 
@@ -294,48 +297,48 @@ type confirmSpec struct {
 }
 
 // confirmToken is the complete label: what the confirm checks, and its ID.
-func confirmToken(c *ui.Context, cf confirmSpec) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ico(c, icKey, 13, tk.Muted)
-		cut(ui.Text(c, "Confirms against "+cf.tokenLabel).FontSize(fsMeta).TextColor(tk.Muted))
-		idChip(c, cf.token)
+func confirmToken(cf confirmSpec) {
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ico(icKey, 13, tk.Muted)
+		cut(ui.Text("Confirms against "+cf.tokenLabel).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted)))
+		idChip(cf.token)
 	})
 }
 
-func confirmButtons(c *ui.Context, cf confirmSpec) {
-	ui.Button(c, cf.cancel)
+func confirmButtons(cf confirmSpec) {
+	ui.Button(cf.cancel)
 	if cf.icon != nil {
-		iconButton(c, cf.icon, cf.confirm, true)
+		iconButton(cf.icon, cf.confirm, true)
 	} else {
-		ui.PrimaryButton(c, cf.confirm)
+		ui.PrimaryButton(cf.confirm)
 	}
 }
 
 // confirmFooter closes a preview panel: the token line directly above the
 // buttons it governs, so neither is ever truncated by the other.
-func confirmFooter(c *ui.Context, cf confirmSpec) {
-	ui.Row(c).Gap(sp2).Padding(sp3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
-		confirmBar(c, cf)
+func confirmFooter(cf confirmSpec) {
+	ui.Row().Style(style.Gap(sp2), style.Padding(sp3, 0, 0, 0), style.BorderColor(tk.Border), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		confirmBar(cf)
 	})
 }
 
 // confirmBar is the compact rendering of the same contract, in one row of
 // the action bar pinned under the page.
-func confirmBar(c *ui.Context, cf confirmSpec) {
-	confirmToken(c, cf)
-	ui.Spacer(c)
-	confirmButtons(c, cf)
+func confirmBar(cf confirmSpec) {
+	confirmToken(cf)
+	ui.Spacer()
+	confirmButtons(cf)
 }
 
 // effectRows lists what a preview will change, one target per row.
-func effectRows(c *ui.Context, effects []effect) {
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
+func effectRows(effects []effect) {
+	ui.Column().Style(style.Gap(0), style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		for _, e := range effects {
-			ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
 				col, _ := e.t.colors()
-				ico(c, e.t.icon(), 15, col)
-				ui.Text(c, e.target).FontSize(fsBody).FontWeight(560).Width(152).Shrink(0)
-				body(c, e.detail).TextColor(tk.Muted).Grow(1)
+				ico(e.t.icon(), 15, col)
+				ui.Text(e.target).Style(style.FontSize(fsBody), style.FontWeight(560), style.Width(152), style.NoShrink(true))
+				body(e.detail).Style(style.TextColor(tk.Muted), style.Grow(1))
 			})
 		}
 	})
@@ -343,56 +346,55 @@ func effectRows(c *ui.Context, effects []effect) {
 
 // previewBadge marks unconfirmed content. Dashed border: nothing has
 // happened yet.
-func previewBadge(c *ui.Context) {
-	ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Padding(2, 8).Radius(4).Background(tk.Text).Children(func() {
-			ui.Text(c, "PREVIEW").FontSize(fsOverline).FontWeight(650).LetterSpacing(0.6).TextColor(tk.Surface)
+func previewBadge() {
+	ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Padding(2, 8), style.Radius(4), style.Background(tk.Text)).Children(func() {
+			ui.Text("PREVIEW").Style(style.FontSize(fsOverline), style.FontWeight(650), style.LetterSpacing(0.6), style.TextColor(tk.Surface))
 		})
-		muted(c, "Nothing has changed yet")
+		muted("Nothing has changed yet")
 	})
 }
 
 // previewPanel describes a possible effect. With cf == nil the confirm is
 // pinned in the shell's action bar instead (compact windows).
-func previewPanel(c *ui.Context, heading, scope string, effects []effect, cf *confirmSpec, extra func()) ui.Element {
-	return previewPanelWith(c, heading, scope, effects, cf, extra, effectRows)
+func previewPanel(heading, scope string, effects []effect, cf *confirmSpec, extra func()) ui.Element {
+	return previewPanelWith(heading, scope, effects, cf, extra, effectRows)
 }
 
 // stackedPreviewPanel is previewPanel for a narrow inspector column: each
 // effect's detail sits below its target at full width.
-func stackedPreviewPanel(c *ui.Context, heading, scope string, effects []effect, extra func()) ui.Element {
-	return previewPanelWith(c, heading, scope, effects, nil, extra, stackedEffectRows)
+func stackedPreviewPanel(heading, scope string, effects []effect, extra func()) ui.Element {
+	return previewPanelWith(heading, scope, effects, nil, extra, stackedEffectRows)
 }
 
-func stackedEffectRows(c *ui.Context, effects []effect) {
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Dividers(1, tk.Border).Children(func() {
+func stackedEffectRows(effects []effect) {
+	ui.Column().Style(style.Gap(0), style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		for _, e := range effects {
-			ui.Row(c).Gap(sp2).Padding(sp2, 0).AlignItems(ui.Start).Children(func() {
+			ui.Row().Style(style.Gap(sp2), style.Padding(sp2, 0), style.Align(style.Start)).Children(func() {
 				col, _ := e.t.colors()
-				ico(c, e.t.icon(), 15, col).Margin(2, 0, 0, 0)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, e.target).FontSize(fsBody).FontWeight(560)
-					body(c, e.detail).TextColor(tk.Muted).Multiline(true)
+				ico(e.t.icon(), 15, col).Style(style.Margin(2, 0, 0, 0))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(e.target).Style(style.FontSize(fsBody), style.FontWeight(560))
+					body(e.detail).Style(style.TextColor(tk.Muted)).Multiline(true)
 				})
 			})
 		}
 	})
 }
 
-func previewPanelWith(c *ui.Context, heading, scope string, effects []effect, cf *confirmSpec, extra func(), rows func(*ui.Context, []effect)) ui.Element {
-	return ui.Column(c).Gap(sp3).Padding(sp4).Radius(radiusCard).Background(tk.Surface).
-		Border(1.5, tk.BorderStrong).BorderStyle(ui.BorderDashed).Children(func() {
-		previewBadge(c)
-		h2(c, heading)
+func previewPanelWith(heading, scope string, effects []effect, cf *confirmSpec, extra func(), rows func([]effect)) ui.Element {
+	return ui.Column().Style(style.Gap(sp3), style.Padding(sp4), style.Radius(radiusCard), style.Background(tk.Surface), style.BorderWidth(1.5), style.BorderColor(tk.BorderStrong), style.BorderStyle(style.Dashed)).Children(func() {
+		previewBadge()
+		h2(heading)
 		if scope != "" {
-			muted(c, scope)
+			muted(scope)
 		}
-		rows(c, effects)
+		rows(effects)
 		if extra != nil {
 			extra()
 		}
 		if cf != nil {
-			confirmFooter(c, *cf)
+			confirmFooter(*cf)
 		}
 	})
 }
@@ -400,28 +402,27 @@ func previewPanelWith(c *ui.Context, heading, scope string, effects []effect, cf
 // previewStrip is the compact rendering of a preview: badge and heading on
 // one line, the same effects laid out across columns. Its confirm is the
 // pinned confirmBar.
-func previewStrip(c *ui.Context, heading string, effects []effect) ui.Element {
-	return ui.Column(c).Gap(sp3).Padding(sp3, sp4).Radius(radiusCard).Background(tk.Surface).
-		Border(1.5, tk.BorderStrong).BorderStyle(ui.BorderDashed).Children(func() {
-		ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Padding(2, 8).Radius(4).Background(tk.Text).Children(func() {
-				ui.Text(c, "PREVIEW").FontSize(fsOverline).FontWeight(650).LetterSpacing(0.6).TextColor(tk.Surface)
+func previewStrip(heading string, effects []effect) ui.Element {
+	return ui.Column().Style(style.Gap(sp3), style.Padding(sp3, sp4), style.Radius(radiusCard), style.Background(tk.Surface), style.BorderWidth(1.5), style.BorderColor(tk.BorderStrong), style.BorderStyle(style.Dashed)).Children(func() {
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Padding(2, 8), style.Radius(4), style.Background(tk.Text)).Children(func() {
+				ui.Text("PREVIEW").Style(style.FontSize(fsOverline), style.FontWeight(650), style.LetterSpacing(0.6), style.TextColor(tk.Surface))
 			})
-			h2(c, heading)
-			muted(c, "· Nothing has changed yet")
+			h2(heading)
+			muted("· Nothing has changed yet")
 		})
-		tracks := make([]ui.Track, len(effects))
+		tracks := make([]style.Track, len(effects))
 		for i := range tracks {
-			tracks[i] = ui.Fr(1)
+			tracks[i] = style.Fr(1)
 		}
-		ui.Grid(c).ColumnTracks(tracks...).GapX(sp4).Children(func() {
+		ui.Box().Style(style.Columns(style.Tracks(tracks...)), style.GapX(sp4)).Children(func() {
 			for _, e := range effects {
-				ui.Row(c).Gap(sp2).AlignItems(ui.Start).Children(func() {
+				ui.Row().Style(style.Gap(sp2), style.Align(style.Start)).Children(func() {
 					col, _ := e.t.colors()
-					ico(c, e.t.icon(), 15, col).Margin(2, 0, 0, 0)
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						strong(c, e.target)
-						muted(c, e.detail)
+					ico(e.t.icon(), 15, col).Style(style.Margin(2, 0, 0, 0))
+					ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+						strong(e.target)
+						muted(e.detail)
 					})
 				})
 			}
@@ -431,9 +432,9 @@ func previewStrip(c *ui.Context, heading string, effects []effect) ui.Element {
 
 // listFooter closes every list: the truthful displayed range and the way
 // to see more.
-func listFooter(c *ui.Context, text string, actions func()) ui.Element {
-	return ui.Row(c).Gap(sp2).Padding(sp2, sp3).BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
-		muted(c, text).Grow(1)
+func listFooter(text string, actions func()) ui.Element {
+	return ui.Row().Style(style.Gap(sp2), style.Padding(sp2, sp3), style.BorderColor(tk.Border), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		muted(text).Style(style.Grow(1))
 		if actions != nil {
 			actions()
 		}
@@ -455,25 +456,25 @@ type evidence struct {
 	pubTone                tone
 }
 
-func evidenceStrip(c *ui.Context, e evidence) ui.Element {
-	return ui.Row(c).Radius(radiusControl).Border(1, tk.Border).Dividers(1, tk.Border).AlignItems(ui.Stretch).Children(func() {
+func evidenceStrip(e evidence) ui.Element {
+	return ui.Row().Style(style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(tk.Border), style.Align(style.Stretch)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		cell := func(icon *ui.SVG, label string, t tone, value, detail string) {
-			ui.Column(c).Grow(1).Basis(0).Gap(4).Padding(sp2+2, sp3).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ico(c, icon, 12, tk.Muted)
-					overline(c, label)
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.Gap(4), style.Padding(sp2+2, sp3)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ico(icon, 12, tk.Muted)
+					overline(label)
 				})
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					col, _ := t.colors()
 					vi := t.icon()
 					if label == "SOURCE SNAPSHOT" {
 						vi, col = icCommit, tk.Text
 					}
-					ico(c, vi, 13, col)
-					ui.Text(c, value).FontSize(fsBody).FontWeight(600).TextColor(col)
+					ico(vi, 13, col)
+					ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
 				})
 				if detail != "" {
-					muted(c, detail)
+					muted(detail)
 				}
 			})
 		}
@@ -490,22 +491,22 @@ func evidenceStrip(c *ui.Context, e evidence) ui.Element {
 
 // evidenceList is the same three facts as evidenceStrip, stacked as rows
 // for narrow detail columns.
-func evidenceList(c *ui.Context, e evidence) ui.Element {
-	return ui.Column(c).Radius(radiusControl).Border(1, tk.Border).Dividers(1, tk.Border).Children(func() {
+func evidenceList(e evidence) ui.Element {
+	return ui.Column().Style(style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(tk.Border)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		row := func(icon *ui.SVG, label string, t tone, value, detail string) {
-			ui.Row(c).Gap(sp3).Padding(sp2, sp3).AlignItems(ui.Start).Children(func() {
-				ui.Row(c).Gap(6).Width(128).Shrink(0).AlignItems(ui.Center).Padding(2, 0, 0, 0).Children(func() {
-					ico(c, icon, 12, tk.Muted)
-					overline(c, label)
+			ui.Row().Style(style.Gap(sp3), style.Padding(sp2, sp3), style.Align(style.Start)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Width(128), style.NoShrink(true), style.Align(style.Center), style.Padding(2, 0, 0, 0)).Children(func() {
+					ico(icon, 12, tk.Muted)
+					overline(label)
 				})
-				ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						col, _ := t.colors()
-						ico(c, t.icon(), 13, col)
-						ui.Text(c, value).FontSize(fsBody).FontWeight(600).TextColor(col)
+						ico(t.icon(), 13, col)
+						ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
 					})
 					if detail != "" {
-						muted(c, detail)
+						muted(detail)
 					}
 				})
 			})
@@ -526,16 +527,16 @@ type receipt struct {
 
 // receiptPanel records a completed operation: target and scope, then the
 // written / read back / published evidence, then the way on.
-func receiptPanel(c *ui.Context, r receipt) ui.Element {
-	return ui.Row(c).Radius(radiusCard).Border(1, tk.Border).Background(tk.Surface).Clip().Children(func() {
-		ui.Box(c).Width(4).FillHeight().Background(tk.Ok)
-		ui.Column(c).Grow(1).Padding(sp4).Gap(sp3).Children(func() {
-			receiptOverline(c, toneOk, r.meta)
-			h2(c, r.heading)
-			kvGrid(c, r.rows)
-			evidenceStrip(c, r.ev)
+func receiptPanel(r receipt) ui.Element {
+	return ui.Row().Style(style.Radius(radiusCard), style.BorderWidth(1), style.BorderColor(tk.Border), style.Background(tk.Surface), style.Overflow(style.Clip)).Children(func() {
+		ui.Box().Style(style.Width(4), style.Height(style.Fill), style.Background(tk.Ok))
+		ui.Column().Style(style.Grow(1), style.Padding(sp4), style.Gap(sp3)).Children(func() {
+			receiptOverline(toneOk, r.meta)
+			h2(r.heading)
+			kvGrid(r.rows)
+			evidenceStrip(r.ev)
 			if r.actions != nil {
-				ui.Row(c).Gap(sp2).Children(r.actions)
+				ui.Row().Style(style.Gap(sp2)).Children(r.actions)
 			}
 		})
 	})
@@ -543,35 +544,35 @@ func receiptPanel(c *ui.Context, r receipt) ui.Element {
 
 // receiptOverline opens every receipt: RECEIPT in the outcome's tone, then
 // the scope and the time of the write in one quiet line.
-func receiptOverline(c *ui.Context, t tone, meta string) ui.Element {
+func receiptOverline(t tone, meta string) ui.Element {
 	col, _ := t.colors()
 	icon := icCheckCircle
 	if t != toneOk {
 		icon = icAlert
 	}
-	return ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-		ico(c, icon, 16, col)
-		ui.Text(c, "RECEIPT").FontSize(fsOverline).FontWeight(650).LetterSpacing(0.6).TextColor(col)
+	return ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+		ico(icon, 16, col)
+		ui.Text("RECEIPT").Style(style.FontSize(fsOverline), style.FontWeight(650), style.LetterSpacing(0.6), style.TextColor(col))
 		if meta != "" {
-			subtle(c, "· "+meta)
+			subtle("· " + meta)
 		}
 	})
 }
 
 // ---------- Banners ----------
 
-func banner(c *ui.Context, t tone, heading, text string, actions func()) ui.Element {
+func banner(t tone, heading, text string, actions func()) ui.Element {
 	strongC, soft := t.colors()
-	return ui.Row(c).Gap(sp3).Padding(sp3, sp4).Radius(radiusCard).Background(soft).Border(1, strongC.Alpha(0.25)).AlignItems(ui.Center).Children(func() {
-		ico(c, t.icon(), 18, strongC).AlignSelf(ui.Start).Margin(1, 0, 0, 0)
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, heading).FontSize(fsBody).FontWeight(620).TextColor(strongC)
+	return ui.Row().Style(style.Gap(sp3), style.Padding(sp3, sp4), style.Radius(radiusCard), style.Background(soft), style.BorderWidth(1), style.BorderColor(strongC.Alpha(0.25)), style.Align(style.Center)).Children(func() {
+		ico(t.icon(), 18, strongC).Style(style.AlignSelf(style.Start), style.Margin(1, 0, 0, 0))
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+			ui.Text(heading).Style(style.FontSize(fsBody), style.FontWeight(620), style.TextColor(strongC))
 			if text != "" {
-				body(c, text).TextColor(tk.Text)
+				body(text).Style(style.TextColor(tk.Text))
 			}
 		})
 		if actions != nil {
-			ui.Row(c).Gap(sp2).Shrink(0).Children(actions)
+			ui.Row().Style(style.Gap(sp2), style.NoShrink(true)).Children(actions)
 		}
 	})
 }
@@ -588,26 +589,26 @@ type scopeItem struct {
 // scopeBar states exactly which Project, Checkout, variant and other IDs
 // the page is scoped to. It is an unboxed context line under the title:
 // sentence-case labels, values, quiet IDs and hairline separators.
-func scopeBar(c *ui.Context, items []scopeItem, trailing func()) ui.Element {
-	return ui.Row(c).Gap(sp4).Padding(0, 0, sp3, 0).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).AlignItems(ui.Center).Children(func() {
+func scopeBar(items []scopeItem, trailing func()) ui.Element {
+	return ui.Row().Style(style.Gap(sp4), style.Padding(0, 0, sp3, 0), style.BorderColor(tk.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		for i, it := range items {
 			if i > 0 {
-				ui.Box(c).Width(1).Height(18).Background(tk.Border)
+				ui.Box().Style(style.Width(1), style.Height(18), style.Background(tk.Border))
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, scopeLabel(it.label)).FontSize(fsMeta).TextColor(tk.Muted)
+			ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Text(scopeLabel(it.label)).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted))
 				if it.icon != nil {
-					ico(c, it.icon, 13, tk.Muted)
+					ico(it.icon, 13, tk.Muted)
 				}
-				ui.Text(c, it.value).FontSize(fsBody).FontWeight(600)
+				ui.Text(it.value).Style(style.FontSize(fsBody), style.FontWeight(600))
 				if it.id != "" {
-					idChip(c, it.id)
+					idChip(it.id)
 				}
 			})
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if trailing != nil {
-			ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(trailing)
+			ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(trailing)
 		}
 	})
 }
@@ -629,24 +630,24 @@ func scopeLabel(s string) string {
 
 // ---------- Page header ----------
 
-func pageHeader(c *ui.Context, t, sub string, actions func()) {
-	ui.Row(c).Gap(sp4).AlignItems(ui.End).Children(func() {
-		ui.Column(c).Grow(1).Gap(6).Children(func() {
-			title(c, t)
+func pageHeader(t, sub string, actions func()) {
+	ui.Row().Style(style.Gap(sp4), style.Align(style.End)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
+			title(t)
 			if sub != "" {
-				ui.Text(c, sub).FontSize(14).LineHeight(1.45).TextColor(tk.Muted)
+				ui.Text(sub).Style(style.FontSize(14), style.LineHeight(1.45), style.TextColor(tk.Muted))
 			}
 		})
 		if actions != nil {
-			ui.Row(c).Gap(sp2).Shrink(0).Children(actions)
+			ui.Row().Style(style.Gap(sp2), style.NoShrink(true)).Children(actions)
 		}
 	})
 }
 
 // sectionLabel is a small heading above a group inside a page.
-func sectionLabel(c *ui.Context, s string, trailing func()) {
-	ui.Row(c).Gap(sp2).AlignItems(ui.Center).Children(func() {
-		overline(c, s).Grow(1)
+func sectionLabel(s string, trailing func()) {
+	ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+		overline(s).Style(style.Grow(1))
 		if trailing != nil {
 			trailing()
 		}
@@ -655,12 +656,12 @@ func sectionLabel(c *ui.Context, s string, trailing func()) {
 
 // listRow is a selectable row for master lists. Selection uses the accent
 // soft fill plus a 3-DIP accent bar so it never depends on colour alone.
-func listRow(c *ui.Context, selected bool, fn func()) ui.Element {
-	r := ui.Row(c).Gap(sp3).Padding(sp2+2, sp3).AlignItems(ui.Center).Radius(radiusControl)
+func listRow(selected bool, fn func()) ui.Element {
+	r := ui.Row().Style(style.Gap(sp3), style.Padding(sp2+2, sp3), style.Align(style.Center), style.Radius(radiusControl))
 	if selected {
-		r.Background(tk.AccentSoft).AccessSelected(true)
+		r.Style(style.Background(tk.AccentSoft)).AccessSelected(true)
 		r.Children(func() {
-			ui.Box(c).Absolute().Left(0).Top(7).Bottom(7).Width(3).Radius(2).Background(tk.Accent)
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(7), style.Bottom(7), style.Width(3), style.Radius(2), style.Background(tk.Accent))
 			fn()
 		})
 		return r
@@ -668,13 +669,13 @@ func listRow(c *ui.Context, selected bool, fn func()) ui.Element {
 	return r.Children(fn)
 }
 
-func stepNumber(c *ui.Context, n string, t tone) ui.Element {
+func stepNumber(n string, t tone) ui.Element {
 	strongC, soft := t.colors()
-	return ui.Box(c).Size(24, 24).Radius(12).Background(soft).Center().Shrink(0).Children(func() {
+	return ui.Box().Style(style.Width(24), style.Height(24), style.Radius(12), style.Background(soft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 		if t == toneOk {
-			ico(c, icCheck, 13, strongC)
+			ico(icCheck, 13, strongC)
 		} else {
-			ui.Text(c, n).FontSize(fsMeta).FontWeight(650).TextColor(strongC)
+			ui.Text(n).Style(style.FontSize(fsMeta), style.FontWeight(650), style.TextColor(strongC))
 		}
 	})
 }
@@ -682,14 +683,14 @@ func stepNumber(c *ui.Context, n string, t tone) ui.Element {
 // rowActions is the quiet, per-row pair every editable Environment object
 // carries: Edit… and Remove…, each opening a reviewed write. Icon-only,
 // muted, and named for assistive technology and the tooltip.
-func rowActions(c *ui.Context, subject string) ui.Element {
-	return ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
-		quietIcon(c, icPencil, "Edit "+subject+"…")
-		quietIcon(c, icTrash, "Remove "+subject+"…")
+func rowActions(subject string) ui.Element {
+	return ui.Row().Style(style.Gap(2), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+		quietIcon(icPencil, "Edit "+subject+"…")
+		quietIcon(icTrash, "Remove "+subject+"…")
 	})
 }
 
-func quietIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return ui.ButtonBase(c).Size(26, 26).Radius(radiusControl).Center().Cursor(ui.CursorPointer).Shrink(0).
-		Label(label).Tooltip(label).Children(func() { ico(c, icon, 14, tk.Muted) })
+func quietIcon(icon *ui.SVG, label string) ui.Element {
+	return ui.ButtonBase().Style(style.Width(26), style.Height(26), style.Radius(radiusControl), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+		Label(label).Tooltip(label).Children(func() { ico(icon, 14, tk.Muted) })
 }

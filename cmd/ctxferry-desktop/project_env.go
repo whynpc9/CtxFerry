@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -95,60 +96,60 @@ func (p *projectPage) activeVariant() string {
 	return p.env.Active.Name
 }
 
-func (p *projectPage) environmentView(c *ui.Context) {
+func (p *projectPage) environmentView() {
 	project := p.currentProject()
 	if project == nil {
 		return
 	}
 	if p.host != nil && p.host.compact {
 		if p.rule.open {
-			p.ruleEditorView(c, *project)
+			p.ruleEditorView(*project)
 			return
 		}
 		if p.editor.open {
-			p.editorView(c, *project)
+			p.editorView(*project)
 			return
 		}
 	}
-	ui.Row(c).FillWidth().Gap(sp2).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
-			section(c, "Execution environment")
-			muted(c, "exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
+	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+			section("Execution environment")
+			muted("exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
 		})
-		ui.Button(c, "New variant…").Disabled(p.overlayBusy()).OnClick(func() {
+		ui.Button("New variant…").Disabled(p.overlayBusy()).OnClick(act(func() {
 			p.openEditor(projectEditor{open: true, mode: editBranches, newVariant: true})
-		})
+		}))
 	})
-	p.variantStatus(c)
+	p.variantStatus()
 	if p.rule.open && p.rule.review {
-		p.ruleReviewLayout(c, *project)
+		p.ruleReviewLayout(*project)
 		return
 	}
-	managementColumns(c, func() {
-		p.envCard(c, "")
+	managementColumns(func() {
+		p.envCard("")
 		for _, name := range slices.Sorted(maps.Keys(p.env.Project.Variants)) {
-			p.envCard(c, name)
+			p.envCard(name)
 		}
 	}, func() {
 		switch {
 		case p.editor.open:
-			p.editorView(c, *project)
+			p.editorView(*project)
 		case p.rule.open:
-			p.ruleEditorView(c, *project)
+			p.ruleEditorView(*project)
 		default:
-			p.trustPanel(c)
-			p.rulesPanel(c)
+			p.trustPanel()
+			p.rulesPanel()
 		}
 	})
 }
 
 // variantStatus states the branch read and the variant exec applies there.
-func (p *projectPage) variantStatus(c *ui.Context) {
+func (p *projectPage) variantStatus() {
 	if p.env.ActiveProblem == "ambiguous-variant" {
-		banner(c, toneAttention, "Several variants match branch "+p.env.Branch,
+		banner(toneAttention, "Several variants match branch "+p.env.Branch,
 			"exec stops with ambiguous-variant here until --variant names one or the branch patterns stop overlapping.", nil)
 	}
-	card(c).Children(func() {
+	card().Children(func() {
 		branch := p.env.Branch
 		switch {
 		case p.target.CheckoutID == "":
@@ -165,14 +166,14 @@ func (p *projectPage) variantStatus(c *ui.Context) {
 		if p.env.ActiveProblem != "" {
 			active = "None until --variant names one (" + p.env.ActiveProblem + ")"
 		}
-		kvGrid(c, []kvRow{{k: "Branch here", v: branch}, {k: "Variant exec applies", v: active}})
+		kvGrid([]kvRow{{k: "Branch here", v: branch}, {k: "Variant exec applies", v: active}})
 	})
 }
 
-func (p *projectPage) envCard(c *ui.Context, variant string) {
+func (p *projectPage) envCard(variant string) {
 	scope, ref := envScopeLabel(variant), envScopeRef(variant)
 	entries := p.envEntries(variant)
-	card(c).Children(func() {
+	card().Children(func() {
 		sub := "Rendered for every branch"
 		if variant != "" {
 			sub = "Only with --variant " + variant
@@ -180,102 +181,105 @@ func (p *projectPage) envCard(c *ui.Context, variant string) {
 				sub = "Branches " + strings.Join(patterns, ", ") + " · or --variant " + variant
 			}
 		}
-		ui.Row(c).FillWidth().Gap(sp2).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				cardHeader(c, icSliders, scope, sub, nil)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				cardHeader(icSliders, scope, sub, nil)
 			})
 			if variant != "" && variant == p.activeVariant() {
-				pill(c, toneAccent, "Applies here")
+				pill(toneAccent, "Applies here")
 			}
 		})
 		if len(entries) == 0 {
-			muted(c, "No entries.")
+			muted("No entries.")
 		}
-		ui.Column(c).FillWidth().Dividers(1, tk.Border).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, name := range slices.Sorted(maps.Keys(entries)) {
-				ui.Row(c).FillWidth().Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					mono(c, name).Width(170).Shrink(0).NoWrap().Ellipsis("…")
-					mono(c, entries[name]).Grow(1).MinWidth(0).TruncateMiddle().Tooltip(entries[name])
-					ui.Button(c, "Edit…").Label("Edit " + name + " in " + ref).Disabled(p.overlayBusy()).OnClick(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(sp3), s.Padding(sp2, 0), s.Align(s.Center)).Children(func() {
+					mono(name).Style(s.Width(170), s.NoShrink(true), s.NoWrap(true), s.Ellipsis("…"))
+					mono(entries[name]).Style(s.Grow(1), s.MinWidth(0)).TruncateMiddle().Tooltip(entries[name])
+					ui.Button("Edit…").Label("Edit " + name + " in " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
 						p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]})
-					})
-					ui.Button(c, "Remove…").Label("Remove " + name + " from " + ref).Disabled(p.overlayBusy()).OnClick(func() {
+					}))
+					ui.Button("Remove…").Label("Remove " + name + " from " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
 						p.openEditor(projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true})
-					})
+					}))
 				})
 			}
 		})
-		ui.Row(c).Gap(sp2).Wrap().Children(func() {
-			ui.Button(c, "Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusy()).OnClick(func() {
+		ui.Row().Style(s.Gap(sp2), s.Wrap(true)).Children(func() {
+			ui.Button("Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant})
-			})
+			}))
 			if variant == "" {
 				return
 			}
-			ui.Button(c, "Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusy()).OnClick(func() {
+			ui.Button("Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: editBranches, variant: variant,
 					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")})
-			})
-			ui.Button(c, "Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusy()).OnClick(func() {
+			}))
+			ui.Button("Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: removeVariant, variant: variant, review: true})
-			})
+			}))
 		})
 	})
 }
 
 // overlayCard previews what context inject prints for this Checkout.
-func (p *projectPage) overlayCard(c *ui.Context) {
-	card(c).Children(func() {
-		cardHeader(c, icFile, "Private AGENTS.md overlay", "What ctxferry context inject gives an agent at session start here: your instructions kept outside Git.", nil)
+func (p *projectPage) overlayCard() {
+	card().Children(func() {
+		cardHeader(icFile, "Private AGENTS.md overlay", "What ctxferry context inject gives an agent at session start here: your instructions kept outside Git.", nil)
 		if len(p.env.Overlay.Overlays) == 0 {
-			muted(c, "No overlay documents apply. An overlay document is injected whole for its scope; other documents stay retrievable by name.")
+			muted("No overlay documents apply. An overlay document is injected whole for its scope; other documents stay retrievable by name.")
 		} else {
-			ui.Text(c, "Overlay documents, in injection order").FontSize(fsMeta).TextColor(tk.Muted)
+			ui.Text("Overlay documents, in injection order").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
 		}
-		p.overlayList(c)
+		p.overlayList()
 		if p.env.Overlay.Markdown != "" {
-			ui.Divider(c)
-			ui.Text(c, "Injected Markdown").FontSize(fsMeta).TextColor(tk.Muted)
-			ui.Scroll(c).Height(260).FillWidth().Background(tk.Sunken).Radius(radiusControl).Label("Injected Markdown").Children(func() {
-				mono(c, p.env.Overlay.Markdown).Multiline(true).Selectable().Padding(sp2)
+			ui.Divider()
+			ui.Text("Injected Markdown").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
+			ui.ScrollView().Style(s.Height(260), s.Width(s.Fill), s.Background(tk.Sunken), s.Radius(radiusControl)).Label("Injected Markdown").Children(func() {
+				mono(p.env.Overlay.Markdown).Multiline(true).Selectable().Style(s.Padding(sp2))
 			})
 		}
 		if d := p.host; d != nil {
-			ui.Divider(c)
-			muted(c, "Print the overlay as a session hook does:")
-			d.commandBlock(c, desktopCommand(d.core.DataDir, "context", "inject"), false)
+			ui.Divider()
+			muted("Print the overlay as a session hook does:")
+			d.commandBlock(desktopCommand(d.core.DataDir, "context", "inject"), false)
 		}
 	})
 }
 
-func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
+func (p *projectPage) editorView(project app.DesktopProject) {
 	e := &p.editor
 	if !e.open {
 		return
 	}
 	if !e.review {
-		card(c).Children(func() {
+		card().Children(func() {
 			switch e.mode {
 			case editBranches:
 				title := "Branch patterns · " + envScopeLabel(e.variant)
 				if e.newVariant {
 					title = "New variant"
 				}
-				cardHeader(c, icLayers, title, "Project "+project.Slug+" · shared with every device", nil)
+				cardHeader(icLayers, title, "Project "+project.Slug+" · shared with every device", nil)
 				if e.newVariant {
-					ui.TextInput(c, &e.variant).Label("Variant name").Placeholder("dameng").FillWidth().Disabled(p.busy)
+					textInput(&e.variant, "project_env.e.variant").Placeholder("dameng").Label("Variant name").Style(s.Width(s.Fill)).Disabled(p.busy)
 				}
-				ui.TextInput(c, &e.input).Label("Branch patterns").Placeholder("dameng/*, release/*").FillWidth().Disabled(p.busy)
-				muted(c, "Comma-separated globs. exec applies the variant on a matching branch; without patterns it applies only with --variant.")
+				textInput(&e.input, "project_env.e.input").Placeholder("dameng/*, release/*").Label("Branch patterns").Style(s.Width(s.Fill)).Disabled(p.busy)
+				muted("Comma-separated globs. exec applies the variant on a matching branch; without patterns it applies only with --variant.")
 				if e.newVariant {
-					ui.TextInput(c, &e.entry).Label("First entry name").Placeholder("LOG_LEVEL").FillWidth().Disabled(p.busy)
-					ui.TextInput(c, &e.template).Label("First entry template").Placeholder("debug").FillWidth().Disabled(p.busy)
+					textInput(&e.entry, "project_env.e.entry").Placeholder("LOG_LEVEL").Label("First entry name").Style(s.Width(s.Fill)).Disabled(p.busy)
+					textInput(&e.template, "project_env.e.template").Placeholder("debug").Label("First entry template").Style(s.Width(s.Fill)).Disabled(p.busy)
 				}
-				vanish := p.variantWouldVanish()
-				if vanish {
-					muted(c, "A variant needs branch patterns or at least one entry; one with neither is removed.")
-				}
-				p.editorActions(c, "Review change", vanish || (e.newVariant && strings.TrimSpace(e.variant) == ""), func() { e.review, e.err = true, nil })
+				live(func() {
+					if p.variantWouldVanish() {
+						muted("A variant needs branch patterns or at least one entry; one with neither is removed.")
+					}
+				})
+				p.editorActions("Review change", func() bool {
+					return p.variantWouldVanish() || (e.newVariant && strings.TrimSpace(e.variant) == "")
+				}, func() { e.review, e.err = true, nil })
 			default:
 				title := "Add an entry · " + envScopeLabel(e.variant)
 				known := p.envEntries(e.variant)
@@ -283,21 +287,21 @@ func (p *projectPage) editorView(c *ui.Context, project app.DesktopProject) {
 				if editing {
 					title = "Edit " + e.name + " · " + envScopeLabel(e.variant)
 				}
-				cardHeader(c, icSliders, title, "Project "+project.Slug+" · shared with every device", nil)
+				cardHeader(icSliders, title, "Project "+project.Slug+" · shared with every device", nil)
 				if !editing {
-					ui.TextInput(c, &e.name).Label("Variable name").Placeholder("DATABASE_URL").FillWidth().Disabled(p.busy)
+					textInput(&e.name, "project_env.e.name").Placeholder("DATABASE_URL").Label("Variable name").Style(s.Width(s.Fill)).Disabled(p.busy)
 				}
-				ui.TextInput(c, &e.input).Label("Template").Placeholder("{{res.db.url}}").FillWidth().Disabled(p.busy)
-				muted(c, "Literal text, or templates {{res.<resource>.<field>}} and {{secret.<alias>}}. Fields: "+strings.Join(resourceTemplateFields, " ")+" attr.<key>. Secret values never enter the env; exec resolves them on this device.")
-				p.editorActions(c, "Review change", strings.TrimSpace(e.name) == "", func() { e.review, e.err = true, nil })
+				textInput(&e.input, "project_env.e.input").Placeholder("{{res.db.url}}").Label("Template").Style(s.Width(s.Fill)).Disabled(p.busy)
+				muted("Literal text, or templates {{res.<resource>.<field>}} and {{secret.<alias>}}. Fields: " + strings.Join(resourceTemplateFields, " ") + " attr.<key>. Secret values never enter the env; exec resolves them on this device.")
+				p.editorActions("Review change", func() bool { return strings.TrimSpace(e.name) == "" }, func() { e.review, e.err = true, nil })
 			}
 		})
 		return
 	}
-	stackedPreviewPanel(c, "Review: "+strings.ToLower(p.editorAction()), "Project "+project.Slug+" · "+envScopeLabel(e.variant), p.editorEffects(), func() {
+	stackedPreviewPanel("Review: "+strings.ToLower(p.editorAction()), "Project "+project.Slug+" · "+envScopeLabel(e.variant), p.editorEffects(), func() {
 		// The compact layout puts these actions in its bottom bar.
 		if p.host == nil || !p.host.compact {
-			p.editorActions(c, p.editorAction(), false, p.applyChange)
+			p.editorActions(p.editorAction(), never, p.applyChange)
 		}
 	})
 }
@@ -367,13 +371,15 @@ func (p *projectPage) editorEffects() []effect {
 		effect{tonePending, "Other devices", "Receive the Project's env after the next confirmed sync."})
 }
 
-func (p *projectPage) editorActions(c *ui.Context, label string, disabled bool, action func()) {
+// editorActions are the editor's Cancel and its action, which disabled,
+// following the fields as they are typed, holds back.
+func (p *projectPage) editorActions(label string, disabled func() bool, action func()) {
 	if p.editor.err != nil {
-		projectError(c, p.editor.err)
+		projectError(p.editor.err)
 	}
-	ui.Row(c).FillWidth().Gap(sp2).Justify(ui.End).Children(func() {
-		ui.Button(c, "Cancel").Disabled(p.busy).OnClick(func() { p.editor.open = false })
-		ui.PrimaryButton(c, label).Disabled(disabled || p.busy).OnClick(action)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Justify(s.End)).Children(func() {
+		ui.Button("Cancel").Disabled(p.busy).OnClick(act(func() { p.editor.open = false }))
+		ui.PrimaryButton(label).Disabled(typed(func() bool { return disabled() || p.busy })).OnClick(act(action))
 	})
 }
 
@@ -429,7 +435,7 @@ func (p *projectPage) applyChange() {
 	})
 }
 
-func (p *projectPage) envReceiptView(c *ui.Context) {
+func (p *projectPage) envReceiptView() {
 	r := p.receipt
 	if r == nil || r.target != p.target {
 		return
@@ -442,7 +448,7 @@ func (p *projectPage) envReceiptView(c *ui.Context) {
 	if !r.read.IsZero() {
 		read = "Reread " + r.read.Local().Format("15:04:05")
 	}
-	receiptPanel(c, receipt{
+	receiptPanel(receipt{
 		heading: r.summary,
 		rows: []kvRow{
 			{k: "Project", v: r.receipt.Project.Slug},

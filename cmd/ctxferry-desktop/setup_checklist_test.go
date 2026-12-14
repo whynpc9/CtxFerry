@@ -47,7 +47,7 @@ var oneBinding = []app.DesktopBinding{{ProjectID: "p1", Project: "sample", Path:
 func forbidLabels(t *testing.T, window *ui.Tester, labels ...string) {
 	t.Helper()
 	for _, label := range labels {
-		if _, ok := window.Access(label); ok {
+		if _, ok := window.AccessNamed(label); ok {
 			t.Errorf("unexpected %q", label)
 		}
 	}
@@ -55,7 +55,7 @@ func forbidLabels(t *testing.T, window *ui.Tester, labels ...string) {
 
 func TestSetupCardOnFreshWorkspace(t *testing.T) {
 	d := setupDesktop(nil, noDelivery())
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	bind := desktopCommand("/data", "project", "bind", ".")
 	requireLabels(t, window, setupTitle, "2 of 2 steps open · read "+d.data.ReadAt.Local().Format("15:04:05"),
 		"Projects · Bind a Project directory", "Agent delivery · Deliver context to agents", "Copy command: "+bind,
@@ -78,13 +78,13 @@ func TestSetupCardOnFreshWorkspace(t *testing.T) {
 func TestSetupCardFollowsReadBackState(t *testing.T) {
 	// Bound, delivery missing: step 1 done, step 2 open, no Attention item.
 	d := setupDesktop(oneBinding, noDelivery())
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "1 of 2 steps open · read "+d.data.ReadAt.Local().Format("15:04:05"), "sample at /checkout/sample")
 	forbidLabels(t, window, "Agent delivery incomplete", "Copy command: "+desktopCommand("/data", "project", "bind", "."))
 
 	// Installed with instructions: the card clears.
 	d.evidence.delivery = instructionsDelivery()
-	window = ui.NewTester(d.view, 1280, 800)
+	window = newTester(t, d.view, 1280, 800)
 	forbidLabels(t, window, setupTitle)
 	requireLabels(t, window, "Nothing needs attention on this device")
 	if got := d.attentionByPage(); got[pageDevice] != 0 || got[pageProjects] != 0 {
@@ -94,7 +94,7 @@ func TestSetupCardFollowsReadBackState(t *testing.T) {
 	// The Skill removed: the card returns with step 1 checked, and a
 	// plain install restores the Skill beside the working instructions.
 	d.evidence.delivery.Skill[0].State = "missing"
-	window = ui.NewTester(d.view, 1280, 800)
+	window = newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "1 of 2 steps open · read "+d.data.ReadAt.Local().Format("15:04:05"))
 	add, _ := deliveryPlan(deliveryMode(d.evidence.delivery), false, skillCondition(d.evidence.delivery))
 	if len(add) == 0 || add[0].label != "Reinstall the CtxFerry Skill" {
@@ -105,7 +105,7 @@ func TestSetupCardFollowsReadBackState(t *testing.T) {
 func TestSetupStepNeverDoneWhenUnreadable(t *testing.T) {
 	d := setupDesktop(oneBinding, app.AgentDelivery{})
 	d.evidence.deliveryErr = errors.New("sensitive home directory diagnostics")
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "unreadable", "Agent delivery: unreadable")
 	forbidLabels(t, window, "sensitive home directory diagnostics", "Show commands", "Agent delivery: none")
 
@@ -120,7 +120,7 @@ func TestSetupStepNeverDoneWhenUnreadable(t *testing.T) {
 	// Bindings that could not be read keep the card, without a handoff.
 	d = setupDesktop(nil, instructionsDelivery())
 	d.data.BindingsErr = errors.New("sensitive catalog diagnostics")
-	window = ui.NewTester(d.view, 1280, 800)
+	window = newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "unreadable")
 	forbidLabels(t, window, "sensitive catalog diagnostics", "Copy command: "+desktopCommand("/data", "project", "bind", "."))
 }
@@ -128,12 +128,12 @@ func TestSetupStepNeverDoneWhenUnreadable(t *testing.T) {
 func TestSetupCardDoesNotFlashWhileEvidenceLoads(t *testing.T) {
 	d := setupDesktop(oneBinding, app.AgentDelivery{})
 	d.evidence = deviceEvidence{}
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	forbidLabels(t, window, setupTitle)
 
 	// Without a binding the card shows at once, delivery still reading.
 	d.data.Bindings = nil
-	window = ui.NewTester(d.view, 1280, 800)
+	window = newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "reading…")
 	if got := d.attentionByPage(); got[pageDevice] != 0 {
 		t.Errorf("a step still reading is counted: %v", got)
@@ -143,9 +143,9 @@ func TestSetupCardDoesNotFlashWhileEvidenceLoads(t *testing.T) {
 func TestSetupCardKeepsRecentReportsInCompactWindow(t *testing.T) {
 	d := setupDesktop(nil, noDelivery())
 	d.compact = true
-	window := ui.NewTester(d.view, 1024, 680)
-	window.Frame()
-	reports, ok := window.Access("Recent reports")
+	window := newTester(t, d.view, 1024, 680)
+	redraw(window)
+	reports, ok := window.AccessNamed("Recent reports")
 	if !ok {
 		t.Fatal("no Recent reports")
 	}
@@ -166,7 +166,7 @@ func TestSetupLinksOpenTargetsAndReturnHome(t *testing.T) {
 	}
 	d := &desktop{core: core, ctx: ctx, data: snapshot, route: desktopRoute{Page: pageOverview},
 		evidence: deviceEvidence{loaded: true, delivery: noDelivery()}}
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	for _, link := range []struct {
 		label string
 		want  desktopRoute
@@ -191,7 +191,7 @@ func TestSetupLinksOpenTargetsAndReturnHome(t *testing.T) {
 			t.Errorf("%s: back label %q", link.label, got)
 		}
 		d.back()
-		window.Frame()
+		redraw(window)
 		if d.route.Page != pageOverview {
 			t.Fatalf("Back from %s left %+v", link.label, d.route)
 		}
@@ -223,7 +223,7 @@ func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
 		{Path: "/home/u/.claude/skills/ctxferry", State: "foreign"},
 	}
 	d := setupDesktop(oneBinding, del)
-	window := ui.NewTester(d.view, 1280, 800)
+	window := newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "A ctxferry Skill that CtxFerry did not install is at /home/u/.claude/skills/ctxferry. Move it aside and Refresh, or replace it from Agent delivery.")
 	forbidLabels(t, window, "Show commands")
 
@@ -240,7 +240,7 @@ func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
 	}
 
 	d.route = desktopRoute{Page: pageDevice, Section: deviceDelivery}
-	window = ui.NewTester(d.view, 1280, 800)
+	window = newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, "Replace the other ctxferry Skill",
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions", "--force", "--dry-run"),
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall", "--force", "--dry-run"))

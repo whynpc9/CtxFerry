@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/whynpc9/CtxFerry/internal/app"
 )
@@ -30,110 +31,110 @@ func (p *projectPage) loadRelated() {
 
 // relatedView is Project · Context: the documents, and beside them the
 // Markdown context inject prints for this Checkout, or the overlay editor.
-func (p *projectPage) relatedView(c *ui.Context) {
+func (p *projectPage) relatedView() {
 	r := &p.related
 	project := p.currentProject()
 	if project == nil {
 		return
 	}
 	if p.overlay.open && p.host != nil && p.host.compact {
-		p.overlayEditorView(c, *project)
+		p.overlayEditorView(*project)
 		return
 	}
-	columns(c, p.host != nil && p.host.compact, 1, 1.1, func() {
+	columns(p.host != nil && p.host.compact, 1, 1.1, func() {
 		switch {
 		case r.err != nil:
-			projectError(c, r.err)
+			projectError(r.err)
 		case !r.loaded:
-			muted(c, "Reading Context…")
+			muted("Reading Context…")
 		default:
 			if r.detailErr != nil {
-				projectError(c, r.detailErr)
+				projectError(r.detailErr)
 			}
-			p.contextView(c)
+			p.contextView()
 		}
 	}, func() {
 		if p.overlay.open {
-			p.overlayEditorView(c, *project)
+			p.overlayEditorView(*project)
 		} else {
-			p.overlayCard(c)
+			p.overlayCard()
 		}
 	})
 }
 
-func projectRecord(c *ui.Context, name, description string) {
-	card(c).Children(func() {
-		strong(c, name)
+func projectRecord(name, description string) {
+	card().Children(func() {
+		strong(name)
 		if description != "" {
-			muted(c, description)
+			muted(description)
 		}
 	})
 }
 
-func projectEmpty(c *ui.Context, count int, message string) {
+func projectEmpty(count int, message string) {
 	if count == 0 {
-		muted(c, message)
+		muted(message)
 	}
 }
 
-func (p *projectPage) contextView(c *ui.Context) {
+func (p *projectPage) contextView() {
 	r := &p.related
 	if doc := r.document; doc != nil {
-		card(c).Children(func() {
-			cardHeader(c, icFile, valueOr(doc.Title, doc.Name), valueOr(deref(doc.Summary), app.ScopeName(doc.Scope)), func() {
-				ui.Button(c, "Back to Context").OnClick(func() { r.document = nil })
+		card().Children(func() {
+			cardHeader(icFile, valueOr(doc.Title, doc.Name), valueOr(deref(doc.Summary), app.ScopeName(doc.Scope)), func() {
+				ui.Button("Back to Context").OnClick(act(func() { r.document = nil }))
 			})
-			kvGrid(c, []kvRow{
+			kvGrid([]kvRow{
 				{k: "Name", v: doc.Name, mono: true}, {k: "Scope", v: app.ScopeName(doc.Scope)}, {k: "Document ID", v: doc.ID, mono: true},
 				{k: "Revision", v: doc.Revision, mono: true}, {k: "Updated", v: doc.UpdatedAt}, {k: "Storage", v: doc.Policy.Storage},
 			})
-			ui.Divider(c)
+			ui.Divider()
 			switch {
 			case doc.Body != nil:
-				ui.Text(c, *doc.Body).FillWidth().Multiline(true).Selectable().LineHeight(1.5)
+				ui.Text(*doc.Body).Style(style.Width(style.Fill), style.LineHeight(1.5)).Multiline(true).Selectable()
 			default:
-				banner(c, toneUnknown, "Body unavailable", "This read returned the document's metadata without its body; this is different from an empty document.", nil)
+				banner(toneUnknown, "Body unavailable", "This read returned the document's metadata without its body; this is different from an empty document.", nil)
 			}
 		})
 		return
 	}
-	card(c).Children(func() {
-		cardHeader(c, icFile, "Context documents", "Reference lookup checks device, Project, tags, then global. Session overlays are injected global first and device last.", nil)
-		projectEmpty(c, len(r.context.Documents), "No visible Context documents in this scope.")
-		ui.Column(c).Dividers(1, tk.Border).Children(func() {
+	card().Children(func() {
+		cardHeader(icFile, "Context documents", "Reference lookup checks device, Project, tags, then global. Session overlays are injected global first and device last.", nil)
+		projectEmpty(len(r.context.Documents), "No visible Context documents in this scope.")
+		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, doc := range r.context.Documents {
 				doc := doc
 				// Name, then scope, type and summary beneath it; storage in a
 				// fixed column, so the half-width card keeps whole names and
 				// every row's storage and action line up.
-				ui.Row(c).Gap(sp3).Padding(sp2, 0).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-						ui.Row(c).Gap(sp2).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
-							strong(c, valueOr(doc.Title, doc.Name)).Shrink(0)
-							cut(ui.Text(c, doc.Name).Font(fontMono).FontSize(fsMeta).TextColor(tk.Muted)).MinWidth(0)
+				ui.Row().Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Gap(sp2), style.Align(style.Baseline), style.MinWidth(0)).Children(func() {
+							strong(valueOr(doc.Title, doc.Name)).Style(style.NoShrink(true))
+							cut(ui.Text(doc.Name).Style(style.Font(fontMono), style.FontSize(fsMeta), style.TextColor(tk.Muted))).Style(style.MinWidth(0))
 						})
-						ui.Row(c).Gap(sp1).AlignItems(ui.Center).Children(func() {
-							tag(c, doc.Scope)
+						ui.Row().Style(style.Gap(sp1), style.Align(style.Center)).Children(func() {
+							tag(doc.Scope)
 							if doc.Overlay {
-								tag(c, "overlay")
+								tag("overlay")
 							}
 						})
-						muted(c, valueOr(deref(doc.Summary), "No summary")).MaxLines(2) // wraps rather than losing meaning
+						muted(valueOr(deref(doc.Summary), "No summary")).Style(style.MaxLines(2)) // wraps rather than losing meaning
 					})
-					ui.Row(c).Width(124).Shrink(0).Children(func() {
+					ui.Row().Style(style.Width(124), style.NoShrink(true)).Children(func() {
 						if doc.Local {
-							chipLocal(c)
+							chipLocal()
 						} else {
-							chipShared(c)
+							chipShared()
 						}
 					})
-					ui.Button(c, "Open").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(func() { p.openContext(doc.Name, doc.Scope) })
+					ui.Button("Open").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(act(func() { p.openContext(doc.Name, doc.Scope) }))
 				})
 			}
 		})
 		if r.context.Truncated {
-			listFooter(c, "More documents are available under the same scope", func() {
-				ui.Button(c, "Load more").Disabled(p.busy).OnClick(func() { p.readMoreContext(r.context.NextCursor) })
+			listFooter("More documents are available under the same scope", func() {
+				ui.Button("Load more").Disabled(p.busy).OnClick(act(func() { p.readMoreContext(r.context.NextCursor) }))
 			})
 		}
 	})
