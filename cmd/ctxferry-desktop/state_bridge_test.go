@@ -64,3 +64,36 @@ func TestTypedFollowsTheField(t *testing.T) {
 		t.Fatal("typing made the content anew")
 	}
 }
+
+// A chosen row keeps its table focused when the content is made anew, as
+// a click or a finished read does, so the row keeps the focused accent.
+func TestTableKeepsTheFocusAcrossARemake(t *testing.T) {
+	d := desktop{route: desktopRoute{Page: pageSync}, syncState: syncPageState{tab: syncQueueTab},
+		data: app.DesktopSnapshot{ReadAt: time.Now(), Device: app.Device{Name: "dev"}, Queue: []app.DesktopQueueRecord{
+			{ID: "first", Kind: "context", Title: "First runbook", Pending: true},
+			{ID: "second", Kind: "context", Title: "Second runbook", Pending: true},
+		}}}
+	window := newTester(t, d.view, 1280, 800)
+	if err := window.Click("Second runbook"); err != nil {
+		t.Fatal(err)
+	}
+	window.Frame()
+	if d.syncState.selected != 1 {
+		t.Fatalf("selected row %d, want 1", d.syncState.selected)
+	}
+	focused := func() string {
+		for _, a := range window.AccessAll() {
+			if a.Focused {
+				return a.Name
+			}
+		}
+		return ""
+	}
+	if got := focused(); got != "Second runbook" {
+		t.Fatalf("the click left the focus on %q", got)
+	}
+	redraw(window)
+	if got := focused(); got != "Second runbook" {
+		t.Fatalf("making the content anew moved the focus to %q", got)
+	}
+}

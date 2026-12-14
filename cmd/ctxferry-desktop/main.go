@@ -96,6 +96,10 @@ func runDesktop[T any](d *desktop, work func(context.Context) (T, error), apply 
 	}()
 }
 
+// background reports whether work can leave the render thread: a window,
+// or a test's update hook, applies its result.
+func (d *desktop) background() bool { return d.window != nil || d.update != nil }
+
 func (d *desktop) refresh() {
 	if d.loading {
 		d.reload = true
@@ -103,7 +107,7 @@ func (d *desktop) refresh() {
 	}
 	d.loading = true
 	read := runDesktop[app.DesktopSnapshot]
-	if d.window == nil && d.update == nil {
+	if !d.background() {
 		// Without a window (tests) the read runs in place.
 		read = func(d *desktop, work func(context.Context) (app.DesktopSnapshot, error), apply func(app.DesktopSnapshot, error)) {
 			apply(work(context.Background()))

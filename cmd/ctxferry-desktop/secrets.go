@@ -45,7 +45,7 @@ func (s *secretsView) selected() *app.SecretBinding {
 
 func (d *desktop) loadCredentials(project string) {
 	s := &d.secrets
-	if project == "" || s.wait || d.window == nil {
+	if project == "" || s.wait || !d.background() {
 		return
 	}
 	if s.project != project {

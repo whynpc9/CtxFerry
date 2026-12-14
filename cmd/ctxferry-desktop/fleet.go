@@ -37,7 +37,7 @@ func (d *desktop) fleetTarget() (string, string) {
 
 func (d *desktop) loadFleet(project, resource string) {
 	f := &d.fleet
-	if project == "" || f.wait || d.window == nil {
+	if project == "" || f.wait || !d.background() {
 		return
 	}
 	if project != f.project {

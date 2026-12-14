@@ -19,7 +19,7 @@ type desktopProjects struct {
 }
 
 func desktopWork[T any](d *desktop, run func(context.Context) (T, error), done func(T, error)) {
-	if d.window == nil {
+	if !d.background() {
 		return
 	}
 	generation := d.managementGeneration
@@ -31,7 +31,7 @@ func desktopWork[T any](d *desktop, run func(context.Context) (T, error), done f
 }
 
 func (d *desktop) refreshManagement() {
-	if d.projects.loading || d.window == nil {
+	if d.projects.loading || !d.background() {
 		return
 	}
 	d.projects.loading = true
