@@ -79,11 +79,8 @@ func (d *desktop) syncPage() {
 	if d.data.SyncErr == nil {
 		queueLabel = fmt.Sprintf("Queue · %d", len(d.data.Queue))
 	}
-	previous := state.tab
-	ui.Tabs(bindValue(&state.tab), "Repository", queueLabel, "Backup").Label("Sync sections")
-	if previous != state.tab {
-		state.scroll = nil
-	}
+	// Each tab opens at its top: the tabs share one scroll state.
+	ui.Tabs(bindChoice(&state.tab, func() { state.scroll = nil }), "Repository", queueLabel, "Backup").Label("Sync sections")
 	switch state.tab {
 	case syncQueueTab:
 		if d.data.SyncErr == nil {
@@ -98,19 +95,14 @@ func (d *desktop) syncPage() {
 
 func (d *desktop) queue() {
 	state := &d.syncState
-	previous := state.filter
 	ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
 			section("Publication queue")
 			muted("Waiting means pending with neither a conflict nor a blocked-only flag. Each stable record ID appears once.")
 		})
-		ui.Segmented(bindValue(&state.filter), "All", "Conflicts", "Blocked", "Waiting").Key("queue-filter").Label("Queue filter")
+		// A new filter chooses its first record, not the row at the old index.
+		ui.Segmented(bindChoice(&state.filter, func() { state.selected = 0 }), "All", "Conflicts", "Blocked", "Waiting").Key("queue-filter").Label("Queue filter")
 	})
-	if previous != state.filter {
-		filter := state.filter
-		state.filter = previous
-		state.setFilter(queueFilter(filter))
-	}
 	if d.route.ProjectID != "" {
 		name := d.route.ProjectID
 		for _, row := range d.data.Queue {

@@ -213,9 +213,9 @@ func (d *desktop) runDetail(run app.Run) {
 		for _, item := range r.produced[run.ID] {
 			item := item
 			ui.Row().Key(item.ID).Style(s.Gap(sp2), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("Open " + item.Name + " in the Library").
-				OnClick(func() {
+				OnClick(act(func() {
 					d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsLibrary, ProjectID: r.project, Filter: run.ID, RecordID: item.ID})
-				}).Children(func() {
+				})).Children(func() {
 				kindTag(item.Kind)
 				verLabel(item.Name, item.ID)
 				ui.Spacer()

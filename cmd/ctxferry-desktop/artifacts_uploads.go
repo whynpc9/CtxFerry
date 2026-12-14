@@ -117,7 +117,7 @@ func (d *desktop) uploadsView() {
 		if len(queued) > 0 {
 			ui.PrimaryButton("Upload all queued · " + scope).Disabled(u.busy).
 				Tooltip("Uploads the queued versions of " + scope + " only; versions on this device only are never included").
-				OnClick(func() { d.uploadQueued(queued) })
+				OnClick(act(func() { d.uploadQueued(queued) }))
 		}
 	}, func() {
 		if len(queued) == 0 {

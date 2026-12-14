@@ -1,6 +1,11 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,5 +100,69 @@ func TestTableKeepsTheFocusAcrossARemake(t *testing.T) {
 	redraw(window)
 	if got := focused(); got != "Second runbook" {
 		t.Fatalf("making the content anew moved the focus to %q", got)
+	}
+}
+
+// A new queue filter chooses its first record rather than whichever
+// record now sits at the old row, which Open comparison would open.
+func TestQueueFilterChoosesItsFirstRecord(t *testing.T) {
+	d := desktop{route: desktopRoute{Page: pageSync}, syncState: syncPageState{tab: syncQueueTab},
+		data: app.DesktopSnapshot{ReadAt: time.Now(), Device: app.Device{Name: "dev"}, Queue: []app.DesktopQueueRecord{
+			{ID: "a", Kind: "context", Title: "Alpha", Pending: true},
+			{ID: "b", Kind: "context", Title: "Beta", Pending: true, Conflict: true},
+			{ID: "c", Kind: "context", Title: "Gamma", Pending: true, Conflict: true},
+		}}}
+	window := newTester(t, d.view, 1280, 800)
+	if err := window.Click("Gamma"); err != nil {
+		t.Fatal(err)
+	}
+	window.Frame()
+	if d.syncState.selected != 2 {
+		t.Fatalf("selected row %d, want 2", d.syncState.selected)
+	}
+	if err := window.Click("Conflicts"); err != nil {
+		t.Fatal(err)
+	}
+	window.Frame()
+	if d.syncState.filter != int(queueConflicts) || d.syncState.selected != 0 {
+		t.Fatalf("filter %d selected %d, want conflicts and the first record", d.syncState.filter, d.syncState.selected)
+	}
+}
+
+// Every event handler runs through act or typing, which sync the bound
+// fields and make the content anew; a bare handler changes the state
+// while the window goes on showing the old one.
+func TestHandlersRunThroughAct(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exempt := map[string]bool{"OnFocus": true, "OnClosed": true}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || !strings.HasPrefix(sel.Sel.Name, "On") || exempt[sel.Sel.Name] {
+				return true
+			}
+			if inner, ok := call.Args[0].(*ast.CallExpr); ok {
+				if id, ok := inner.Fun.(*ast.Ident); ok && (id.Name == "act" || id.Name == "typing") {
+					return true
+				}
+			}
+			t.Errorf("%s: %s is not wrapped in act or typing", fset.Position(call.Pos()), sel.Sel.Name)
+			return true
+		})
 	}
 }
