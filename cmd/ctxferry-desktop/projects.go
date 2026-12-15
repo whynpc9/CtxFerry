@@ -253,15 +253,16 @@ func (p *projectPage) checkoutPath() string {
 }
 
 type projectViewKey struct {
-	catalogErr string
-	projectID  string
-	subscribed bool
-	slug       string
-	summary    string
-	tags       string
-	remotes    string
-	subdir     string
-	tab        int
+	catalogErr     string
+	projectID      string
+	subscribed     bool
+	unsubCheckouts int
+	slug           string
+	summary        string
+	tags           string
+	remotes        string
+	subdir         string
+	tab            int
 }
 
 func (p *projectPage) viewKey() projectViewKey {
@@ -280,6 +281,9 @@ func (p *projectPage) viewKey() projectViewKey {
 	}
 	k.projectID = project.ID
 	k.subscribed = project.Subscribed
+	if !project.Subscribed {
+		k.unsubCheckouts = len(project.Checkouts)
+	}
 	k.slug = project.Slug
 	k.summary = project.Summary
 	k.tags = strings.Join(project.Tags, "\x00")
