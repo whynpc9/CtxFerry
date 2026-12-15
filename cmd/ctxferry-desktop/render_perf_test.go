@@ -595,10 +595,10 @@ func TestArtifactsSearchKeepsFieldMounted(t *testing.T) {
 }
 
 // Regression test for PR #94 review findings:
-// 1. Navigating to Project B while Project A's background read is still in
-//    flight must retry route synchronization once A's work finishes.
-// 2. Externally adding or removing a Checkout while Overview stays mounted
-//    must update Checkouts and scope line on refresh without switching tabs.
+//  1. Navigating to Project B while Project A's background read is still in
+//     flight must retry route synchronization once A's work finishes.
+//  2. Externally adding or removing a Checkout while Overview stays mounted
+//     must update Checkouts and scope line on refresh without switching tabs.
 func TestDeferredProjectRoutingAndCheckoutRefresh(t *testing.T) {
 	ctx := t.Context()
 	core := app.App{DataDir: t.TempDir()}
