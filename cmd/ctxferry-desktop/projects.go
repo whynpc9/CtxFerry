@@ -72,6 +72,14 @@ func (p *projectPage) work(read func() func()) {
 		return func() {
 			p.busy = false
 			finish()
+			if !p.busy && p.host != nil && p.host.route.Page == pageProjects {
+				if !p.editor.open && !p.observedAt.Equal(p.host.data.ReadAt) {
+					p.observedAt = p.host.data.ReadAt
+					p.refresh()
+					return
+				}
+				p.host.applyProjectRoute()
+			}
 		}
 	})
 }
@@ -138,7 +146,7 @@ func (p *projectPage) refresh() {
 			p.projects = projects
 			if p.host != nil {
 				p.host.mergeDirCache(dirs)
-				if p.host.route.Page == pageProjects && p.host.route.ProjectID != "" && p.target.ProjectID == "" {
+				if p.host.route.Page == pageProjects && p.host.route.ProjectID != "" && p.host.route.ProjectID != p.target.ProjectID {
 					p.host.applyProjectRoute()
 					return
 				}
@@ -424,8 +432,12 @@ type scopeLineKey struct {
 	checkoutCount int
 }
 
-func (p *projectPage) scopeKey(project app.DesktopProject) scopeLineKey {
+func (p *projectPage) scopeKey() scopeLineKey {
 	p.readProject()
+	checkouts := 0
+	if cur := p.currentProject(); cur != nil {
+		checkouts = len(cur.Checkouts)
+	}
 	k := scopeLineKey{
 		checkoutID:    p.target.CheckoutID,
 		checkoutPath:  p.checkoutChoice,
@@ -433,7 +445,7 @@ func (p *projectPage) scopeKey(project app.DesktopProject) scopeLineKey {
 		activeProblem: p.env.ActiveProblem,
 		originText:    p.variantOrigin(),
 		compact:       p.host != nil && p.host.compact,
-		checkoutCount: len(project.Checkouts),
+		checkoutCount: checkouts,
 	}
 	if p.env.Active != nil {
 		k.activeName = p.env.Active.Name
@@ -517,8 +529,12 @@ func (p *projectPage) projectDetailScoped(c *ui.Context, size ui.Reader[ui.Size]
 		})
 		return
 	}
-	ui.DynamicOn(func() scopeLineKey { return p.scopeKey(project) }, func(_ scopeLineKey) {
-		render(c, func() { p.scopeLine(project) })
+	ui.DynamicOn(p.scopeKey, func(_ scopeLineKey) {
+		render(c, func() {
+			if cur := p.currentProject(); cur != nil {
+				p.scopeLine(*cur)
+			}
+		})
 	})
 	ui.DynamicOn(p.statusKey, func(_ projectStatusKey) {
 		render(c, p.projectStatusView)
@@ -693,13 +709,17 @@ type overviewCheckoutsKey struct {
 	trust      string
 }
 
-func (p *projectPage) checkoutsKey(project app.DesktopProject) overviewCheckoutsKey {
+func (p *projectPage) checkoutsKey() overviewCheckoutsKey {
 	p.readProject()
 	if p.host != nil {
 		p.host.sig().evidence.Get()
 	}
+	cur := p.currentProject()
+	if cur == nil {
+		return overviewCheckoutsKey{checkoutID: p.target.CheckoutID}
+	}
 	var cb, tb strings.Builder
-	for _, checkout := range project.Checkouts {
+	for _, checkout := range cur.Checkouts {
 		cb.WriteString(checkout.ID)
 		cb.WriteByte('\x00')
 		cb.WriteString(checkout.Path)
@@ -753,8 +773,12 @@ func (p *projectPage) linksKey() string {
 
 func (p *projectPage) overviewViewScoped(c *ui.Context, project app.DesktopProject) {
 	columns(p.host != nil && p.host.compact, 1.15, 1, func() {
-		ui.DynamicOn(func() overviewCheckoutsKey { return p.checkoutsKey(project) }, func(_ overviewCheckoutsKey) {
-			render(c, func() { p.checkoutsCard(project) })
+		ui.DynamicOn(p.checkoutsKey, func(_ overviewCheckoutsKey) {
+			render(c, func() {
+				if cur := p.currentProject(); cur != nil {
+					p.checkoutsCard(*cur)
+				}
+			})
 		})
 	}, func() {
 		p.topologyCardScoped(c, project)

@@ -594,6 +594,103 @@ func TestArtifactsSearchKeepsFieldMounted(t *testing.T) {
 	assertCleanReactivity(t, w)
 }
 
+// Regression test for PR #94 review findings:
+// 1. Navigating to Project B while Project A's background read is still in
+//    flight must retry route synchronization once A's work finishes.
+// 2. Externally adding or removing a Checkout while Overview stays mounted
+//    must update Checkouts and scope line on refresh without switching tabs.
+func TestDeferredProjectRoutingAndCheckoutRefresh(t *testing.T) {
+	ctx := t.Context()
+	core := app.App{DataDir: t.TempDir()}
+	if _, err := core.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dirA, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirB, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projA, err := core.BindProject(ctx, dirA, "alpha-proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projB, err := core.BindProject(ctx, dirB, "beta-proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := core.ReadDesktopSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pending := make(chan func(), 16)
+	d := desktop{
+		core:   core,
+		ctx:    ctx,
+		update: func(f func()) { pending <- f },
+		route:  desktopRoute{Page: pageProjects},
+		data:   snap,
+	}
+	w := newTester(t, d.view, 1280, 800)
+	drain := func() {
+		t.Helper()
+		for i := 0; d.project.busy; i++ {
+			if i > 10 {
+				t.Fatal("did not settle")
+			}
+			select {
+			case f := <-pending:
+				f()
+				w.Frame()
+			case <-time.After(3 * time.Second):
+				t.Fatal("timeout")
+			}
+		}
+	}
+	drain()
+
+	// 1. Click Open Project alpha-proj so its env read is in flight (busy == true).
+	if err := w.Click("Open Project alpha-proj"); err != nil {
+		t.Fatal(err)
+	}
+	if !d.project.busy || d.project.target.ProjectID != projA.Project.ID {
+		t.Fatalf("expected alpha-proj busy read, got busy=%v target=%+v", d.project.busy, d.project.target)
+	}
+	// While alpha-proj is still loading, navigate Home and open beta-proj.
+	d.navigateRoot(pageOverview)
+	d.crossLink(desktopRoute{Page: pageProjects, ProjectID: projB.Project.ID, Checkout: dirB})
+	redraw(w)
+	// Drain alpha-proj's finishing read; work() must retry applyProjectRoute() and switch to beta-proj.
+	drain()
+	if d.project.target.ProjectID != projB.Project.ID {
+		t.Fatalf("deferred routing stayed on %q, want beta-proj %q", d.project.target.ProjectID, projB.Project.ID)
+	}
+	if _, ok := w.AccessNamed("Select Checkout " + dirB); !ok {
+		t.Fatal("beta-proj Overview did not render after deferred route retry")
+	}
+
+	// 2. While beta-proj Overview remains mounted, externally bind a second checkout and refresh.
+	dirB2, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.BindProjectWith(ctx, dirB2, "", projB.Project.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	d.project.refresh()
+	drain()
+	if _, ok := w.AccessNamed("Select Checkout " + dirB2); !ok {
+		t.Fatal("newly bound checkout did not appear in mounted Overview card after refresh")
+	}
+	if _, ok := w.AccessNamed("Change Checkout"); !ok {
+		t.Fatal("scopeLine did not update to show Change Checkout after second checkout was bound")
+	}
+	assertCleanReactivity(t, w)
+}
+
 func BenchmarkOpenProjectCycle(b *testing.B) {
 	core, _, snap := setupPerfWorkspace(b)
 	ctx := b.Context()
