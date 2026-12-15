@@ -526,7 +526,7 @@ func (d *desktop) deviceContextView() {
 		}
 		if len(p.extras.docs) > 0 {
 			docs := p.extras.docs
-			ui.List(docs, func(item deviceDoc) string { return item.project + "/" + item.doc.Scope + "/" + item.doc.Name }, func(item deviceDoc, row ui.ListRow) {
+			ui.List(docs, func(item deviceDoc) string { return item.projectID + "/" + item.doc.Scope + "/" + item.doc.Name }, func(item deviceDoc, row ui.ListRow) {
 				ui.Row().Style(
 					style.Width(style.Fill), style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center),
 					style.BorderColor(tk.Border),
