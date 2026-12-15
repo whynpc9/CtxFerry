@@ -36,20 +36,18 @@ func notice(message string) {
 	banner(toneAttention, "Attention", message, nil)
 }
 
-// view is the window's content. It runs once; the content is made anew
-// from the desktop's state whenever invalidate changes rev, or the window's
-// width crosses one of the widths the pages lay out by (widthSteps).
+// view is the window's content. It runs once: the outer shell stays mounted
+// unless the window crosses compactWidth, while the sidebar/rail, top bar,
+// scroll container, page body and compact action bar each update only when
+// the state they actually display changes.
 func (d *desktop) view() {
 	c := ui.Current()
 	c.SetTheme(theme())
 	size := c.Size()
-	type shown struct {
-		rev  uint64
-		step int
-	}
-	ui.DynamicOn(func() shown { return shown{rev.Get(), widthStep(size.Get().Width)} }, func(at shown) {
+	ui.DynamicOn(func() bool { return size.Get().Width < compactWidth }, func(compact bool) {
 		width = size.Peek().Width
-		render(c, func() { d.content(width < compactWidth) })
+		d.compact = compact
+		render(c, func() { d.content(c, size, compact) })
 	})
 }
 
@@ -75,77 +73,279 @@ func widthStep(w float32) int {
 // width is the window's width as the content was last made.
 var width float32
 
-func (d *desktop) content(compact bool) {
-	d.compact = compact
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(tk.Surface)).Children(func() {
-		if compact {
-			d.rail()
-		} else {
-			d.wideSidebar()
+type navBadgeKey struct {
+	count int
+	tone  tone
+}
+
+type navChromeKey struct {
+	compact      bool
+	ready        bool
+	workspaceID  string
+	dataDir      string
+	deviceID     string
+	deviceName   string
+	serviceTone  tone
+	serviceLabel string
+	pubUnknown   bool
+	syncHead     string
+	lastSync     string
+	primaryPage  string
+	badges       [5]navBadgeKey
+}
+
+func (d *desktop) navChromeKey(compact bool) navChromeKey {
+	d.read(d.sig().snapshot, d.sig().evidence)
+	k := navChromeKey{
+		compact:      compact,
+		ready:        !d.data.ReadAt.IsZero(),
+		workspaceID:  d.data.Workspace.ID,
+		dataDir:      d.core.DataDir,
+		deviceID:     d.data.Device.ID,
+		deviceName:   d.data.Device.Name,
+		serviceTone:  d.serviceTone(),
+		serviceLabel: d.serviceLabel(),
+		pubUnknown:   d.publicationUnknown(),
+		syncHead:     d.data.Sync.Head,
+		lastSync:     deref(d.data.Sync.LastSyncAt),
+		primaryPage:  primaryPage(d.route.Page),
+	}
+	if k.ready {
+		counts := d.attentionByPage()
+		for i, item := range navItems {
+			n, t := d.navBadge(item.page, counts)
+			k.badges[i] = navBadgeKey{count: n, tone: t}
 		}
-		ui.Column().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
-			d.topBar(compact)
-			key := d.route.Page
-			switch d.route.Page {
-			case pageSync:
-				key = fmt.Sprintf("%s-%d", key, d.syncState.tab)
-			case pageArtifacts, pageDevice:
-				key = fmt.Sprintf("%s-%d", key, d.route.Section)
-			case pageProjects:
-				key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
-			}
-			// Each page keeps where it was scrolled while the content is made
-			// anew; the pages that reset their scroll own their state.
-			var scroll *ui.ScrollState
-			switch d.route.Page {
-			case pageSync:
-				scroll = scrollOf(&d.syncState.scroll)
-			case pageConflict:
-				if d.conflict != nil {
-					scroll = scrollOf(&d.conflict.scroll)
-				}
-			case pageProjects:
-				switch {
-				case d.onProjectTab(projectCredentials):
-					scroll = scrollOf(&d.secrets.scroll)
-				case d.onProjectTab(projectResources):
-					scroll = scrollOf(&d.fleet.scroll)
-				}
-			}
-			if scroll == nil {
-				if d.scrolls == nil {
-					d.scrolls = map[string]*ui.ScrollState{}
-				}
-				if scroll = d.scrolls[key]; scroll == nil {
-					scroll = ui.NewScrollState()
-					d.scrolls[key] = scroll
-				}
-			}
-			ui.ScrollView().Key(key).TrackScroll(scroll).Style(style.Grow(1), style.Width(style.Fill), style.Background(tk.Page)).Label("Page content").Children(func() {
-				var padding float32 = sp5
-				var gap float32 = sp4
+	}
+	return k
+}
+
+type topBarKey struct {
+	compact   bool
+	ready     bool
+	back      string
+	crumbs    string
+	attention int
+	readAt    int64
+	hasErr    bool
+}
+
+func (d *desktop) topBarKey(compact bool) topBarKey {
+	d.read(d.sig().snapshot)
+	if compact {
+		d.sig().evidence.Get()
+	}
+	if d.route.Page == pageProjects {
+		d.sig().project.Get()
+	}
+	if d.route.Page == pageSync || d.route.Page == pageConflict {
+		d.sig().other.Get()
+	}
+	ready := !d.data.ReadAt.IsZero()
+	k := topBarKey{
+		compact: compact,
+		ready:   ready,
+		back:    d.backLabel(),
+		crumbs:  strings.Join(d.breadcrumbs(), "\x00"),
+		readAt:  d.data.ReadAt.UnixNano(),
+		hasErr:  d.err != nil,
+	}
+	if compact && ready && d.route.Page != pageOverview {
+		k.attention = len(d.attention()) + d.openSetupSteps()
+	}
+	return k
+}
+
+type pageShellKey struct {
+	compact   bool
+	ready     bool
+	page      string
+	scrollKey string
+}
+
+func (d *desktop) pageScrollKey() string {
+	key := d.route.Page
+	switch d.route.Page {
+	case pageSync:
+		key = fmt.Sprintf("%s-%d", key, d.syncState.tab)
+	case pageArtifacts, pageDevice:
+		key = fmt.Sprintf("%s-%d", key, d.route.Section)
+	case pageProjects:
+		key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
+	}
+	return key
+}
+
+func (d *desktop) pageScrollState(key string) *ui.ScrollState {
+	var scroll *ui.ScrollState
+	switch d.route.Page {
+	case pageSync:
+		scroll = scrollOf(&d.syncState.scroll)
+	case pageConflict:
+		if d.conflict != nil {
+			scroll = scrollOf(&d.conflict.scroll)
+		}
+	case pageProjects:
+		switch {
+		case d.onProjectTab(projectCredentials):
+			scroll = scrollOf(&d.secrets.scroll)
+		case d.onProjectTab(projectResources):
+			scroll = scrollOf(&d.fleet.scroll)
+		}
+	}
+	if scroll == nil {
+		if d.scrolls == nil {
+			d.scrolls = map[string]*ui.ScrollState{}
+		}
+		if scroll = d.scrolls[key]; scroll == nil {
+			scroll = ui.NewScrollState()
+			d.scrolls[key] = scroll
+		}
+	}
+	return scroll
+}
+
+type compactActionKey struct {
+	kind     int
+	token    string
+	label    string
+	disabled bool
+	ack      bool
+}
+
+func (d *desktop) compactActionKey() compactActionKey {
+	d.read(d.sig().snapshot, d.sig().project, d.sig().other)
+	switch {
+	case d.route.Page == pageProjects && d.project.editor.open && d.project.editor.review:
+		return compactActionKey{kind: 1, label: d.project.editorAction()}
+	case d.route.Page == pageProjects && d.project.rule.open && d.project.rule.review:
+		verb := "Add"
+		if d.project.rule.remove {
+			verb = "Remove"
+		}
+		return compactActionKey{kind: 2, label: verb + ":" + d.project.rule.rule}
+	case d.route.Page == pageConflict && d.conflict != nil && d.conflict.choice != "" && d.conflict.revision == "":
+		p := d.conflict
+		return compactActionKey{kind: 3, token: p.detail.ConflictID, label: choiceLabel(p.choice, p.version(p.choice)), disabled: p.writing}
+	case d.route.Page == pageSync && d.syncState.tab == syncBackupTab && d.syncState.backupReview && d.syncState.backupAt.IsZero():
+		return compactActionKey{kind: 4, ack: d.syncState.backupAck}
+	}
+	return compactActionKey{}
+}
+
+func (d *desktop) content(c *ui.Context, size ui.Reader[ui.Size], compact bool) {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(tk.Surface)).Children(func() {
+		ui.DynamicOn(func() navChromeKey { return d.navChromeKey(compact) }, func(_ navChromeKey) {
+			render(c, func() {
 				if compact {
-					padding, gap = sp4, sp3
+					d.rail()
+				} else {
+					d.wideSidebar()
 				}
-				ui.Column().Style(style.Width(style.Fill), style.Padding(padding, sp6), style.Gap(gap)).Children(func() {
-					if d.data.ReadAt.IsZero() {
-						d.catalogState()
-						return
-					}
-					if d.err != nil {
-						banner(toneAttention, "Refresh failed; showing a stale snapshot",
-							"The last successful local read is preserved. Writes, backup and remote checks stay locked until Refresh succeeds.", nil)
-					}
-					if render := desktopPages[d.route.Page]; render != nil {
-						render(d)
-					}
+			})
+		})
+		ui.Column().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
+			ui.DynamicOn(func() topBarKey { return d.topBarKey(compact) }, func(_ topBarKey) {
+				render(c, func() { d.topBar(compact) })
+			})
+			ui.DynamicOn(func() pageShellKey {
+				d.read(d.sig().snapshot, d.sig().project, d.sig().other)
+				return pageShellKey{
+					compact:   compact,
+					ready:     !d.data.ReadAt.IsZero(),
+					page:      d.route.Page,
+					scrollKey: d.pageScrollKey(),
+				}
+			}, func(k pageShellKey) {
+				render(c, func() {
+					scroll := d.pageScrollState(k.scrollKey)
+					ui.ScrollView().Key(k.scrollKey).TrackScroll(scroll).Style(style.Grow(1), style.Width(style.Fill), style.Background(tk.Page)).Label("Page content").Children(func() {
+						var padding float32 = sp5
+						var gap float32 = sp4
+						if compact {
+							padding, gap = sp4, sp3
+						}
+						ui.Column().Style(style.Width(style.Fill), style.Padding(padding, sp6), style.Gap(gap)).Children(func() {
+							if !k.ready {
+								ui.DynamicOn(func() uint64 { return d.read(d.sig().snapshot, d.sig().other) }, func(uint64) {
+									render(c, d.catalogState)
+								})
+								return
+							}
+							ui.Show(func() bool {
+								d.read(d.sig().snapshot)
+								return d.err != nil
+							}, func() {
+								banner(toneAttention, "Refresh failed; showing a stale snapshot",
+									"The last successful local read is preserved. Writes, backup and remote checks stay locked until Refresh succeeds.", nil)
+							})
+							d.renderPage(c, size, k.page)
+						})
+					})
 				})
 			})
 			if compact {
-				d.compactActionBar()
+				ui.DynamicOn(d.compactActionKey, func(_ compactActionKey) {
+					render(c, d.compactActionBar)
+				})
 			}
 		})
 	})
+}
+
+func (d *desktop) renderPage(c *ui.Context, size ui.Reader[ui.Size], page string) {
+	switch page {
+	case pageProjects:
+		d.projectsViewScoped(c, size)
+	case pageOverview:
+		type overviewRevKey struct {
+			rev       uint64
+			snap      uint64
+			evidence  uint64
+			artBusy   bool
+			artErrStr string
+		}
+		ui.DynamicOn(func() overviewRevKey {
+			d.sig().other.Get()
+			errStr := ""
+			if d.artifacts.actionErr != nil {
+				errStr = d.artifacts.actionErr.Error()
+			}
+			return overviewRevKey{
+				rev:       rev.Get(),
+				snap:      d.sig().snapshot.Get(),
+				evidence:  d.sig().evidence.Get(),
+				artBusy:   d.artifacts.busy,
+				artErrStr: errStr,
+			}
+		}, func(_ overviewRevKey) {
+			render(c, d.overview)
+		})
+	case pageArtifacts:
+		d.artifactsPageScoped(c, size)
+	default:
+		type pageRevKey struct {
+			rev  uint64
+			step int
+		}
+		ui.DynamicOn(func() pageRevKey {
+			var r uint64
+			switch page {
+			case pageDevice:
+				r = d.read(d.sig().snapshot, d.sig().evidence, d.sig().other)
+			default:
+				r = d.read(d.sig().snapshot, d.sig().other)
+			}
+			return pageRevKey{rev: r, step: widthStep(size.Get().Width)}
+		}, func(_ pageRevKey) {
+			width = size.Peek().Width
+			render(c, func() {
+				if fn := desktopPages[page]; fn != nil {
+					fn(d)
+				}
+			})
+		})
+	}
 }
 
 // scrollOf returns the scroll state *p holds, made at the start when nil.
@@ -289,11 +489,19 @@ func (d *desktop) topBar(compact bool) {
 		} else if !compact {
 			subtle("Read " + d.data.ReadAt.Local().Format("15:04:05")).Style(style.NoShrink(true))
 		}
-		label := "Refresh"
-		if d.loading {
-			label = "Refreshing…"
-		}
-		iconButton(icSync, label, false).Style(style.NoShrink(true)).Label("Refresh local view").Disabled(d.loading || d.syncState.backingUp).OnClick(act(func() {
+		ui.Button("").Style(style.NoShrink(true)).Label("Refresh local view").Disabled(func() bool {
+			d.read(d.sig().snapshot, d.sig().other)
+			return d.loading || d.syncState.backingUp
+		}).Children(func() {
+			ui.Icon(icSync).Style(style.FontSize(14))
+			cut(ui.Text(func() string {
+				d.read(d.sig().snapshot)
+				if d.loading {
+					return "Refreshing…"
+				}
+				return "Refresh"
+			}))
+		}).OnClick(act(func() {
 			d.refresh()
 			if d.onProjectTab(projectCredentials) || d.onProjectTab(projectResources) {
 				d.refreshManagement()

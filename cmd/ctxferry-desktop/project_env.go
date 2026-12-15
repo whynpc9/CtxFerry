@@ -96,6 +96,275 @@ func (p *projectPage) activeVariant() string {
 	return p.env.Active.Name
 }
 
+type envEntryRow struct {
+	variant string
+	name    string
+	value   string
+}
+
+func (p *projectPage) sortedEnvRows(variant string) []envEntryRow {
+	entries := p.envEntries(variant)
+	if len(entries) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(entries))
+	rows := make([]envEntryRow, len(names))
+	for i, name := range names {
+		rows[i] = envEntryRow{variant: variant, name: name, value: entries[name]}
+	}
+	return rows
+}
+
+type envLayoutKey struct {
+	envErr         string
+	initialLoading bool
+	compactRule    bool
+	compactEditor  bool
+	wideRuleReview bool
+	stacked        bool
+}
+
+func (p *projectPage) envLayoutKey(size ui.Reader[ui.Size]) envLayoutKey {
+	p.readProject()
+	k := envLayoutKey{
+		initialLoading: p.busy && p.env.Project.ID == "",
+		stacked:        size.Get().Width < stackedColumns,
+	}
+	if p.envErr != nil {
+		k.envErr = p.envErr.Error()
+		return k
+	}
+	if p.host != nil && p.host.compact {
+		k.compactRule = p.rule.open
+		k.compactEditor = !p.rule.open && p.editor.open
+	}
+	k.wideRuleReview = !k.compactRule && !k.compactEditor && p.rule.open && p.rule.review
+	return k
+}
+
+type variantStatusKey struct {
+	checkoutID      string
+	checkoutProblem string
+	branch          string
+	activeName      string
+	activeProblem   string
+}
+
+func (p *projectPage) variantStatusKey() variantStatusKey {
+	p.readProject()
+	k := variantStatusKey{
+		checkoutID:      p.target.CheckoutID,
+		checkoutProblem: p.env.CheckoutProblem,
+		branch:          p.env.Branch,
+		activeProblem:   p.env.ActiveProblem,
+	}
+	if p.env.Active != nil {
+		k.activeName = p.env.Active.Name
+	}
+	return k
+}
+
+func (p *projectPage) envCardsKey() string {
+	p.readProject()
+	variants := slices.Sorted(maps.Keys(p.env.Project.Variants))
+	if len(variants) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, name := range variants {
+		b.WriteString(name)
+		b.WriteByte('\x00')
+		b.WriteString(strings.Join(p.env.Project.Variants[name].BranchPatterns, "\x01"))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+type envInspectorKey struct {
+	editorOpen       bool
+	editorReview     bool
+	editorNewVariant bool
+	editorMode       int
+	editorVariant    string
+	editorName       string
+	editorEditing    bool
+	editorErr        string
+	ruleOpen         bool
+	ruleReview       bool
+	ruleRemove       bool
+	ruleCanonical    string
+	ruleErr          string
+	actionErr        string
+	trustHandoff     bool
+	activeVariant    string
+	checkoutPath     string
+	evidenceLoaded   bool
+	shimsKey         string
+	trustKey         string
+	rulesKey         string
+}
+
+func (p *projectPage) envInspectorKey(project app.DesktopProject) envInspectorKey {
+	p.readProject()
+	if p.host != nil {
+		p.host.sig().evidence.Get()
+	}
+	k := envInspectorKey{
+		editorOpen:       p.editor.open,
+		editorReview:     p.editor.review,
+		editorNewVariant: p.editor.newVariant,
+		editorMode:       p.editor.mode,
+		editorVariant:    p.editor.variant,
+		editorName:       p.editor.name,
+		ruleOpen:         p.rule.open,
+		ruleReview:       p.rule.review,
+		ruleRemove:       p.rule.remove,
+		ruleCanonical:    p.rule.rule,
+		trustHandoff:     p.trustHandoff,
+		activeVariant:    p.activeVariant(),
+		checkoutPath:     p.checkoutPath(),
+		rulesKey:         strings.Join(p.env.Project.AutoExec, "\x00"),
+	}
+	if p.editor.open {
+		_, k.editorEditing = p.envEntries(p.editor.variant)[p.editor.name]
+		switch {
+		case p.editor.review:
+			// Review preview reflects input values directly.
+			k.editorName = p.editor.name + "\x00" + p.editor.input + "\x00" + p.editor.entry + "\x00" + p.editor.template
+		case !k.editorEditing:
+			// While typing a new variable name, keep the editor mounted so
+			// unrelated background updates never clear focus or undo history.
+			k.editorName = ""
+		}
+	}
+	if p.editor.err != nil {
+		k.editorErr = p.editor.err.Error()
+	}
+	if p.rule.err != nil {
+		k.ruleErr = p.rule.err.Error()
+	}
+	if p.actionErr != nil {
+		k.actionErr = p.actionErr.Error()
+	}
+	if d := p.host; d != nil {
+		k.evidenceLoaded = d.evidence.loaded
+		if d.evidence.shimsErr != nil {
+			k.shimsKey = "err:" + d.evidence.shimsErr.Error()
+		} else {
+			var sb strings.Builder
+			if d.evidence.shims.Enabled {
+				sb.WriteByte('1')
+			} else {
+				sb.WriteByte('0')
+			}
+			for _, sh := range d.evidence.shims.Shims {
+				sb.WriteByte('|')
+				sb.WriteString(sh.Program)
+				if sh.Installed {
+					sb.WriteByte('I')
+				}
+				if sh.Routed {
+					sb.WriteByte('R')
+				}
+			}
+			k.shimsKey = sb.String()
+		}
+		if t, ok := p.checkoutTrust(k.checkoutPath); ok {
+			var tb strings.Builder
+			tb.WriteString(t.Review.Variant)
+			tb.WriteByte('\x00')
+			tb.WriteString(t.Review.State)
+			tb.WriteByte('\x00')
+			tb.WriteString(t.Review.EnabledAt)
+			tb.WriteByte('\x00')
+			tb.WriteString(t.Review.Preview)
+			if t.Error != nil {
+				tb.WriteByte('\x00')
+				tb.WriteString(t.Error.Code)
+			}
+			for _, ch := range t.Review.Changes {
+				tb.WriteByte('\n')
+				tb.WriteString(ch.Field)
+				tb.WriteByte('=')
+				tb.Write(ch.Current)
+			}
+			k.trustKey = tb.String()
+		}
+	}
+	return k
+}
+
+func (p *projectPage) environmentViewScoped(c *ui.Context, size ui.Reader[ui.Size], project app.DesktopProject) {
+	ui.DynamicOn(func() envLayoutKey { return p.envLayoutKey(size) }, func(k envLayoutKey) {
+		width = size.Peek().Width
+		render(c, func() {
+			if k.envErr != "" {
+				banner(toneBlocked, "The environment is unavailable", "Reread the selected Project and Checkout before writing.", nil)
+				projectError(p.envErr)
+				return
+			}
+			if k.initialLoading {
+				muted("Reading the environment…")
+				return
+			}
+			if k.compactRule {
+				ui.DynamicOn(func() envInspectorKey { return p.envInspectorKey(project) }, func(_ envInspectorKey) {
+					render(c, func() { p.ruleEditorView(project) })
+				})
+				return
+			}
+			if k.compactEditor {
+				ui.DynamicOn(func() envInspectorKey { return p.envInspectorKey(project) }, func(_ envInspectorKey) {
+					render(c, func() { p.editorView(project) })
+				})
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+					section("Execution environment")
+					muted("exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
+				})
+				ui.Button("New variant…").Disabled(p.overlayBusyBinding()).OnClick(act(func() {
+					p.openEditor(projectEditor{open: true, mode: editBranches, newVariant: true})
+				}))
+			})
+			ui.DynamicOn(p.variantStatusKey, func(_ variantStatusKey) {
+				render(c, p.variantStatus)
+			})
+			if k.wideRuleReview {
+				ui.DynamicOn(func() envInspectorKey { return p.envInspectorKey(project) }, func(_ envInspectorKey) {
+					render(c, func() { p.ruleReviewLayout(project) })
+				})
+				return
+			}
+			managementColumns(func() {
+				ui.DynamicOn(p.envCardsKey, func(_ string) {
+					render(c, func() {
+						p.envCard("")
+						for _, name := range slices.Sorted(maps.Keys(p.env.Project.Variants)) {
+							p.envCard(name)
+						}
+					})
+				})
+			}, func() {
+				ui.DynamicOn(func() envInspectorKey { return p.envInspectorKey(project) }, func(_ envInspectorKey) {
+					render(c, func() {
+						switch {
+						case p.editor.open:
+							p.editorView(project)
+						case p.rule.open:
+							p.ruleEditorView(project)
+						default:
+							p.trustPanel()
+							p.rulesPanel()
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
 func (p *projectPage) environmentView() {
 	project := p.currentProject()
 	if project == nil {
@@ -116,7 +385,7 @@ func (p *projectPage) environmentView() {
 			section("Execution environment")
 			muted("exec renders the base env, then the variant that applies, into the command's environment. Entries are credential-free templates shared with every device.")
 		})
-		ui.Button("New variant…").Disabled(p.overlayBusy()).OnClick(act(func() {
+		ui.Button("New variant…").Disabled(p.overlayBusyBinding()).OnClick(act(func() {
 			p.openEditor(projectEditor{open: true, mode: editBranches, newVariant: true})
 		}))
 	})
@@ -172,7 +441,10 @@ func (p *projectPage) variantStatus() {
 
 func (p *projectPage) envCard(variant string) {
 	scope, ref := envScopeLabel(variant), envScopeRef(variant)
-	entries := p.envEntries(variant)
+	rowsMemo := ui.NewMemoFunc(func() []envEntryRow {
+		p.readProject()
+		return p.sortedEnvRows(variant)
+	}, slices.Equal)
 	card().Children(func() {
 		sub := "Rendered for every branch"
 		if variant != "" {
@@ -185,39 +457,51 @@ func (p *projectPage) envCard(variant string) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				cardHeader(icSliders, scope, sub, nil)
 			})
-			if variant != "" && variant == p.activeVariant() {
-				pill(toneAccent, "Applies here")
-			}
-		})
-		if len(entries) == 0 {
-			muted("No entries.")
-		}
-		ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: tk.Border}).Children(func() {
-			for _, name := range slices.Sorted(maps.Keys(entries)) {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(sp3), s.Padding(sp2, 0), s.Align(s.Center)).Children(func() {
-					mono(name).Style(s.Width(170), s.NoShrink(true), s.NoWrap(true), s.Ellipsis("…"))
-					mono(entries[name]).Style(s.Grow(1), s.MinWidth(0)).TruncateMiddle().Tooltip(entries[name])
-					ui.Button("Edit…").Label("Edit " + name + " in " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
-						p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant, name: name, input: entries[name]})
-					}))
-					ui.Button("Remove…").Label("Remove " + name + " from " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
-						p.openEditor(projectEditor{open: true, mode: removeEntry, variant: variant, name: name, review: true})
-					}))
+			if variant != "" {
+				ui.Show(func() bool {
+					p.readProject()
+					return variant == p.activeVariant()
+				}, func() {
+					pill(toneAccent, "Applies here")
 				})
 			}
 		})
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			ui.Show(func() bool { return len(rowsMemo.Get()) == 0 }, func() {
+				muted("No entries.")
+			})
+			ui.List(rowsMemo, func(r envEntryRow) string { return r.name }, func(r envEntryRow, row ui.ListRow) {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Gap(sp3), s.Padding(sp2, 0), s.Align(s.Center),
+					s.BorderColor(tk.Border),
+					s.When(func() bool { return row.Index() > 0 }, s.BorderWidth(1, 0, 0, 0)),
+				).Children(func() {
+					mono(r.name).Style(s.Width(170), s.NoShrink(true), s.NoWrap(true), s.Ellipsis("…"))
+					mono(r.value).Style(s.Grow(1), s.MinWidth(0)).TruncateMiddle().Tooltip(r.value)
+					ui.Button("Edit…").Label("Edit " + r.name + " in " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() {
+						p.openEditor(projectEditor{open: true, mode: editEntry, variant: r.variant, name: r.name, input: r.value})
+					}))
+					ui.Button("Remove…").Label("Remove " + r.name + " from " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() {
+						p.openEditor(projectEditor{open: true, mode: removeEntry, variant: r.variant, name: r.name, review: true})
+					}))
+				})
+			}).RowStyle(s.Radius(0)).EstimatedRowHeight(44).MadeWhileShown(func(envEntryRow) bool { return true }).
+				RowLabel(func(r envEntryRow) string { return r.name }).
+				Label(scope + " entries").
+				Style(s.Width(s.Fill))
+		})
 		ui.Row().Style(s.Gap(sp2), s.Wrap(true)).Children(func() {
-			ui.Button("Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
+			ui.Button("Add entry…").Label("Add entry to " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: editEntry, variant: variant})
 			}))
 			if variant == "" {
 				return
 			}
-			ui.Button("Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
+			ui.Button("Branch patterns…").Label("Branch patterns of " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: editBranches, variant: variant,
 					input: strings.Join(p.env.Project.Variants[variant].BranchPatterns, ", ")})
 			}))
-			ui.Button("Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusy()).OnClick(act(func() {
+			ui.Button("Remove variant…").Label("Remove " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() {
 				p.openEditor(projectEditor{open: true, mode: removeVariant, variant: variant, review: true})
 			}))
 		})
@@ -264,13 +548,13 @@ func (p *projectPage) editorView(project app.DesktopProject) {
 				}
 				cardHeader(icLayers, title, "Project "+project.Slug+" · shared with every device", nil)
 				if e.newVariant {
-					textInput(&e.variant, "project_env.e.variant").Placeholder("dameng").Label("Variant name").Style(s.Width(s.Fill)).Disabled(p.busy)
+					textInput(&e.variant, "project_env.e.variant").Placeholder("dameng").Label("Variant name").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
 				}
-				textInput(&e.input, "project_env.e.input").Placeholder("dameng/*, release/*").Label("Branch patterns").Style(s.Width(s.Fill)).Disabled(p.busy)
+				textInput(&e.input, "project_env.e.input").Placeholder("dameng/*, release/*").Label("Branch patterns").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
 				muted("Comma-separated globs. exec applies the variant on a matching branch; without patterns it applies only with --variant.")
 				if e.newVariant {
-					textInput(&e.entry, "project_env.e.entry").Placeholder("LOG_LEVEL").Label("First entry name").Style(s.Width(s.Fill)).Disabled(p.busy)
-					textInput(&e.template, "project_env.e.template").Placeholder("debug").Label("First entry template").Style(s.Width(s.Fill)).Disabled(p.busy)
+					textInput(&e.entry, "project_env.e.entry").Placeholder("LOG_LEVEL").Label("First entry name").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
+					textInput(&e.template, "project_env.e.template").Placeholder("debug").Label("First entry template").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
 				}
 				live(func() {
 					if p.variantWouldVanish() {
@@ -289,9 +573,9 @@ func (p *projectPage) editorView(project app.DesktopProject) {
 				}
 				cardHeader(icSliders, title, "Project "+project.Slug+" · shared with every device", nil)
 				if !editing {
-					textInput(&e.name, "project_env.e.name").Placeholder("DATABASE_URL").Label("Variable name").Style(s.Width(s.Fill)).Disabled(p.busy)
+					textInput(&e.name, "project_env.e.name").Placeholder("DATABASE_URL").Label("Variable name").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
 				}
-				textInput(&e.input, "project_env.e.input").Placeholder("{{res.db.url}}").Label("Template").Style(s.Width(s.Fill)).Disabled(p.busy)
+				textInput(&e.input, "project_env.e.input").Placeholder("{{res.db.url}}").Label("Template").Style(s.Width(s.Fill)).Disabled(p.busyBinding())
 				muted("Literal text, or templates {{res.<resource>.<field>}} and {{secret.<alias>}}. Fields: " + strings.Join(resourceTemplateFields, " ") + " attr.<key>. Secret values never enter the env; exec resolves them on this device.")
 				p.editorActions("Review change", func() bool { return strings.TrimSpace(e.name) == "" }, func() { e.review, e.err = true, nil })
 			}
@@ -371,6 +655,15 @@ func (p *projectPage) editorEffects() []effect {
 		effect{tonePending, "Other devices", "Receive the Project's env after the next confirmed sync."})
 }
 
+// closeEditor dismisses the env editor and retries any deferred Project
+// refresh that completed while the editor was open.
+func (p *projectPage) closeEditor() {
+	p.editor.open = false
+	if p.host != nil && p.host.route.Page == pageProjects {
+		p.host.syncProjectPage()
+	}
+}
+
 // editorActions are the editor's Cancel and its action, which disabled,
 // following the fields as they are typed, holds back.
 func (p *projectPage) editorActions(label string, disabled func() bool, action func()) {
@@ -378,8 +671,11 @@ func (p *projectPage) editorActions(label string, disabled func() bool, action f
 		projectError(p.editor.err)
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Justify(s.End)).Children(func() {
-		ui.Button("Cancel").Disabled(p.busy).OnClick(act(func() { p.editor.open = false }))
-		ui.PrimaryButton(label).Disabled(typed(func() bool { return disabled() || p.busy })).OnClick(act(action))
+		ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(p.closeEditor))
+		ui.PrimaryButton(label).Disabled(typed(func() bool {
+			p.readProject()
+			return disabled() || p.busy
+		})).OnClick(act(action))
 	})
 }
 
@@ -444,10 +740,6 @@ func (p *projectPage) envReceiptView() {
 	if !r.receipt.Changed {
 		published, publication, t = "Not applicable", "Nothing changed", toneNeutral
 	}
-	read := "Reload pending"
-	if !r.read.IsZero() {
-		read = "Reread " + r.read.Local().Format("15:04:05")
-	}
 	receiptPanel(receipt{
 		heading: r.summary,
 		rows: []kvRow{
@@ -458,8 +750,15 @@ func (p *projectPage) envReceiptView() {
 		},
 		ev: evidence{
 			written: "Saved " + r.written.Local().Format("15:04:05"), writtenDetail: r.receipt.Project.ID,
-			read: read, readDetail: "Env and overlay reloaded for the same Project and Checkout",
-			published: published, pubDetail: publication, pubTone: t,
+			readFn: func() string {
+				p.readProject()
+				if r.read.IsZero() {
+					return "Reload pending"
+				}
+				return "Reread " + r.read.Local().Format("15:04:05")
+			},
+			readDetail: "Env and overlay reloaded for the same Project and Checkout",
+			published:  published, pubDetail: publication, pubTone: t,
 		},
 	})
 }

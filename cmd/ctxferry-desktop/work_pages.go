@@ -16,27 +16,60 @@ type workProjects struct {
 }
 
 func desktopJob[T any](d *desktop, read func(context.Context) (T, error), done func(T, error)) {
-	if d.window == nil {
+	desktopJobOn(d, d.sig().other, read, done)
+}
+
+func desktopJobOn[T any](d *desktop, sig *ui.Signal[uint64], read func(context.Context) (T, error), done func(T, error)) {
+	if !d.background() {
 		value, err := read(context.Background())
 		done(value, err)
-		invalidate()
+		notifySignal(sig)
 		return
 	}
 	workspace, device := d.data.Workspace.ID, d.data.Device.ID
-	runDesktop(d, read, func(value T, err error) {
+	runDesktopOn(d, sig, read, func(value T, err error) {
 		if d.data.Workspace.ID == workspace && d.data.Device.ID == device {
 			done(value, err)
 		}
 	})
 }
 
+// routeNeedsWorkProjects reports whether the current route renders the
+// work-pages project picker (d.projectPicker). Home and non-picker views
+// ignore project-picker-only loads.
+func (d *desktop) routeNeedsWorkProjects() bool {
+	r := d.route
+	switch r.Page {
+	case pageArtifacts:
+		return r.Section != artifactsStore
+	case pageProjects:
+		return r.ProjectID != "" && r.Section == projectSkills
+	case pageDevice:
+		return r.Section == deviceSkills
+	}
+	return false
+}
+
+// enterWorkPageAfterRefresh reloads route-scoped work data after refresh()
+// has already started loadEvidence(), avoiding a duplicate evidence read on
+// Artifacts · Store and This device.
+func (d *desktop) enterWorkPageAfterRefresh() {
+	d.enterWorkPageWith(true, false)
+}
+
 // enterWorkPage loads what the current route shows. refresh rereads it
 // after Refresh; otherwise a read that already happened is kept.
 func (d *desktop) enterWorkPage(refresh bool) {
+	d.enterWorkPageWith(refresh, refresh)
+}
+
+func (d *desktop) enterWorkPageWith(refresh, refreshEvidence bool) {
 	if d.data.ReadAt.IsZero() {
 		return
 	}
-	d.loadWorkProjects(refresh)
+	if d.routeNeedsWorkProjects() {
+		d.loadWorkProjects(refresh)
+	}
 	r := d.route
 	switch r.Page {
 	case pageProjects:
@@ -63,12 +96,12 @@ func (d *desktop) enterWorkPage(refresh bool) {
 		case artifactsUploads:
 			d.enterUploads(r.ProjectID, refresh)
 		case artifactsStore:
-			d.enterStore(refresh)
+			d.enterStore(refreshEvidence)
 		case artifactsRetention:
 			d.enterRetention(r.ProjectID)
 		}
 	case pageDevice:
-		d.enterDevice(r.Section, refresh)
+		d.enterDeviceWith(r.Section, refresh, refreshEvidence)
 	}
 }
 
@@ -88,7 +121,7 @@ func (d *desktop) loadWorkProjects(refresh bool) {
 	p.loading = true
 	// Artifacts and Retention scopes need a subscription, so offer
 	// subscribed Projects only.
-	desktopJob(d, func(ctx context.Context) ([]app.Project, error) { return d.core.ReadProjects(ctx, false) }, func(projects []app.Project, err error) {
+	desktopJobOn(d, d.sig().workProjects, func(ctx context.Context) ([]app.Project, error) { return d.core.ReadProjects(ctx, false) }, func(projects []app.Project, err error) {
 		p.items, p.err, p.loading, p.loaded = projects, err, false, true
 	})
 }
@@ -96,35 +129,48 @@ func (d *desktop) loadWorkProjects(refresh bool) {
 const allProjects = "All Projects"
 
 func (d *desktop) projectPicker(id string, allowAll, disabled bool, changed func(string)) {
-	if d.workProjects.err != nil {
-		workMessage("The Project directory could not be read", d.workProjects.err)
-		return
+	c := ui.Current()
+	type pickerKey struct {
+		rev      uint64
+		id       string
+		allowAll bool
+		disabled bool
 	}
-	options := make([]string, 0, len(d.workProjects.items)+1)
-	allLabel := allProjects
-	if allowAll {
-		options = append(options, allLabel)
-	}
-	label := "Select Project"
-	if allowAll && id == "" {
-		label = allLabel
-	}
-	for _, project := range d.workProjects.items {
-		options = append(options, project.Slug)
-		if project.ID == id {
-			label = project.Slug
-		}
-	}
-	if id != "" && label == "Select Project" {
-		label = "Project unavailable"
-	}
-	workPicker("Project", &label, options, disabled || d.workProjects.loading, func() {
-		index := slices.IndexFunc(d.workProjects.items, func(p app.Project) bool { return p.Slug == label })
-		if index >= 0 {
-			changed(d.workProjects.items[index].ID)
-		} else if allowAll && label == allLabel {
-			changed("")
-		}
+	ui.DynamicOn(func() pickerKey {
+		return pickerKey{d.sig().workProjects.Get(), id, allowAll, disabled}
+	}, func(_ pickerKey) {
+		render(c, func() {
+			if d.workProjects.err != nil {
+				workMessage("The Project directory could not be read", d.workProjects.err)
+				return
+			}
+			options := make([]string, 0, len(d.workProjects.items)+1)
+			allLabel := allProjects
+			if allowAll {
+				options = append(options, allLabel)
+			}
+			label := "Select Project"
+			if allowAll && id == "" {
+				label = allLabel
+			}
+			for _, project := range d.workProjects.items {
+				options = append(options, project.Slug)
+				if project.ID == id {
+					label = project.Slug
+				}
+			}
+			if id != "" && label == "Select Project" {
+				label = "Project unavailable"
+			}
+			workPicker("Project", &label, options, disabled || d.workProjects.loading, func() {
+				index := slices.IndexFunc(d.workProjects.items, func(p app.Project) bool { return p.Slug == label })
+				if index >= 0 {
+					changed(d.workProjects.items[index].ID)
+				} else if allowAll && label == allLabel {
+					changed("")
+				}
+			})
+		})
 	})
 }
 

@@ -30,6 +30,65 @@ var artifactSubtitles = []string{
 	"Delete old versions of one Project. gc reclaims their blobs Workspace-wide.",
 }
 
+func (d *desktop) artifactsPageScoped(c *ui.Context, size ui.Reader[ui.Size]) {
+	r := d.route
+	section := min(max(r.Section, 0), len(artifactSections)-1)
+	pageHeader("Artifacts", artifactSubtitles[section], nil)
+	type barKey struct {
+		section   int
+		projectID string
+		busy      bool
+	}
+	ui.DynamicOn(func() barKey {
+		d.read(d.sig().other)
+		return barKey{section: min(max(d.route.Section, 0), len(artifactSections)-1), projectID: d.route.ProjectID, busy: d.artifactsBusy()}
+	}, func(k barKey) {
+		render(c, func() {
+			ui.Row().Style(style.Gap(sp3), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				selected := k.section
+				sectionPicker(&selected, "Artifacts section", artifactSections, false, func() {
+					project := d.route.ProjectID
+					d.navigate(desktopRoute{Page: pageArtifacts, Section: selected, ProjectID: project})
+				})
+				ui.Spacer()
+				if k.section != artifactsStore && k.section != artifactsRetention {
+					ui.Row().Style(style.Width(240)).Children(func() {
+						d.projectPicker(k.projectID, true, k.busy, func(id string) {
+							d.navigate(desktopRoute{Page: pageArtifacts, Section: k.section, ProjectID: id})
+						})
+					})
+				}
+			})
+		})
+	})
+	switch section {
+	case artifactsLibrary:
+		d.libraryViewScoped(c, size, false)
+	default:
+		type secRevKey struct {
+			rev  uint64
+			step int
+		}
+		ui.DynamicOn(func() secRevKey {
+			return secRevKey{rev: d.read(d.sig().snapshot, d.sig().evidence, d.sig().other), step: widthStep(size.Get().Width)}
+		}, func(_ secRevKey) {
+			width = size.Peek().Width
+			render(c, func() {
+				switch section {
+				case artifactsRuns:
+					d.runsView(false)
+				case artifactsUploads:
+					d.uploadsView()
+				case artifactsStore:
+					d.storeView()
+				case artifactsRetention:
+					d.retentionView()
+				}
+			})
+		})
+	}
+}
+
 func (d *desktop) artifactsPage() {
 	r := d.route
 	section := min(max(r.Section, 0), len(artifactSections)-1)
@@ -181,6 +240,66 @@ func (d *desktop) selectArtifact(id string) {
 	d.route.RecordID = id
 }
 
+func (d *desktop) libraryViewScoped(c *ui.Context, size ui.Reader[ui.Size], embedded bool) {
+	a := &d.artifacts
+	// Keep the filter bar (and its search field) mounted while typing in Name
+	// so focus, selection and undo stay intact and only the results remake.
+	type filterBarKey struct {
+		kind    string
+		state   string
+		run     string
+		idle    bool
+		runsKey string
+	}
+	ui.DynamicOn(func() filterBarKey {
+		d.read(d.sig().other)
+		var rb strings.Builder
+		seen := map[string]bool{}
+		for _, item := range a.items {
+			if item.RunID != "" && !seen[item.RunID] {
+				seen[item.RunID] = true
+				rb.WriteString(item.RunID)
+				rb.WriteByte('\n')
+			}
+		}
+		return filterBarKey{
+			kind:    a.kind,
+			state:   a.state,
+			run:     a.run,
+			idle:    a.loading || a.busy,
+			runsKey: rb.String(),
+		}
+	}, func(_ filterBarKey) {
+		render(c, func() {
+			idle := a.loading || a.busy
+			card().Style(style.Padding(sp3, sp4)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(sp3), style.Wrap(true), style.Align(style.End)).Children(func() {
+					workPicker("Kind", &a.kind, []string{allKinds, "report", "result", "trace", "fixture"}, idle, nil)
+					workPicker("Storage", &a.state, []string{allStates, "In the store", "Queued", "This device only"}, idle, nil)
+					ui.Column().Style(style.Grow(2), style.MinWidth(160), style.Gap(4)).Children(func() {
+						ui.Text("Name").Style(style.TextColor(tk.Muted), style.FontSize(fsMeta))
+						searchFieldOn(&a.name, "artifacts.name", func() { notifySignal(d.sig().artifactsFilter) }).Placeholder("Filter by name").Style(style.Width(style.Fill)).Label("Filter by name")
+					})
+					d.runPicker(idle)
+				})
+			})
+		})
+	})
+	type resultsKey struct {
+		rev  uint64
+		step int
+	}
+	ui.DynamicOn(func() resultsKey {
+		return resultsKey{
+			rev:  d.read(d.sig().snapshot, d.sig().evidence, d.sig().other, d.sig().artifactsFilter),
+			step: widthStep(size.Get().Width),
+		}
+	}, func(_ resultsKey) {
+		width = size.Peek().Width
+		render(c, func() { d.libraryResults(embedded) })
+	})
+}
+
 func (d *desktop) libraryView(embedded bool) {
 	a := &d.artifacts
 	idle := a.loading || a.busy
@@ -195,6 +314,11 @@ func (d *desktop) libraryView(embedded bool) {
 			d.runPicker(idle)
 		})
 	})
+	d.libraryResults(embedded)
+}
+
+func (d *desktop) libraryResults(embedded bool) {
+	a := &d.artifacts
 	if a.deleted != nil {
 		d.deleteReceiptView(*a.deleted)
 	}

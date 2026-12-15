@@ -2,19 +2,21 @@ package main
 
 import (
 	"context"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func init() {
 	desktopPages[pageProjects] = (*desktop).projectsView
 }
 
-func (d *desktop) projectsView() {
+func (d *desktop) wireProjectPage() {
 	p := &d.project
 	p.host = d
 	if p.run == nil {
 		p.core, p.ctx = d.core, d.ctx
 		p.run = func(work func() func()) {
-			runDesktop(d, func(context.Context) (func(), error) {
+			runDesktopOn(d, d.sig().project, func(context.Context) (func(), error) {
 				return work(), nil
 			}, func(finish func(), _ error) {
 				finish()
@@ -35,13 +37,26 @@ func (d *desktop) projectsView() {
 	}
 	p.onCheckout = func(path string) { d.route.Checkout = path }
 	p.tabView = d.projectTab
+}
 
+func (d *desktop) syncProjectPage() {
+	d.wireProjectPage()
+	p := &d.project
 	if !p.busy && !p.editor.open && !p.observedAt.Equal(d.data.ReadAt) {
 		p.observedAt = d.data.ReadAt
 		p.refresh()
 	}
 	d.applyProjectRoute()
-	p.view()
+}
+
+func (d *desktop) projectsView() {
+	d.syncProjectPage()
+	d.project.view()
+}
+
+func (d *desktop) projectsViewScoped(c *ui.Context, size ui.Reader[ui.Size]) {
+	d.syncProjectPage()
+	d.project.viewScoped(c, size)
 }
 
 // applyProjectRoute selects the route's Project, Checkout and tab once the

@@ -79,7 +79,10 @@ func (p *projectPage) rulesPanel() {
 	d := p.host
 	rules := p.env.Project.AutoExec
 	panel(icRoute, "Auto-exec rules", "Shared · in every variant's reviewed definition · "+strconv.Itoa(len(rules))+" of 32", func() {
-		ui.Button("Add rule…").Disabled(p.overlayBusy() || len(rules) >= 32).OnClick(act(func() {
+		ui.Button("Add rule…").Disabled(func() bool {
+			p.readProject()
+			return p.overlayBusy() || len(p.env.Project.AutoExec) >= 32
+		}).OnClick(act(func() {
 			p.rule = ruleEditor{open: true}
 		}))
 	}, func() {
@@ -150,7 +153,7 @@ func (p *projectPage) ruleInputView() {
 	panel(icRoute, "Add auto-exec rule", "Shared · "+strconv.Itoa(len(p.env.Project.AutoExec))+" of 32 rules today", nil, func() {
 		ui.Text("Program and leading arguments").Style(style.FontSize(fsMeta), style.FontWeight(600)).AccessHidden(true) // the field carries the name
 		textInput(&e.input, "project_rules.e.input").Placeholder("dotnet test").Label("Program and leading arguments").Style(style.Width(style.Fill), style.Font(fontMono)).
-			Disabled(p.busy).OnChange(typing(func() bool {
+			Disabled(p.busyBinding()).OnChange(typing(func() bool {
 			stale := e.review || e.err != nil
 			e.review, e.err = false, nil
 			return stale
@@ -171,7 +174,10 @@ func (p *projectPage) ruleInputView() {
 		if !e.review {
 			ui.Row().Style(style.Gap(sp2)).Children(func() {
 				ui.Button("Cancel").OnClick(act(func() { p.rule = ruleEditor{} }))
-				legiblePrimary(ui.PrimaryButton("Review"), typed(func() bool { return strings.TrimSpace(e.input) == "" || p.busy })).OnClick(act(p.checkRule))
+				legiblePrimary(ui.PrimaryButton("Review"), typed(func() bool {
+					p.readProject()
+					return strings.TrimSpace(e.input) == "" || p.busy
+				})).OnClick(act(p.checkRule))
 			})
 		}
 	})
@@ -213,7 +219,7 @@ func (p *projectPage) ruleSummaryRow() {
 				ico(icCheck, 13, tk.Ok)
 				muted(strconv.Itoa(len(strings.Fields(e.rule))) + " words · a program name, not a path · rule " + strconv.Itoa(len(e.rules)) + " of 32")
 				ui.Spacer()
-				linkButton("Edit rule", icPencil).Disabled(p.busy).OnClick(act(func() { e.review = false }))
+				linkButton("Edit rule", icPencil).Disabled(p.busyBinding()).OnClick(act(func() { e.review = false }))
 			}
 		})
 	})
@@ -312,7 +318,7 @@ func (p *projectPage) ruleReviewView(project app.DesktopProject) {
 				projectError(p.actionErr)
 			}
 			if d == nil || !d.compact { // compact pins these in its action bar
-				reviewFooter("Cancel writes nothing.", "Cancel", verb+" rule", p.busy, func() { p.rule = ruleEditor{} }, p.applyRule)
+				reviewFooter("Cancel writes nothing.", "Cancel", verb+" rule", p.busyBinding(), func() { p.rule = ruleEditor{} }, p.applyRule)
 			}
 		}, effectRows)
 }
@@ -349,14 +355,16 @@ func (p *projectPage) ruleReceiptView() {
 	if r.remove {
 		verb = "Removed"
 	}
-	read, readDetail := "Pending", "Rereading the Project…"
-	if !p.busy && p.env.Project.ID == r.target.ProjectID {
-		present := slices.Contains(p.env.Project.AutoExec, rec.Rule)
-		if present != r.remove {
-			read, readDetail = "Confirmed", "The reread Project "+map[bool]string{true: "no longer has", false: "has"}[r.remove]+" the rule."
-		} else {
-			read, readDetail = "Different", "The reread Project does not match the write. Refresh before changing it again."
+	readStatus := func() (string, string) {
+		p.readProject()
+		if !p.busy && p.env.Project.ID == r.target.ProjectID {
+			present := slices.Contains(p.env.Project.AutoExec, rec.Rule)
+			if present != r.remove {
+				return "Confirmed", "The reread Project " + map[bool]string{true: "no longer has", false: "has"}[r.remove] + " the rule."
+			}
+			return "Different", "The reread Project does not match the write. Refresh before changing it again."
 		}
+		return "Pending", "Rereading the Project…"
 	}
 	pubTone, published, pubDetail := tonePending, "Queued", "Waits for the sync service to publish it."
 	if !rec.Changed {
@@ -371,8 +379,9 @@ func (p *projectPage) ruleReceiptView() {
 		strong(verb + " rule " + rec.Rule)
 		evidenceList(evidence{
 			written: "Saved locally", writtenDetail: "Rules now: " + valueOr(strings.Join(rec.AutoExec, ", "), "none"),
-			read: read, readDetail: readDetail,
-			published: published, pubDetail: pubDetail, pubTone: pubTone,
+			readFn:       func() string { s, _ := readStatus(); return s },
+			readDetailFn: func() string { _, d := readStatus(); return d },
+			published:    published, pubDetail: pubDetail, pubTone: pubTone,
 		})
 		switch {
 		case rec.ShimError != nil:

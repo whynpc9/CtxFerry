@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -222,7 +221,7 @@ func (d *desktop) boundProjects() {
 						cut(monoMuted(b.Path)).Style(style.MinWidth(0)).Tooltip(b.Path)
 					})
 					ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						if info, err := os.Stat(b.Path); err != nil || !info.IsDir() {
+						if !d.dirExists(b.Path) {
 							pill(toneAttention, "Directory missing")
 						}
 						for _, t := range d.evidence.trust {

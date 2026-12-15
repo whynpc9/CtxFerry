@@ -51,7 +51,7 @@ func (d *desktop) loadEvidence() {
 	readID := e.readID
 	e.loading = true
 	core := d.core
-	desktopJob(d, func(ctx context.Context) (deviceEvidence, error) {
+	desktopJobOn(d, d.sig().evidence, func(ctx context.Context) (deviceEvidence, error) {
 		var out deviceEvidence
 		out.trust, out.trustErr = core.ReadCheckoutTrust(ctx)
 		out.shims, out.shimsErr = core.ShimStatus(ctx)

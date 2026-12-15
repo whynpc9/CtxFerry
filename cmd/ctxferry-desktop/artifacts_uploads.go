@@ -152,31 +152,34 @@ func (d *desktop) uploadsView() {
 
 func (d *desktop) uploadRows(items []app.Artifact, action func(app.Artifact)) {
 	u := &d.uploads
-	facts(func() {
-		for _, item := range items {
-			item := item
-			ui.Row().Key(item.ID).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
-				kindTag(item.Kind)
-				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
-						verLabel(item.Name, item.ID)
-						if u.project == "" {
-							cut(muted("· " + u.projects[item.ProjectID]))
-						}
-						if item.Encrypted {
-							chipEnc()
-						}
-					})
-					if item.Error != "" {
-						cut(ui.Text(item.Error).Style(style.FontSize(fsMeta), style.TextColor(tk.Conflict))).Tooltip(item.Error)
-					} else {
-						subtle(artifactSize(item.Tree.Bytes) + " · " + workTime(item.CreatedAt))
+	ui.List(items, func(item app.Artifact) string { return item.ID }, func(item app.Artifact, row ui.ListRow) {
+		ui.Row().Style(
+			style.Width(style.Fill), style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center),
+			style.BorderColor(tk.Border),
+			style.When(func() bool { return row.Index() > 0 }, style.BorderWidth(1, 0, 0, 0)),
+		).Children(func() {
+			kindTag(item.Kind)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+					verLabel(item.Name, item.ID)
+					if u.project == "" {
+						cut(muted("· " + u.projects[item.ProjectID]))
+					}
+					if item.Encrypted {
+						chipEnc()
 					}
 				})
-				action(item)
+				if item.Error != "" {
+					cut(ui.Text(item.Error).Style(style.FontSize(fsMeta), style.TextColor(tk.Conflict))).Tooltip(item.Error)
+				} else {
+					subtle(artifactSize(item.Tree.Bytes) + " · " + workTime(item.CreatedAt))
+				}
 			})
-		}
-	})
+			action(item)
+		})
+	}).RowStyle(style.Radius(0)).EstimatedRowHeight(56).MadeWhileShown(func(app.Artifact) bool { return true }).
+		RowLabel(func(item app.Artifact) string { return ver(item.Name, item.ID) }).
+		Style(style.Width(style.Fill))
 }
 
 // uploadReview states that the version leaves this device, and names a

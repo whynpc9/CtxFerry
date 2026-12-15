@@ -103,6 +103,9 @@ func (d *desktop) goTo(route desktopRoute, push bool) {
 	d.route = route
 	d.conflict = nil
 	d.enterWorkPage(false)
+	if route.Page == pageProjects {
+		d.applyProjectRoute()
+	}
 }
 
 func (d *desktop) navigateRoot(page string) {
