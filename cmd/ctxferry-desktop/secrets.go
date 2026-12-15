@@ -127,25 +127,30 @@ func (d *desktop) providerHandoff() {
 func (d *desktop) bindingList() {
 	s := &d.secrets
 	card().Style(style.Padding(0), style.Overflow(style.Clip)).Children(func() {
-		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
-			for _, b := range s.catalog.Bindings {
-				b := b
-				listRow(b.ID == s.binding, func() {
-					ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
-						ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
-							strong(b.Ref())
-							if b.TrustMode == "confirm-each-run" {
-								tag("confirm each run")
-							}
-						})
-						muted(sourceURI(b, s.catalog.Providers))
-						if users := app.BindingUsers(s.catalog.Project, b); len(users) > 0 {
-							muted("Used by " + strings.Join(users, ", "))
+		bindings := s.catalog.Bindings
+		ui.List(bindings, func(b app.SecretBinding) string { return b.ID }, func(b app.SecretBinding, row ui.ListRow) {
+			listRow(b.ID == s.binding, func() {
+				ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+					ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+						strong(b.Ref())
+						if b.TrustMode == "confirm-each-run" {
+							tag("confirm each run")
 						}
 					})
-				}).Label("Select binding " + b.Ref()).OnClick(act(func() { d.chooseBinding(b.ID) }))
-			}
-		})
+					muted(sourceURI(b, s.catalog.Providers))
+					if users := app.BindingUsers(s.catalog.Project, b); len(users) > 0 {
+						muted("Used by " + strings.Join(users, ", "))
+					}
+				})
+			}).Style(
+				style.Width(style.Fill),
+				style.BorderColor(tk.Border),
+				style.When(func() bool { return row.Index() > 0 }, style.BorderWidth(1, 0, 0, 0)),
+			).Label("Select binding " + b.Ref()).OnClick(act(func() { d.chooseBinding(b.ID) }))
+		}).RowStyle(style.Radius(0)).EstimatedRowHeight(68).MadeWhileShown(func(app.SecretBinding) bool { return true }).
+			RowLabel(func(b app.SecretBinding) string { return b.Ref() }).
+			Label("Credential bindings").
+			Style(style.Width(style.Fill))
 	})
 }
 

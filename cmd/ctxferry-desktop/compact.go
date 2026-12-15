@@ -14,8 +14,8 @@ func (d *desktop) compactActionBar() {
 		p := &d.project
 		build = func() {
 			ui.Spacer()
-			ui.Button("Cancel").OnClick(act(func() { p.editor.open = false }))
-			ui.PrimaryButton(p.editorAction()).Disabled(p.busy).OnClick(act(p.applyChange))
+			ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(func() { p.editor.open = false }))
+			ui.PrimaryButton(p.editorAction()).Disabled(p.busyBinding()).OnClick(act(p.applyChange))
 		}
 	case d.route.Page == pageProjects && d.project.rule.open && d.project.rule.review:
 		p := &d.project
@@ -27,8 +27,8 @@ func (d *desktop) compactActionBar() {
 			ico(icInfo, 14, tk.Muted)
 			cut(muted(verb + " rule " + p.rule.rule + " · Cancel writes nothing")).Style(style.MinWidth(0))
 			ui.Spacer()
-			legibleDisabled(ui.Button("Cancel"), p.busy).OnClick(act(func() { p.rule = ruleEditor{} }))
-			legiblePrimary(ui.PrimaryButton(verb+" rule"), p.busy).OnClick(act(p.applyRule))
+			legibleDisabled(ui.Button("Cancel"), p.busyBinding()).OnClick(act(func() { p.rule = ruleEditor{} }))
+			legiblePrimary(ui.PrimaryButton(verb+" rule"), p.busyBinding()).OnClick(act(p.applyRule))
 		}
 	case d.route.Page == pageConflict && d.conflict != nil && d.conflict.choice != "" && d.conflict.revision == "":
 		p := d.conflict

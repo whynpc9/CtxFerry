@@ -6,17 +6,21 @@ import (
 
 // The desktop keeps its state in plain Go structs: the route, each page's
 // state and the last snapshot. MyGo 1.0 runs a view once and updates only
-// what reads signals, so the window's content is made in a DynamicOn keyed
-// by rev, and every change to that state ends with invalidate, which makes
-// the content anew from the structs. Handlers are wrapped with act, results
-// of work off the render thread are applied through runDesktop, and the
+// what reads signals, so stable shell and page regions stay mounted in
+// scoped DynamicOn boundaries keyed by comparable summaries of the state
+// they actually show, while properties like disabled state and readback
+// status bind locally. Handlers are wrapped with act, results of work off
+// the render thread are applied through runDesktop / runDesktopOn, and the
 // widgets that edit a field are given a signal by bindValue or bindText.
 //
-// What a remake would lose is kept outside it: the page scroll in a
-// ScrollState per page, and the text field being typed in, which takes the
-// focus and selection back (keepFocus).
+// Each mounted binding registers with ui.OnCleanup so rerendering one
+// region never clears another region's bindings. What a remake would lose
+// is kept outside it: the page scroll in a ScrollState per page, and the
+// text field being typed in, which takes the focus and selection back
+// (keepFocus).
 
-// rev is the revision of the desktop's state that the window shows.
+// rev is the revision of the desktop's state bumped by user actions and
+// test redraws. Scoped regions compare their own keys before remaking.
 var rev = ui.NewSignal(uint64(0))
 
 // edits counts the user's edits of text fields. Typing does not remake the
@@ -24,38 +28,104 @@ var rev = ui.NewSignal(uint64(0))
 // text as it is typed reads edits in a binding (typed).
 var edits = ui.NewSignal(uint64(0))
 
-// invalidate makes the content anew from the desktop's state, as a handler
-// or an applied result ends. Called while the content is being made, as by
-// work a page starts and a test runs in place, it makes it anew once that
-// is done: what was made before the change shows it, as the next frame did
-// before MyGo 1.0.
-func invalidate() {
-	if rendering {
+// desktopSignals separates background update notifications by data domain so
+// unrelated regions do not even re-evaluate their keys when a background
+// read finishes.
+type desktopSignals struct {
+	snapshot        *ui.Signal[uint64]
+	evidence        *ui.Signal[uint64]
+	workProjects    *ui.Signal[uint64]
+	project         *ui.Signal[uint64]
+	artifactsFilter *ui.Signal[uint64]
+	other           *ui.Signal[uint64]
+}
+
+func (d *desktop) sig() *desktopSignals {
+	if d.signals == nil {
+		d.signals = &desktopSignals{
+			snapshot:        ui.NewSignal(uint64(0)),
+			evidence:        ui.NewSignal(uint64(0)),
+			workProjects:    ui.NewSignal(uint64(0)),
+			project:         ui.NewSignal(uint64(0)),
+			artifactsFilter: ui.NewSignal(uint64(0)),
+			other:           ui.NewSignal(uint64(0)),
+		}
+	}
+	return d.signals
+}
+
+// read subscribes the current computation to rev and any domain signals
+// whose state it reads.
+func (d *desktop) read(sigs ...*ui.Signal[uint64]) uint64 {
+	n := rev.Get()
+	for _, s := range sigs {
+		if s != nil {
+			n += s.Get()
+		}
+	}
+	return n
+}
+
+// bumpSignal advances sig now, or once the current render pass finishes.
+func bumpSignal(sig *ui.Signal[uint64], recordFocus bool) {
+	if renderDepth > 0 {
+		if pendingSignals == nil {
+			pendingSignals = map[*ui.Signal[uint64]]bool{}
+		}
+		pendingSignals[sig] = pendingSignals[sig] || recordFocus
 		if !again {
 			again = true
 			post(func() {
 				again = false
-				invalidate()
+				queued := pendingSignals
+				pendingSignals = nil
+				for s, focus := range queued {
+					bumpSignal(s, focus)
+				}
 			})
 		}
 		return
 	}
-	restoreField, restoreSel = focusedField, focusedSel()
-	rev.Update(func(n uint64) uint64 { return n + 1 })
+	if recordFocus {
+		restoreField, restoreSel = focusedField, focusedSel()
+	}
+	if sig == rev {
+		pullBound()
+	}
+	sig.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+// invalidate notifies state changes after a handler or test redraw.
+func invalidate() {
+	bumpSignal(rev, true)
+}
+
+// notify advances a single domain signal without waking unrelated regions.
+func notifySignal(sig *ui.Signal[uint64]) {
+	if sig == nil {
+		invalidate()
+		return
+	}
+	bumpSignal(sig, false)
 }
 
 var (
-	// rendering is true while the content is being made, in the window's
-	// post, and again while a remake waits for it.
-	rendering, again bool
-	post             func(func())
+	// renderDepth tracks nested render passes, post is the window's Post
+	// callback, and again / pendingSignals coalesce invalidations queued
+	// while a render pass is running.
+	renderDepth    int
+	again          bool
+	pendingSignals map[*ui.Signal[uint64]]bool
+	post           func(func())
 )
 
-// render makes the content with fn, for the window c.
+// render runs fn while tracking the render pass for the window c.
+// Unlike a single whole-window render, it does not clear sibling regions'
+// bindings; each binding cleans itself up via ui.OnCleanup.
 func render(c *ui.Context, fn func()) {
-	bound = bound[:0]
-	post, rendering = c.Post, true
-	defer func() { rendering = false }()
+	post = c.Post
+	renderDepth++
+	defer func() { renderDepth-- }()
 	fn()
 }
 
@@ -107,13 +177,57 @@ func typed(cond func() bool) func() bool {
 	}
 }
 
-// bound syncs, for each widget of the content made last, its signal's
-// value back into the field it edits.
-var bound []func()
+// activeBindings syncs, for each currently mounted widget, its signal's
+// value back into the field it edits (sync) and pushes programmatic struct
+// mutations back into still-mounted widget signals (pull). Each binding
+// unregisters itself through ui.OnCleanup when its region is disposed so
+// remaking one region cannot clear another region's input bindings.
+type boundEntry struct {
+	sync func()
+	pull func()
+}
+
+var (
+	nextBindingID  uint64
+	activeBindings = map[uint64]boundEntry{}
+)
+
+func registerBinding(sync, pull func()) {
+	nextBindingID++
+	id := nextBindingID
+	activeBindings[id] = boundEntry{sync: sync, pull: pull}
+	ui.OnCleanup(func() {
+		delete(activeBindings, id)
+	})
+}
 
 func syncBound() {
-	for _, sync := range bound {
+	if len(activeBindings) == 0 {
+		return
+	}
+	fns := make([]func(), 0, len(activeBindings))
+	for _, b := range activeBindings {
+		if b.sync != nil {
+			fns = append(fns, b.sync)
+		}
+	}
+	for _, sync := range fns {
 		sync()
+	}
+}
+
+func pullBound() {
+	if len(activeBindings) == 0 {
+		return
+	}
+	fns := make([]func(), 0, len(activeBindings))
+	for _, b := range activeBindings {
+		if b.pull != nil {
+			fns = append(fns, b.pull)
+		}
+	}
+	for _, pull := range fns {
+		pull()
 	}
 }
 
@@ -131,16 +245,31 @@ func bindChoice[T comparable](p *T, chosen func()) *ui.Signal[T] {
 }
 
 func bindSignal[T comparable](p *T, edited func()) *ui.Signal[T] {
-	sig := ui.NewSignal(*p)
+	last := *p
+	sig := ui.NewSignal(last)
 	// Whichever comes first, a handler syncing the bound fields or the
-	// watch after it, takes the value in and tells what follows it.
+	// watch after it, takes the widget's value in and tells what follows it.
 	sync := func() {
-		if v := sig.Peek(); *p != v {
-			*p = v
-			edited()
+		if v := sig.Peek(); v != last {
+			last = v
+			if *p != v {
+				*p = v
+				edited()
+			}
 		}
 	}
-	bound = append(bound, sync)
+	// When Go code mutates *p while this widget remains mounted (for example
+	// a file dialog or a test calling redraw), push *p into the widget signal.
+	pull := func() {
+		if v := *p; v != last {
+			last = v
+			if sig.Peek() != v {
+				sig.Set(v)
+				edits.Update(func(n uint64) uint64 { return n + 1 })
+			}
+		}
+	}
+	registerBinding(sync, pull)
 	ui.Watch(sig.Get, func(_, _ T) { sync() })
 	return sig
 }
@@ -168,7 +297,7 @@ func bindIndex[T any, K comparable](p *int, items []T, key func(T) K, chosen fun
 			act(chosen)()
 		}
 	}
-	bound = append(bound, take)
+	registerBinding(take, nil)
 	ui.Watch(sig.Get, func(_, _ K) { take() })
 	return sig
 }
@@ -201,7 +330,14 @@ func textInput(p *string, key string) *ui.TextInputElement {
 // searchField is a search field filtering what the content shows by *p:
 // each edit makes the content anew, and the field keeps the focus.
 func searchField(p *string, key string) *ui.TextInputElement {
-	in := ui.SearchField(bindSignal(p, invalidate))
+	return searchFieldOn(p, key, invalidate)
+}
+
+// searchFieldOn is a search field whose edits notify onEdit, allowing the
+// field itself to stay mounted (preserving focus, selection and undo) while
+// only the filtered list updates.
+func searchFieldOn(p *string, key string, onEdit func()) *ui.TextInputElement {
+	in := ui.SearchField(bindSignal(p, onEdit))
 	keepFocus(in.Element, key, in.TextSelection, func(start, end int) { in.SetTextSelection(start, end) })
 	return in
 }
@@ -230,6 +366,7 @@ func keepFocus(el ui.Element, key string, sel func() (int, int), setSel func(sta
 	if key != "" && key == restoreField {
 		el.AutoFocus(ui.FocusOptions{PreventScroll: true})
 		setSel(restoreSel[0], restoreSel[1])
+		restoreField = ""
 	}
 }
 

@@ -137,7 +137,7 @@ func TestHandlersRunThroughAct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exempt := map[string]bool{"OnFocus": true, "OnClosed": true}
+	exempt := map[string]bool{"OnFocus": true, "OnClosed": true, "OnCleanup": true}
 	fset := token.NewFileSet()
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {

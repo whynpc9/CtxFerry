@@ -57,13 +57,14 @@ func (p *projectPage) overlayBusy() bool {
 func (p *projectPage) overlayList() {
 	ui.Column().Style(style.Width(style.Fill)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 		for _, ref := range p.env.Overlay.Overlays {
+			ref := ref
 			ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
 				mono(ref).Style(style.Grow(1), style.MinWidth(0), style.NoWrap(true), style.Ellipsis("…"))
-				ui.Button("Edit…").Label("Edit overlay document " + ref).Disabled(p.overlayBusy()).OnClick(act(func() { p.openOverlay(ref) }))
+				ui.Button("Edit…").Label("Edit overlay document " + ref).Disabled(p.overlayBusyBinding()).OnClick(act(func() { p.openOverlay(ref) }))
 			})
 		}
 	})
-	ui.Button("New overlay document…").Disabled(p.overlayBusy()).OnClick(act(func() {
+	ui.Button("New overlay document…").Disabled(p.overlayBusyBinding()).OnClick(act(func() {
 		p.overlay = overlayEditor{open: true, isNew: true, scope: "project", scopeChoice: overlayScopeText("project")}
 	}))
 }
@@ -120,7 +121,7 @@ func (p *projectPage) overlayEditorView(project app.DesktopProject) {
 		}
 		cardHeader(icFile, title, "A private AGENTS.md fragment. Agents follow it like the repository's AGENTS.md.", nil)
 		if e.isNew {
-			textInput(&e.name, "project_overlay.e.name").Placeholder("house-rules").Label("Document name").Style(style.Width(style.Fill)).Disabled(p.busy)
+			textInput(&e.name, "project_overlay.e.name").Placeholder("house-rules").Label("Document name").Style(style.Width(style.Fill)).Disabled(p.busyBinding())
 			labels := []string{}
 			for _, scope := range p.overlayScopes() {
 				labels = append(labels, overlayScopeText(scope))
@@ -132,9 +133,9 @@ func (p *projectPage) overlayEditorView(project app.DesktopProject) {
 						e.scope = scope
 					}
 				}
-			}), labels).Style(style.Width(style.Fill)).Label("Overlay scope").Disabled(p.busy)
+			}), labels).Style(style.Width(style.Fill)).Label("Overlay scope").Disabled(p.busyBinding())
 		}
-		textArea(&e.body, "project_overlay.e.body").Placeholder("- Run the tests before proposing a change.").Label("Overlay Markdown").Style(style.Width(style.Fill), style.Height(220)).Disabled(p.busy)
+		textArea(&e.body, "project_overlay.e.body").Placeholder("- Run the tests before proposing a change.").Label("Overlay Markdown").Style(style.Width(style.Fill), style.Height(220)).Disabled(p.busyBinding())
 		if local {
 			muted("Agents on this device see the full Markdown. Keep secrets in SecretBindings.")
 		} else {
@@ -155,8 +156,11 @@ func (p *projectPage) overlayActions(label string, disabled func() bool, action 
 		projectError(p.overlay.err)
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(sp2), style.Justify(style.End)).Children(func() {
-		ui.Button("Cancel").Disabled(p.busy).OnClick(act(func() { p.overlay = overlayEditor{} }))
-		ui.PrimaryButton(label).Disabled(typed(func() bool { return disabled() || p.busy })).OnClick(act(action))
+		ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(func() { p.overlay = overlayEditor{} }))
+		ui.PrimaryButton(label).Disabled(typed(func() bool {
+			p.readProject()
+			return disabled() || p.busy
+		})).OnClick(act(action))
 	})
 }
 

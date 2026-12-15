@@ -84,8 +84,32 @@ type tcol struct {
 
 // table is a card-hosted list: an overline header and selectable rows that
 // share the column widths. pick is called with the clicked row; nil makes
-// the rows static.
+// the rows static. Larger tables virtualize offscreen rows through ui.List
+// with MadeWhileShown so scrolling the page keeps work bounded to the viewport.
 func table(cols []tcol, n int, selected int, label func(r int) string, pick func(r int), cell func(r, col int)) ui.Element {
+	renderRow := func(r int) {
+		row := listRow(r == selected, func() {
+			for ci, col := range cols {
+				box := ui.Row().Style(s.Gap(sp2), s.Align(s.Center), s.MinWidth(0), s.Overflow(s.ClipX))
+				if col.width > 0 {
+					box.Style(s.Width(col.width), s.Shrink(0))
+				} else {
+					box.Style(s.Grow(1), s.Basis(0))
+				}
+				if col.end {
+					box.Style(s.Justify(s.End))
+				}
+				box.Children(func() { cell(r, ci) })
+			}
+		}).Style(s.Padding(sp2, sp3))
+		if pick != nil {
+			r := r
+			row.Style(s.Cursor(s.CursorPointer)).OnClick(act(func() { pick(r) }))
+			if label != nil {
+				row.Label(label(r))
+			}
+		}
+	}
 	return ui.Column().Style(s.Gap(0)).Children(func() {
 		ui.Row().Style(s.Padding(sp2, sp3+sp1), s.Gap(sp3), s.Background(tk.Sunken), s.BorderColor(tk.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			for _, col := range cols {
@@ -100,29 +124,20 @@ func table(cols []tcol, n int, selected int, label func(r int) string, pick func
 				}
 			}
 		})
+		if n > 12 {
+			indices := make([]int, n)
+			for i := range indices {
+				indices[i] = i
+			}
+			ui.List(indices, func(i int) int { return i }, func(r int, _ ui.ListRow) {
+				renderRow(r)
+			}).RowStyle(s.Radius(0)).EstimatedRowHeight(52).MadeWhileShown(func(int) bool { return true }).
+				Style(s.Width(s.Fill), s.Padding(sp1), s.Gap(1))
+			return
+		}
 		ui.Column().Style(s.Padding(sp1), s.Gap(1)).Children(func() {
 			for r := 0; r < n; r++ {
-				row := listRow(r == selected, func() {
-					for ci, col := range cols {
-						box := ui.Row().Style(s.Gap(sp2), s.Align(s.Center), s.MinWidth(0), s.Overflow(s.ClipX))
-						if col.width > 0 {
-							box.Style(s.Width(col.width), s.Shrink(0))
-						} else {
-							box.Style(s.Grow(1), s.Basis(0))
-						}
-						if col.end {
-							box.Style(s.Justify(s.End))
-						}
-						box.Children(func() { cell(r, ci) })
-					}
-				}).Style(s.Padding(sp2, sp3))
-				if pick != nil {
-					r := r
-					row.Style(s.Cursor(s.CursorPointer)).OnClick(act(func() { pick(r) }))
-					if label != nil {
-						row.Label(label(r))
-					}
-				}
+				renderRow(r)
 			}
 		})
 	})
@@ -250,7 +265,7 @@ func stack(gap float32, fn func()) ui.Element {
 
 // reviewFooter closes a review whose write has no preview token: what
 // Cancel keeps, then the buttons.
-func reviewFooter(text, cancel, confirm string, busy bool, onCancel, onConfirm func()) {
+func reviewFooter[V ui.BoolValue](text, cancel, confirm string, busy V, onCancel, onConfirm func()) {
 	ui.Row().Style(s.Gap(sp2), s.Padding(sp3, 0, 0, 0), s.BorderColor(tk.Border), s.Align(s.Center), s.Wrap(true), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		muted(text).Style(s.Grow(1), s.Shrink(1), s.MinWidth(200))
 		legibleDisabled(ui.Button(cancel), busy).OnClick(act(onCancel))

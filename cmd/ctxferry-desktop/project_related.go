@@ -21,11 +21,22 @@ func (p *projectPage) loadRelated() {
 	if p.busy || p.related.loaded {
 		return
 	}
-	project, cwd := p.target.ProjectID, p.selectedCheckoutDir()
+	target, cwd := p.target, p.selectedCheckoutDir()
 	p.work(func() func() {
 		data := projectRelated{loaded: true}
-		data.context, data.err = p.core.ShowContext(p.ctx, project, cwd, "", "")
-		return func() { p.related = data }
+		data.context, data.err = p.core.ShowContext(p.ctx, target.ProjectID, cwd, "", "")
+		return func() {
+			if p.target != target {
+				return
+			}
+			p.related = data
+		}
+	})
+}
+
+func (p *projectPage) relatedViewScoped(c *ui.Context, _ app.DesktopProject) {
+	ui.DynamicOn(func() uint64 { return p.readProject() }, func(uint64) {
+		render(c, p.relatedView)
 	})
 }
 
@@ -101,13 +112,17 @@ func (p *projectPage) contextView() {
 	card().Children(func() {
 		cardHeader(icFile, "Context documents", "Reference lookup checks device, Project, tags, then global. Session overlays are injected global first and device last.", nil)
 		projectEmpty(len(r.context.Documents), "No visible Context documents in this scope.")
-		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
-			for _, doc := range r.context.Documents {
-				doc := doc
+		if len(r.context.Documents) > 0 {
+			docs := r.context.Documents
+			ui.List(docs, func(doc app.ContextEntry) string { return doc.Scope + "/" + doc.Name }, func(doc app.ContextEntry, row ui.ListRow) {
 				// Name, then scope, type and summary beneath it; storage in a
 				// fixed column, so the half-width card keeps whole names and
 				// every row's storage and action line up.
-				ui.Row().Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill), style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center),
+					style.BorderColor(tk.Border),
+					style.When(func() bool { return row.Index() > 0 }, style.BorderWidth(1, 0, 0, 0)),
+				).Children(func() {
 					ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(3)).Children(func() {
 						ui.Row().Style(style.Gap(sp2), style.Align(style.Baseline), style.MinWidth(0)).Children(func() {
 							strong(valueOr(doc.Title, doc.Name)).Style(style.NoShrink(true))
@@ -128,13 +143,16 @@ func (p *projectPage) contextView() {
 							chipShared()
 						}
 					})
-					ui.Button("Open").Label("Open Context " + doc.Name).Disabled(p.busy).OnClick(act(func() { p.openContext(doc.Name, doc.Scope) }))
+					ui.Button("Open").Label("Open Context " + doc.Name).Disabled(p.busyBinding()).OnClick(act(func() { p.openContext(doc.Name, doc.Scope) }))
 				})
-			}
-		})
+			}).RowStyle(style.Radius(0)).EstimatedRowHeight(78).MadeWhileShown(func(app.ContextEntry) bool { return true }).
+				RowLabel(func(doc app.ContextEntry) string { return valueOr(doc.Title, doc.Name) }).
+				Label("Context documents").
+				Style(style.Width(style.Fill))
+		}
 		if r.context.Truncated {
 			listFooter("More documents are available under the same scope", func() {
-				ui.Button("Load more").Disabled(p.busy).OnClick(act(func() { p.readMoreContext(r.context.NextCursor) }))
+				ui.Button("Load more").Disabled(p.busyBinding()).OnClick(act(func() { p.readMoreContext(r.context.NextCursor) }))
 			})
 		}
 	})

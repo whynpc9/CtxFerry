@@ -62,9 +62,15 @@ type deviceOverride struct {
 }
 
 func (d *desktop) enterDevice(section int, refresh bool) {
+	d.enterDeviceWith(section, refresh, refresh)
+}
+
+func (d *desktop) enterDeviceWith(section int, refresh, refreshEvidence bool) {
 	p := &d.device
 	if refresh {
-		d.loadEvidence()
+		if refreshEvidence {
+			d.loadEvidence()
+		}
 		p.extrasReadID++
 		p.extrasLoaded, p.extrasBusy = false, false
 	}
@@ -518,10 +524,14 @@ func (d *desktop) deviceContextView() {
 		if len(p.extras.docs) == 0 {
 			muted("None. Create one from a Project's Context tab with device scope.")
 		}
-		facts(func() {
-			for _, item := range p.extras.docs {
-				item := item
-				ui.Row().Key(item.project+"/"+item.doc.Scope+"/"+item.doc.Name).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+		if len(p.extras.docs) > 0 {
+			docs := p.extras.docs
+			ui.List(docs, func(item deviceDoc) string { return item.project + "/" + item.doc.Scope + "/" + item.doc.Name }, func(item deviceDoc, row ui.ListRow) {
+				ui.Row().Style(
+					style.Width(style.Fill), style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center),
+					style.BorderColor(tk.Border),
+					style.When(func() bool { return row.Index() > 0 }, style.BorderWidth(1, 0, 0, 0)),
+				).Children(func() {
 					ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 						ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
 							strong(valueOr(item.doc.Title, item.doc.Name))
@@ -543,8 +553,11 @@ func (d *desktop) deviceContextView() {
 						d.crossLink(desktopRoute{Page: pageProjects, ProjectID: item.projectID, Section: projectContext})
 					}))
 				})
-			}
-		})
+			}).RowStyle(style.Radius(0)).EstimatedRowHeight(56).MadeWhileShown(func(deviceDoc) bool { return true }).
+				RowLabel(func(item deviceDoc) string { return valueOr(item.doc.Title, item.doc.Name) }).
+				Label("Device-only documents").
+				Style(style.Width(style.Fill))
+		}
 	})
 }
 
@@ -562,10 +575,14 @@ func (d *desktop) overridesView() {
 		if len(p.extras.overrides) == 0 {
 			muted("No overrides: every Resource uses its shared URI here.")
 		}
-		facts(func() {
-			for _, o := range p.extras.overrides {
-				o := o
-				ui.Row().Key(o.resource.ID).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
+		if len(p.extras.overrides) > 0 {
+			overrides := p.extras.overrides
+			ui.List(overrides, func(o deviceOverride) string { return o.resource.ID }, func(o deviceOverride, row ui.ListRow) {
+				ui.Row().Style(
+					style.Width(style.Fill), style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center),
+					style.BorderColor(tk.Border),
+					style.When(func() bool { return row.Index() > 0 }, style.BorderWidth(1, 0, 0, 0)),
+				).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						strong(o.project + " · " + o.resource.Identity)
 						cut(mono(o.resource.Override))
@@ -575,8 +592,11 @@ func (d *desktop) overridesView() {
 						d.crossLink(desktopRoute{Page: pageProjects, ProjectID: o.projectID, Section: projectResources, RecordID: o.resource.ID})
 					}))
 				})
-			}
-		})
+			}).RowStyle(style.Radius(0)).EstimatedRowHeight(68).MadeWhileShown(func(deviceOverride) bool { return true }).
+				RowLabel(func(o deviceOverride) string { return o.project + " · " + o.resource.Identity }).
+				Label("Endpoint overrides").
+				Style(style.Width(style.Fill))
+		}
 	})
 }
 

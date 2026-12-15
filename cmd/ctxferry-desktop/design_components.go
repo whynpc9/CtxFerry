@@ -451,6 +451,7 @@ func listFooter(text string, actions func()) ui.Element {
 type evidence struct {
 	written, writtenDetail string
 	read, readDetail       string
+	readFn, readDetailFn   func() string
 	source, sourceDetail   string
 	published, pubDetail   string
 	pubTone                tone
@@ -458,7 +459,7 @@ type evidence struct {
 
 func evidenceStrip(e evidence) ui.Element {
 	return ui.Row().Style(style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(tk.Border), style.Align(style.Stretch)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
-		cell := func(icon *ui.SVG, label string, t tone, value, detail string) {
+		cell := func(icon *ui.SVG, label string, t tone, value string, valueFn func() string, detail string, detailFn func() string) {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.Gap(4), style.Padding(sp2+2, sp3)).Children(func() {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					ico(icon, 12, tk.Muted)
@@ -471,21 +472,27 @@ func evidenceStrip(e evidence) ui.Element {
 						vi, col = icCommit, tk.Text
 					}
 					ico(vi, 13, col)
-					ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+					if valueFn != nil {
+						ui.Text(valueFn).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+					} else {
+						ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+					}
 				})
-				if detail != "" {
+				if detailFn != nil {
+					ui.Text(detailFn).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted), style.LineHeight(1.4))
+				} else if detail != "" {
 					muted(detail)
 				}
 			})
 		}
 		if e.source != "" {
-			cell(icDatabase, "SOURCE SNAPSHOT", toneNeutral, e.source, e.sourceDetail)
-			cell(icDrive, "WRITTEN", toneOk, e.written, e.writtenDetail)
+			cell(icDatabase, "SOURCE SNAPSHOT", toneNeutral, e.source, nil, e.sourceDetail, nil)
+			cell(icDrive, "WRITTEN", toneOk, e.written, nil, e.writtenDetail, nil)
 		} else {
-			cell(icDrive, "WRITTEN", toneOk, e.written, e.writtenDetail)
-			cell(icEye, "READ BACK", toneOk, e.read, e.readDetail)
+			cell(icDrive, "WRITTEN", toneOk, e.written, nil, e.writtenDetail, nil)
+			cell(icEye, "READ BACK", toneOk, e.read, e.readFn, e.readDetail, e.readDetailFn)
 		}
-		cell(icSync, "SYNC", e.pubTone, e.published, e.pubDetail)
+		cell(icSync, "SYNC", e.pubTone, e.published, nil, e.pubDetail, nil)
 	})
 }
 
@@ -493,7 +500,7 @@ func evidenceStrip(e evidence) ui.Element {
 // for narrow detail columns.
 func evidenceList(e evidence) ui.Element {
 	return ui.Column().Style(style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(tk.Border)).Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
-		row := func(icon *ui.SVG, label string, t tone, value, detail string) {
+		row := func(icon *ui.SVG, label string, t tone, value string, valueFn func() string, detail string, detailFn func() string) {
 			ui.Row().Style(style.Gap(sp3), style.Padding(sp2, sp3), style.Align(style.Start)).Children(func() {
 				ui.Row().Style(style.Gap(6), style.Width(128), style.NoShrink(true), style.Align(style.Center), style.Padding(2, 0, 0, 0)).Children(func() {
 					ico(icon, 12, tk.Muted)
@@ -503,17 +510,23 @@ func evidenceList(e evidence) ui.Element {
 					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						col, _ := t.colors()
 						ico(t.icon(), 13, col)
-						ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+						if valueFn != nil {
+							ui.Text(valueFn).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+						} else {
+							ui.Text(value).Style(style.FontSize(fsBody), style.FontWeight(600), style.TextColor(col))
+						}
 					})
-					if detail != "" {
+					if detailFn != nil {
+						ui.Text(detailFn).Style(style.FontSize(fsMeta), style.TextColor(tk.Muted), style.LineHeight(1.4))
+					} else if detail != "" {
 						muted(detail)
 					}
 				})
 			})
 		}
-		row(icDrive, "WRITTEN", toneOk, e.written, e.writtenDetail)
-		row(icEye, "READ BACK", toneOk, e.read, e.readDetail)
-		row(icSync, "SYNC", e.pubTone, e.published, e.pubDetail)
+		row(icDrive, "WRITTEN", toneOk, e.written, nil, e.writtenDetail, nil)
+		row(icEye, "READ BACK", toneOk, e.read, e.readFn, e.readDetail, e.readDetailFn)
+		row(icSync, "SYNC", e.pubTone, e.published, nil, e.pubDetail, nil)
 	})
 }
 
