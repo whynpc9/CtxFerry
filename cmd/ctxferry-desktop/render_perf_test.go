@@ -688,6 +688,67 @@ func TestDeferredProjectRoutingAndCheckoutRefresh(t *testing.T) {
 	if _, ok := w.AccessNamed("Change Checkout"); !ok {
 		t.Fatal("scopeLine did not update to show Change Checkout after second checkout was bound")
 	}
+
+	// 3. On Environment tab: Refresh notifies Project bindings immediately so
+	// Edit/New variant stay disabled while Refresh's project work is in flight,
+	// and a Refresh completing while an editor is open is retried on Cancel.
+	clickProjectTab(t, w, "Environment")
+	drain()
+	if err := w.Click("Add entry to base env"); err != nil {
+		t.Fatal(err)
+	}
+	// Mutate env externally and complete a snapshot Refresh while the editor is open.
+	if _, err := core.ChangeEnv(ctx, projB.Project.ID, dirB, app.EnvChange{
+		Set: map[string]string{"EXTERNAL_KEY": "from-cli"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.refresh()
+	// Drain snapshot + evidence updates while editor stays open (project refresh deferred).
+	for i := 0; i < 10 && (d.loading || d.evidence.loading); i++ {
+		select {
+		case f := <-pending:
+			f()
+			w.Frame()
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for refresh while editor open")
+		}
+	}
+	if d.project.busy {
+		t.Fatal("project refresh should stay deferred while env editor is open")
+	}
+	// Closing the editor via Cancel must trigger the deferred refresh immediately.
+	if err := w.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if !d.project.busy {
+		t.Fatal("Cancel did not start deferred project refresh")
+	}
+	drain()
+	if _, ok := w.AccessNamed("Edit EXTERNAL_KEY in base env"); !ok {
+		t.Fatal("deferred refresh after editor Cancel did not load EXTERNAL_KEY")
+	}
+	// Now trigger Refresh with editor closed: once snapshot completes, Project
+	// controls must immediately disable while p.refresh() is in flight.
+	d.refresh()
+	foundBusyDisabled := false
+	for i := 0; i < 10 && (d.loading || d.project.busy || len(pending) > 0); i++ {
+		select {
+		case f := <-pending:
+			f()
+			w.Frame()
+			if d.project.busy {
+				if btn, ok := w.AccessNamed("New variant…"); ok && btn.Disabled {
+					foundBusyDisabled = true
+				}
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout draining refresh")
+		}
+	}
+	if !foundBusyDisabled {
+		t.Fatal("New variant… was not disabled while Refresh's project work was in flight")
+	}
 	assertCleanReactivity(t, w)
 }
 

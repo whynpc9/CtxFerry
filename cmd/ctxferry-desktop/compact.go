@@ -14,7 +14,7 @@ func (d *desktop) compactActionBar() {
 		p := &d.project
 		build = func() {
 			ui.Spacer()
-			ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(func() { p.editor.open = false }))
+			ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(p.closeEditor))
 			ui.PrimaryButton(p.editorAction()).Disabled(p.busyBinding()).OnClick(act(p.applyChange))
 		}
 	case d.route.Page == pageProjects && d.project.rule.open && d.project.rule.review:

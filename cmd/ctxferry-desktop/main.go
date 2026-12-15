@@ -218,6 +218,9 @@ func (d *desktop) refresh() {
 			d.enterWorkPageAfterRefresh()
 			if d.route.Page == pageProjects {
 				d.syncProjectPage()
+				if d.project.busy {
+					notifySignal(d.sig().project)
+				}
 			}
 		}
 		if d.reload {

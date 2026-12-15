@@ -655,6 +655,15 @@ func (p *projectPage) editorEffects() []effect {
 		effect{tonePending, "Other devices", "Receive the Project's env after the next confirmed sync."})
 }
 
+// closeEditor dismisses the env editor and retries any deferred Project
+// refresh that completed while the editor was open.
+func (p *projectPage) closeEditor() {
+	p.editor.open = false
+	if p.host != nil && p.host.route.Page == pageProjects {
+		p.host.syncProjectPage()
+	}
+}
+
 // editorActions are the editor's Cancel and its action, which disabled,
 // following the fields as they are typed, holds back.
 func (p *projectPage) editorActions(label string, disabled func() bool, action func()) {
@@ -662,7 +671,7 @@ func (p *projectPage) editorActions(label string, disabled func() bool, action f
 		projectError(p.editor.err)
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Gap(sp2), s.Justify(s.End)).Children(func() {
-		ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(func() { p.editor.open = false }))
+		ui.Button("Cancel").Disabled(p.busyBinding()).OnClick(act(p.closeEditor))
 		ui.PrimaryButton(label).Disabled(typed(func() bool {
 			p.readProject()
 			return disabled() || p.busy
