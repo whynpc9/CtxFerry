@@ -409,6 +409,7 @@ func TestArtifactsWithCredentialsAreNotUploaded(t *testing.T) {
 	writeFiles(t, w.h.Dir, map[string]string{
 		"report/index.md": "# Report\n\npassword: see the vault\n",
 		"report/.env":     "DB_PASSWORD=hunter2\n",
+		"big.env":         "DB_PASSWORD=hunter2\n" + strings.Repeat("# padding\n", 200000),
 		"leak.md":         "# Leak\n\nused " + token + "\n",
 	})
 	// Dotfiles in a directory stay out; a field name in a report is listed.
@@ -419,7 +420,7 @@ func TestArtifactsWithCredentialsAreNotUploaded(t *testing.T) {
 		t.Fatalf("report: %+v omitted %v findings %+v", a, omitted, findings)
 	}
 	blobs := len(w.srv.Keys(blobBucket))
-	for _, args := range [][]string{{"leak.md"}, {"report", "--include-hidden"}, {"report/.env"}} {
+	for _, args := range [][]string{{"leak.md"}, {"report", "--include-hidden"}, {"report/.env"}, {"big.env"}} {
 		r := w.do(t, append([]string{"artifact", "add", "--json"}, args...)...)
 		failure(t, r, "secret-detected")
 		if strings.Contains(r.Stdout+r.Stderr, token) || strings.Contains(r.Stdout+r.Stderr, "hunter2") {

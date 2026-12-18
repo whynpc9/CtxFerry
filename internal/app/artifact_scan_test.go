@@ -12,12 +12,12 @@ import (
 
 var fakeToken = "ghp_" + strings.Repeat("a1B2", 9)
 
-func scanWrites(chunks ...string) []ArtifactFinding {
-	s := &credentialScanner{}
+func scanWrites(path string, chunks ...string) []ArtifactFinding {
+	s := &credentialScanner{path: path}
 	for _, c := range chunks {
 		_, _ = s.Write([]byte(c))
 	}
-	return s.findings("f.log")
+	return s.findings()
 }
 
 func TestCredentialScanner(t *testing.T) {
@@ -34,7 +34,7 @@ func TestCredentialScanner(t *testing.T) {
 		"plain text":             {[]string{pad, pad}, ""},
 		"word ending like a key": {[]string{"the task-runner-configuration-file\n"}, ""},
 	} {
-		got := scanWrites(c.chunks...)
+		got := scanWrites("f.log", c.chunks...)
 		if c.want == "" && len(got) > 0 || c.want != "" && (len(got) != 1 || got[0].Type != c.want) {
 			t.Errorf("%s: %+v, want %q", name, got, c.want)
 		}
@@ -44,8 +44,32 @@ func TestCredentialScanner(t *testing.T) {
 	s := &credentialScanner{}
 	_, _ = s.Write([]byte(strings.Repeat("x", 100) + "ta" + word[2:] + strings.Repeat("y", scanOverlap-len(word)+2)))
 	_, _ = s.Write([]byte("tail"))
-	if got := s.findings("f"); len(got) != 0 {
+	if got := s.findings(); len(got) != 0 {
 		t.Errorf("false boundary: %+v", got)
+	}
+}
+
+func TestCredentialScannerReadsLargeEnvFiles(t *testing.T) {
+	chunk := strings.Repeat("# a comment line\n", 2000)
+	pad := slices.Repeat([]string{chunk}, 2*scanFieldLimit/len(chunk))
+	long := strings.Repeat("x", scanFieldLimit)
+	for name, c := range map[string]struct {
+		chunks []string
+		want   []string
+	}{
+		"start":           {append([]string{"DB_PASSWORD=a\n"}, pad...), []string{"DB_PASSWORD"}},
+		"end":             {append(slices.Clone(pad), "DB_PASSWORD=a\n"), []string{"DB_PASSWORD"}},
+		"across writes":   {slices.Concat([]string{"DB_PASS"}, []string{"WORD=a\n"}, pad, []string{"API_"}, []string{"TOKEN=b"}), []string{"DB_PASSWORD", "API_TOKEN"}},
+		"huge line":       {[]string{"DB_PASSWORD=" + long, long, "\nAPI_TOKEN=b\n"}, []string{"DB_PASSWORD", "API_TOKEN"}},
+		"inside one line": {[]string{"NOTE=" + long, "API_TOKEN=b\n"}, nil},
+	} {
+		var got []string
+		for _, f := range scanWrites(".env", c.chunks...) {
+			got = append(got, f.Fields...)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
 

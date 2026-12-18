@@ -32,7 +32,7 @@ const (
 	// scanOverlap is carried between writes so a token split across two is
 	// still seen whole.
 	scanOverlap = 512
-	// scanFieldLimit bounds the files whose field names are read.
+	// scanFieldLimit is how much text is held to read field names from.
 	scanFieldLimit = BodyLimit
 )
 
@@ -47,9 +47,11 @@ var credentialHints = [][]byte{
 // written to it. It is fed the bytes being hashed, so what it checked is
 // what is stored. Binary content, archives included, is not inspected.
 type credentialScanner struct {
+	path                        string
 	started, binary, token, key bool
 	tail, body                  []byte
-	overflow                    bool
+	fields                      []string
+	fieldsDone                  bool
 }
 
 func (s *credentialScanner) Write(p []byte) (int, error) {
@@ -69,11 +71,9 @@ func (s *credentialScanner) Write(p []byte) (int, error) {
 		s.token = s.token || matchesWithin(credentialToken, window, first)
 		s.key = s.key || matchesWithin(privateKey, window, first)
 	}
-	if !s.overflow {
-		if s.overflow = len(s.body)+len(p) > scanFieldLimit; s.overflow {
-			s.body = nil
-		} else {
-			s.body = append(s.body, p...)
+	if !s.fieldsDone {
+		if s.body = append(s.body, p...); len(s.body) > scanFieldLimit {
+			s.readFullLines()
 		}
 	}
 	s.tail = slices.Clone(window[max(0, len(window)-scanOverlap):])
@@ -86,24 +86,43 @@ func matchesWithin(re *regexp.Regexp, window []byte, first bool) bool {
 	return slices.ContainsFunc(re.FindAllIndex(window, -1), func(m []int) bool { return first || m[0] > 0 })
 }
 
-func (s *credentialScanner) findings(p string) []ArtifactFinding {
-	var out []ArtifactFinding
-	if s.key {
-		out = append(out, ArtifactFinding{Path: p, Type: "private-key"})
+// readFullLines reads the field names held so far and keeps the unfinished
+// line. Only env files are read to the end: elsewhere fields are just listed.
+func (s *credentialScanner) readFullLines() {
+	end := bytes.LastIndexByte(s.body, '\n') + 1
+	if end == 0 {
+		// One huge line: its field is at the start, and what follows must not
+		// look like a new line, so it continues as a comment.
+		s.readFields(s.body)
+		s.body = []byte("#")
+	} else {
+		s.readFields(s.body[:end])
+		s.body = slices.Clone(s.body[end:])
 	}
-	if s.token {
-		out = append(out, ArtifactFinding{Path: p, Type: "credential-like-token"})
+	if s.fieldsDone = !isEnvFile(s.path); s.fieldsDone {
+		s.body = nil
 	}
-	var fields []string
-	if !s.binary && !s.overflow {
-		for _, f := range scanOnboardingNote(string(s.body)).Findings {
-			if f.Type == "credential-like-field" && len(fields) < 10 {
-				fields = append(fields, f.Field)
-			}
+}
+
+func (s *credentialScanner) readFields(text []byte) {
+	for _, f := range scanOnboardingNote(string(text)).Findings {
+		if f.Type == "credential-like-field" && len(s.fields) < 10 && !slices.Contains(s.fields, f.Field) {
+			s.fields = append(s.fields, f.Field)
 		}
 	}
-	if len(fields) > 0 {
-		out = append(out, ArtifactFinding{Path: p, Type: "credential-like-field", Fields: fields})
+}
+
+func (s *credentialScanner) findings() []ArtifactFinding {
+	var out []ArtifactFinding
+	if s.key {
+		out = append(out, ArtifactFinding{Path: s.path, Type: "private-key"})
+	}
+	if s.token {
+		out = append(out, ArtifactFinding{Path: s.path, Type: "credential-like-token"})
+	}
+	s.readFields(s.body)
+	if len(s.fields) > 0 {
+		out = append(out, ArtifactFinding{Path: s.path, Type: "credential-like-field", Fields: s.fields})
 	}
 	return out
 }

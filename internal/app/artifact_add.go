@@ -303,10 +303,10 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 			file.Close()
 			return out, Fail("confirmation-required", "the bundle is larger than 1 GiB; pass --yes to store it")
 		}
-		scan := &credentialScanner{}
+		scan := &credentialScanner{path: f.rel}
 		hash, err := hashArtifact(file, scan, size)
 		if err == nil && !slices.Contains(in.AcceptFiles, f.rel) {
-			found := scan.findings(f.rel)
+			found := scan.findings()
 			out.Findings = append(out.Findings, found...)
 			refused = refused || !in.KeepFlagged && len(flaggedFiles(found)) > 0
 		}
