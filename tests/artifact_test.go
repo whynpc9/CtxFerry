@@ -429,6 +429,18 @@ func TestArtifactsWithCredentialsAreNotUploaded(t *testing.T) {
 	if got := len(w.srv.Keys(blobBucket)); got != blobs {
 		t.Fatalf("a refused capture uploaded %d objects", got-blobs)
 	}
+	err := filepath.WalkDir(w.h.DataDir, func(file string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		if body := readFile(t, file); strings.Contains(body, token) || strings.Contains(body, "hunter2") {
+			t.Errorf("a refused capture left the secret in %s", file)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if list := decode[[]app.Artifact](t, w.do(t, "artifact", "list", "--json").Success(t), "artifacts"); len(list) != 1 {
 		t.Fatalf("a refused capture was recorded: %+v", list)
 	}

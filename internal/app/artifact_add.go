@@ -292,6 +292,7 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 	}()
 	tree := artifactTree{Format: 1, Files: make([]artifactFile, 0, len(files))}
 	var total int64
+	refused := false
 	for _, f := range files {
 		file, size, err := openArtifactFile(f.abs)
 		if err != nil {
@@ -304,23 +305,26 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 		}
 		scan := &credentialScanner{}
 		hash, err := hashArtifact(file, scan, size)
-		if err == nil {
-			_, err = file.Seek(0, 0)
+		if err == nil && !slices.Contains(in.AcceptFiles, f.rel) {
+			found := scan.findings(f.rel)
+			out.Findings = append(out.Findings, found...)
+			refused = refused || !in.KeepFlagged && len(flaggedFiles(found)) > 0
 		}
-		if err == nil {
-			err = a.cacheReader(ctx, db, file, size, hash, id)
+		// A refused bundle leaves no copy of the secret in the cache; the
+		// remaining files are only scanned, to report every finding at once.
+		if err == nil && !refused {
+			if _, err = file.Seek(0, 0); err == nil {
+				err = a.cacheReader(ctx, db, file, size, hash, id)
+			}
 		}
 		file.Close()
 		if err != nil {
 			return out, err
 		}
 		tree.Files = append(tree.Files, artifactFile{Path: f.rel, Size: size, SHA256: hash, Type: mediaType(f.rel)})
-		if !slices.Contains(in.AcceptFiles, f.rel) {
-			out.Findings = append(out.Findings, scan.findings(f.rel)...)
-		}
 	}
 	flagged := flaggedFiles(out.Findings)
-	if len(flagged) > 0 && !in.KeepFlagged {
+	if refused {
 		return ArtifactAddResult{}, &Error{Code: "secret-detected", Message: "credential-like content in " + someOf(flagged) +
 			"; remove it and store secrets with secret bind, or pass --accept-file <path> for each file a person checked",
 			Details: map[string]any{"findings": out.Findings}}

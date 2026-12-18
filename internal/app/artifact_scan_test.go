@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,14 +90,33 @@ func TestHiddenFilesNeedAnExplicitName(t *testing.T) {
 			t.Fatalf("%s given by name: %s %v", input, names(files), err)
 		}
 	}
-	for glob, want := range map[string]string{"out/**": "out/a.txt", "**/*.txt": "out/a.txt", ".traces/*": ".traces/c.txt", "out/.env": "out/.env", "**/.env": "out/.env"} {
+	for glob, want := range map[string]string{"out/**": "out/a.txt", "**/*.txt": "out/a.txt", ".traces/*": ".traces/c.txt", "out/.cache/**": "out/.cache/b.txt", "**/.cache/*.txt": "out/.cache/b.txt", "**/*.none": "", "out/.env": "out/.env", "**/.env": "out/.env"} {
 		files, omitted, err := collectFiles(dir, []string{glob})
 		if err != nil || names(files) != want {
 			t.Errorf("collect %s: %s omitted %v %v", glob, names(files), omitted, err)
 		}
-		if glob == "out/**" && !slices.Equal(omitted, []string{"out/.cache/b.txt", "out/.env"}) {
+		if glob == "out/**" && !slices.Equal(omitted, []string{"out/.cache/", "out/.env"}) {
 			t.Errorf("collect %s omitted %v", glob, omitted)
 		}
+		if glob == "**/*.none" && len(omitted) != 0 {
+			t.Errorf("collect %s omitted %v", glob, omitted)
+		}
+	}
+}
+
+func TestCollectBoundsOmittedFiles(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 20 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf(".f%02d", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, omitted, err := collectFiles(dir, []string{"**/*"})
+	if err != nil || len(files) != 0 || len(omitted) != maxOmitted {
+		t.Fatalf("collected %v omitted %v %v", files, omitted, err)
+	}
+	if got := someOf(omitted); got != ".f00, .f01, .f02 and more" {
+		t.Fatal(got)
 	}
 }
 

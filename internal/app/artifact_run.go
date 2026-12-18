@@ -284,8 +284,8 @@ func (a App) InspectArtifact(ctx context.Context, selector, cwd, ref string) (Ar
 
 // collectFiles expands --collect globs relative to root. "**" matches any
 // number of directories; other segments use path.Match. As in a shell, a
-// wildcard does not match a hidden name: files only that rule excludes are
-// returned as omitted.
+// wildcard does not match a hidden name. The first few files that only this
+// rule excludes are returned as omitted, or the hidden directory holding them.
 func collectFiles(root string, patterns []string) (out []bundleFile, omitted []string, err error) {
 	for _, p := range patterns {
 		if p == "" || path.IsAbs(p) || strings.Contains(p, "..") || strings.Contains(p, "\\") {
@@ -295,17 +295,19 @@ func collectFiles(root string, patterns []string) (out []bundleFile, omitted []s
 			return nil, nil, Fail("usage", "invalid --collect glob "+p)
 		}
 	}
+	matches := func(rel string, hidden bool) bool {
+		return slices.ContainsFunc(patterns, func(p string) bool {
+			return globMatch(strings.Split(p, "/"), strings.Split(rel, "/"), hidden)
+		})
+	}
 	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // Unreadable directories hold nothing to collect.
 		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			return nil
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
 		}
-		if !d.Type().IsRegular() {
+		if file == root || !d.IsDir() && !d.Type().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(root, file)
@@ -313,14 +315,21 @@ func collectFiles(root string, patterns []string) (out []bundleFile, omitted []s
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		matches := func(hidden bool) bool {
-			return slices.ContainsFunc(patterns, func(p string) bool {
-				return globMatch(strings.Split(p, "/"), strings.Split(rel, "/"), hidden)
+		if d.IsDir() {
+			entered := !strings.HasPrefix(d.Name(), ".") || slices.ContainsFunc(patterns, func(p string) bool {
+				return globEnters(strings.Split(p, "/"), strings.Split(rel, "/"))
 			})
+			if entered {
+				return nil
+			}
+			if len(omitted) < maxOmitted && holdsFile(file, rel, func(rel string) bool { return matches(rel, true) }) {
+				omitted = append(omitted, rel+"/")
+			}
+			return filepath.SkipDir
 		}
-		if matches(false) {
+		if matches(rel, false) {
 			out = append(out, bundleFile{rel, file})
-		} else if matches(true) {
+		} else if len(omitted) < maxOmitted && matches(rel, true) {
 			omitted = append(omitted, rel)
 		}
 		if len(out) > 100000 {
@@ -329,6 +338,55 @@ func collectFiles(root string, patterns []string) (out []bundleFile, omitted []s
 		return nil
 	})
 	return out, omitted, err
+}
+
+// maxOmitted is one more than someOf names, so it can still say "and more".
+const maxOmitted = 4
+
+// holdsFile reports whether a regular file below dir, whose path is rel,
+// matches. It stops at the first.
+func holdsFile(dir, rel string, match func(rel string) bool) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // Unreadable directories hold nothing to collect.
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		below, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		if found = match(path.Join(rel, filepath.ToSlash(below))); found {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// globEnters reports whether pattern can match a path below dir without a
+// wildcard matching one of dir's hidden names.
+func globEnters(pattern, dir []string) bool {
+	if len(pattern) == 0 {
+		return false
+	}
+	if len(dir) == 0 {
+		return true
+	}
+	hidden := strings.HasPrefix(dir[0], ".")
+	if pattern[0] == "**" {
+		return globEnters(pattern[1:], dir) || !hidden && globEnters(pattern, dir[1:])
+	}
+	if hidden && !strings.HasPrefix(pattern[0], ".") {
+		return false
+	}
+	ok, _ := path.Match(pattern[0], dir[0])
+	return ok && globEnters(pattern[1:], dir[1:])
 }
 
 // globMatch matches path segments. Unless hidden is set, a segment that
