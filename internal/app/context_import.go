@@ -21,7 +21,7 @@ type NoteScan struct {
 }
 
 var (
-	noteField       = regexp.MustCompile("(?m)^[ \\t]*(?:[-*][ \\t]+)?(?:export[ \\t]+)?[\"`]?(?P<field>[A-Za-z_][A-Za-z0-9_.-]{0,63})[\"`]?[ \\t]*[:=][ \\t]*[^ \\t\\r\\n]")
+	noteField       = regexp.MustCompile("(?m)^\\x{FEFF}?[ \\t]*(?:[-*][ \\t]+)?(?:export[ \\t]+)?[\"`]?(?P<field>[A-Za-z_][A-Za-z0-9_.-]{0,63})[\"`]?[ \\t]*[:=][ \\t]*[^ \\t\\r\\n]")
 	credentialField = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|apikey|privatekey|clientsecret|databaseurl|authkey)$`)
 	credentialToken = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-(?:proj-)?[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b`)
 	privateKey      = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`)

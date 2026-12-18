@@ -30,6 +30,7 @@ func TestCredentialScanner(t *testing.T) {
 		"token across writes":    {[]string{pad + fakeToken[:9], fakeToken[9:] + "\n" + pad}, "credential-like-token"},
 		"key across writes":      {[]string{pad + "-----BEGIN OPENSSH PRI", "VATE KEY-----\n"}, "private-key"},
 		"field":                  {[]string{"DB_PASSWORD=hunter2\n"}, "credential-like-field"},
+		"field after a BOM":      {[]string{"\ufeffDB_PASSWORD=hunter2\n"}, "credential-like-field"},
 		"binary is not read":     {[]string{"\x00\x01" + fakeToken}, ""},
 		"plain text":             {[]string{pad, pad}, ""},
 		"word ending like a key": {[]string{"the task-runner-configuration-file\n"}, ""},
