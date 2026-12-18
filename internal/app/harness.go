@@ -13,7 +13,8 @@ import (
 // Harness delivery of context inject (ADR 0003). CtxFerry never installs a
 // hook unasked: Mode B (the default) installs the Skill and suggests, or with
 // --instructions writes, a managed snippet in the user-level instruction
-// files; Mode A registers context inject as a Claude Code SessionStart hook.
+// files; Mode A registers context inject as a SessionStart hook of Claude Code or
+// Codex.
 
 // InjectCommand is what both modes run.
 const InjectCommand = "ctxferry context inject"
@@ -53,34 +54,68 @@ type HookPlan struct {
 	// Entry is the SessionStart entry CtxFerry manages, exactly as written.
 	Entry  json.RawMessage `json:"entry"`
 	Change HarnessChange   `json:"change"`
+	// Next is what the user must still do for the hook to run.
+	Next string `json:"next,omitempty"`
 }
 
-var hookEntry = json.RawMessage(`{"hooks":[{"type":"command","command":"` + InjectCommand + `"}]}`)
+// hookTarget is a harness whose hooks file takes a SessionStart entry. The
+// supported ones share Claude Code's hooks format.
+type hookTarget struct {
+	name          string
+	homeVar, home string
+	file          string
+	entry         json.RawMessage
+	// next is what the user must still do after an install.
+	next string
+}
 
-func hookSettingsPath(target string) (string, error) {
-	if target != "claude-code" {
-		return "", Fail("usage", "hook target must be claude-code; other harnesses use the instructions from ctxferry skill bootstrap")
+var hookTargets = []hookTarget{
+	{name: "claude-code", homeVar: "CLAUDE_CONFIG_DIR", home: ".claude", file: "settings.json",
+		entry: json.RawMessage(`{"hooks":[{"type":"command","command":"` + InjectCommand + `"}]}`)},
+	// Codex shortens hook output over 2500 tokens to a preview unless the
+	// limit is 0. The overlay must arrive whole, like an AGENTS.md.
+	{name: "codex", homeVar: "CODEX_HOME", home: ".codex", file: "hooks.json",
+		entry: json.RawMessage(`{"hooks":[{"type":"command","command":"` + InjectCommand + `","additionalContextLimit":0}]}`),
+		next:  "Codex skips new hooks until you approve them: run /hooks in Codex and trust this one"},
+}
+
+func findHookTarget(name string) (hookTarget, error) {
+	for _, t := range hookTargets {
+		if t.name == name {
+			return t, nil
+		}
 	}
-	home, err := agentConfigHome("CLAUDE_CONFIG_DIR", ".claude")
+	return hookTarget{}, Fail("usage", "hook target must be claude-code or codex; other harnesses use the instructions from ctxferry skill bootstrap")
+}
+
+func (t hookTarget) path() (string, error) {
+	home, err := agentConfigHome(t.homeVar, t.home)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "settings.json"), nil
+	return filepath.Join(home, t.file), nil
 }
 
-// InstallHook adds or removes the managed SessionStart hook. The settings
+// InstallHook adds or removes the managed SessionStart hook. The hooks
 // file keeps every other key, in order; dryRun reports without writing.
 func (a App) InstallHook(target, action string, dryRun bool) (HookPlan, error) {
-	plan := HookPlan{Target: target, Action: action, Status: "unchanged", DryRun: dryRun, Entry: hookEntry}
+	plan := HookPlan{Target: target, Action: action, Status: "unchanged", DryRun: dryRun}
 	if action != "install" && action != "uninstall" {
 		return plan, Fail("usage", "hook action must be install or uninstall")
 	}
-	path, err := hookSettingsPath(target)
+	harness, err := findHookTarget(target)
 	if err != nil {
 		return plan, err
 	}
-	plan.Path = path
-	updated, change, err := planHook(path, action)
+	path, err := harness.path()
+	if err != nil {
+		return plan, err
+	}
+	plan.Path, plan.Entry = path, harness.entry
+	if action == "install" {
+		plan.Next = harness.next
+	}
+	updated, change, err := planHook(path, action, harness.entry)
 	if err != nil {
 		return plan, err
 	}
@@ -100,7 +135,7 @@ func (a App) InstallHook(target, action string, dryRun bool) (HookPlan, error) {
 }
 
 // planHook returns the new settings file and what changes.
-func planHook(path, action string) ([]byte, HarnessChange, error) {
+func planHook(path, action string, entry json.RawMessage) ([]byte, HarnessChange, error) {
 	change := HarnessChange{Path: path, Action: "unchanged"}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -165,7 +200,7 @@ func planHook(path, action string) ([]byte, HarnessChange, error) {
 	case action == "uninstall" && !found:
 		return nil, change, nil
 	case action == "install":
-		kept = append(kept, hookEntry)
+		kept = append(kept, entry)
 		change.Action = "insert"
 		if len(raw) > 2 {
 			change.Action = "update"

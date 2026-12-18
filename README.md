@@ -82,7 +82,7 @@ ctxferry context put subscriptions --overlay --scope device \
 ctxferry context inject
 ```
 
-Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` telling agents to run `context inject` at the start of work. `ctxferry hook install claude-code` instead registers it as a Claude Code `SessionStart` hook. CtxFerry never installs a hook unasked.
+Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` telling agents to run `context inject` at the start of work. `ctxferry hook install claude-code` instead registers it as a Claude Code `SessionStart` hook, and `ctxferry hook install codex` does the same for Codex. CtxFerry never installs a hook unasked.
 
 `context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and the env variant that applies, topology, the env and variants, the other devices, and paginated indexes of Resources and documents. See the [context guide](docs/content/context.md).
 
@@ -345,7 +345,8 @@ Code, or a copy where symlinks are unavailable. Bootstrap prints a short managed
 block for `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` that tells agents to
 run `ctxferry context inject` at the start of work; it writes the block only
 with `--instructions`, and adds a Claude Code `SessionStart` hook only with
-`--hook`. It does not need `ctxferry init`.
+`--hook`. `ctxferry hook install codex` adds one to Codex. It does not need
+`ctxferry init`.
 
 For other agents that read repository instructions, add a line to your project's
 `AGENTS.md` telling the agent to run `ctxferry context show --json` from

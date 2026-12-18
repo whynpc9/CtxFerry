@@ -80,7 +80,7 @@ func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	if strings.Contains(string(b), "ctxferry") || !strings.Contains(string(b), "echo hi") {
 		t.Fatalf("uninstall:\n%s", b)
 	}
-	if _, err := a.InstallHook("codex", "install", false); Classify(err).Code != "usage" {
+	if _, err := a.InstallHook("cursor", "install", false); Classify(err).Code != "usage" {
 		t.Fatalf("unsupported target: %v", err)
 	}
 	if err := os.WriteFile(settings, []byte(`{"hooks": [1]}`), 0o600); err != nil {
@@ -203,5 +203,43 @@ func TestWriteUserFileKeepsSymlinks(t *testing.T) {
 	}
 	if err := writeUserFile(dangling, []byte("{}")); Classify(err).Code != "invalid-path" {
 		t.Fatalf("dangling link: %v", err)
+	}
+}
+
+func TestCodexHookSharesItsFileAndAsksForTrust(t *testing.T) {
+	settings, agents, _ := harnessHome(t)
+	hooks := filepath.Join(filepath.Dir(agents), "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(hooks), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooks, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"other"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := App{}
+	if d, err := a.ReadAgentDelivery(); err != nil || d.CodexHook.State != "missing" {
+		t.Fatalf("another hook is not ours: %+v %v", d.CodexHook, err)
+	}
+	plan, err := a.InstallHook("codex", "install", false)
+	if err != nil || plan.Status != "installed" || plan.Path != hooks || !strings.Contains(plan.Next, "/hooks") {
+		t.Fatalf("install: %+v %v", plan, err)
+	}
+	b, _ := os.ReadFile(hooks)
+	for _, want := range []string{`"command": "other"`, `"command": "ctxferry context inject"`, `"additionalContextLimit": 0`} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("hooks.json lacks %s:\n%s", want, b)
+		}
+	}
+	if _, err := os.Stat(settings); !os.IsNotExist(err) {
+		t.Fatal("the Codex hook touched Claude Code's settings")
+	}
+	if d, err := a.ReadAgentDelivery(); err != nil || d.CodexHook.State != "present" || d.Hook.State != "missing" {
+		t.Fatalf("delivery: %+v %v", d, err)
+	}
+	un, err := a.BootstrapAgentEntry("uninstall", BootstrapOptions{})
+	if err != nil || un.CodexHook == nil || un.Hook != nil {
+		t.Fatalf("uninstall: %+v %v", un, err)
+	}
+	if b, _ := os.ReadFile(hooks); strings.Contains(string(b), "ctxferry") || !strings.Contains(string(b), "other") {
+		t.Fatalf("after uninstall: %s", b)
 	}
 }

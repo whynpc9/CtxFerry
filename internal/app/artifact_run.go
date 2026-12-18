@@ -283,28 +283,31 @@ func (a App) InspectArtifact(ctx context.Context, selector, cwd, ref string) (Ar
 }
 
 // collectFiles expands --collect globs relative to root. "**" matches any
-// number of directories; other segments use path.Match.
-func collectFiles(root string, patterns []string) ([]bundleFile, error) {
+// number of directories; other segments use path.Match. As in a shell, a
+// wildcard does not match a hidden name. The first few files that only this
+// rule excludes are returned as omitted, or the hidden directory holding them.
+func collectFiles(root string, patterns []string) (out []bundleFile, omitted []string, err error) {
 	for _, p := range patterns {
 		if p == "" || path.IsAbs(p) || strings.Contains(p, "..") || strings.Contains(p, "\\") {
-			return nil, Fail("usage", "--collect takes a relative glob such as 'TestResults/**/*.trx'")
+			return nil, nil, Fail("usage", "--collect takes a relative glob such as 'TestResults/**/*.trx'")
 		}
 		if _, err := path.Match(strings.ReplaceAll(p, "**", "x"), ""); err != nil {
-			return nil, Fail("usage", "invalid --collect glob "+p)
+			return nil, nil, Fail("usage", "invalid --collect glob "+p)
 		}
 	}
-	var out []bundleFile
-	err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+	matches := func(rel string, hidden bool) bool {
+		return slices.ContainsFunc(patterns, func(p string) bool {
+			return globMatch(strings.Split(p, "/"), strings.Split(rel, "/"), hidden)
+		})
+	}
+	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // Unreadable directories hold nothing to collect.
 		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			return nil
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
 		}
-		if !d.Type().IsRegular() {
+		if file == root || !d.IsDir() && !d.Type().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(root, file)
@@ -312,28 +315,93 @@ func collectFiles(root string, patterns []string) ([]bundleFile, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		for _, p := range patterns {
-			if globMatch(strings.Split(p, "/"), strings.Split(rel, "/")) {
-				out = append(out, bundleFile{rel, file})
-				break
+		if d.IsDir() {
+			entered := !strings.HasPrefix(d.Name(), ".") || slices.ContainsFunc(patterns, func(p string) bool {
+				return globEnters(strings.Split(p, "/"), strings.Split(rel, "/"))
+			})
+			if entered {
+				return nil
 			}
+			if len(omitted) < maxOmitted && holdsFile(file, rel, func(rel string) bool { return matches(rel, true) }) {
+				omitted = append(omitted, rel+"/")
+			}
+			return filepath.SkipDir
+		}
+		if matches(rel, false) {
+			out = append(out, bundleFile{rel, file})
+		} else if len(omitted) < maxOmitted && matches(rel, true) {
+			omitted = append(omitted, rel)
 		}
 		if len(out) > 100000 {
 			return Fail("size-limit", "--collect matched more than 100000 files")
 		}
 		return nil
 	})
-	return out, err
+	return out, omitted, err
 }
 
-func globMatch(pattern, name []string) bool {
+// maxOmitted is one more than someOf names, so it can still say "and more".
+const maxOmitted = 4
+
+// holdsFile reports whether a regular file below dir, whose path is rel,
+// matches. It stops at the first.
+func holdsFile(dir, rel string, match func(rel string) bool) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // Unreadable directories hold nothing to collect.
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		below, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		if found = match(path.Join(rel, filepath.ToSlash(below))); found {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// globEnters reports whether pattern can match a path below dir without a
+// wildcard matching one of dir's hidden names.
+func globEnters(pattern, dir []string) bool {
+	if len(pattern) == 0 {
+		return false
+	}
+	if len(dir) == 0 {
+		return true
+	}
+	hidden := strings.HasPrefix(dir[0], ".")
+	if pattern[0] == "**" {
+		return globEnters(pattern[1:], dir) || !hidden && globEnters(pattern, dir[1:])
+	}
+	if hidden && !strings.HasPrefix(pattern[0], ".") {
+		return false
+	}
+	ok, _ := path.Match(pattern[0], dir[0])
+	return ok && globEnters(pattern[1:], dir[1:])
+}
+
+// globMatch matches path segments. Unless hidden is set, a segment that
+// starts with a dot needs a pattern segment that does too.
+func globMatch(pattern, name []string, hidden bool) bool {
 	if len(pattern) == 0 {
 		return len(name) == 0
 	}
 	if pattern[0] == "**" {
 		for i := 0; i <= len(name); i++ {
-			if globMatch(pattern[1:], name[i:]) {
+			if globMatch(pattern[1:], name[i:], hidden) {
 				return true
+			}
+			if i < len(name) && !hidden && strings.HasPrefix(name[i], ".") {
+				return false
 			}
 		}
 		return false
@@ -341,8 +409,11 @@ func globMatch(pattern, name []string) bool {
 	if len(name) == 0 {
 		return false
 	}
+	if !hidden && strings.HasPrefix(name[0], ".") && !strings.HasPrefix(pattern[0], ".") {
+		return false
+	}
 	ok, _ := path.Match(pattern[0], name[0])
-	return ok && globMatch(pattern[1:], name[1:])
+	return ok && globMatch(pattern[1:], name[1:], hidden)
 }
 
 // RunCapture is what exec stores after a run.
@@ -366,7 +437,7 @@ func (a App) CaptureRun(ctx context.Context, c RunCapture) ([]Artifact, []string
 	var out []Artifact
 	var warnings []string
 	add := func(files []bundleFile, kind, name string) error {
-		res, err := a.addBundle(ctx, db, c.Run.ProjectID, files, name, ArtifactAddInput{Kind: kind, RunID: c.Run.ID, NoWait: c.NoWait, Yes: true})
+		res, err := a.addBundle(ctx, db, c.Run.ProjectID, files, name, ArtifactAddInput{Kind: kind, RunID: c.Run.ID, NoWait: c.NoWait, Yes: true, KeepFlagged: true})
 		if err != nil {
 			return err
 		}
@@ -382,9 +453,12 @@ func (a App) CaptureRun(ctx context.Context, c RunCapture) ([]Artifact, []string
 		}
 	}
 	if len(c.Collect) > 0 {
-		files, err := collectFiles(c.Root, c.Collect)
+		files, omitted, err := collectFiles(c.Root, c.Collect)
 		if err != nil {
 			return out, warnings, err
+		}
+		if len(omitted) > 0 {
+			warnings = append(warnings, "--collect left out hidden files ("+someOf(omitted)+"); name the dot in the glob to include them")
 		}
 		if len(files) == 0 {
 			warnings = append(warnings, "--collect matched no files")

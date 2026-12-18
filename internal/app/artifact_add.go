@@ -34,6 +34,14 @@ type ArtifactAddInput struct {
 	// Encrypt is nil for the store's default.
 	Encrypt *bool
 	Yes     bool
+	// IncludeHidden keeps dotfiles found inside the given directories.
+	IncludeHidden bool
+	// AcceptFiles names bundle paths the person checked: their
+	// credential-like content does not stop the capture.
+	AcceptFiles []string
+	// KeepFlagged stores a bundle with credential-like content on this device
+	// only, instead of refusing it, so exec never loses a run's evidence.
+	KeepFlagged bool
 }
 
 // ArtifactAddResult is the registered artifact and, when the upload did not
@@ -41,6 +49,13 @@ type ArtifactAddInput struct {
 type ArtifactAddResult struct {
 	Artifact Artifact `json:"artifact"`
 	Warning  string   `json:"warning,omitempty"`
+	// Omitted are the hidden files and directories left out, at most 20 of
+	// OmittedCount.
+	Omitted      []string `json:"omitted,omitempty"`
+	OmittedCount int      `json:"omittedCount,omitempty"`
+	// Findings are files with credential-like content that did not stop the
+	// capture.
+	Findings []ArtifactFinding `json:"findings,omitempty"`
 }
 
 type bundleFile struct {
@@ -49,13 +64,12 @@ type bundleFile struct {
 
 // collectBundle maps each input to bundle paths. A single directory is the
 // bundle root; otherwise files keep their base name and directories their
-// directory name.
-func collectBundle(cwd string, inputs []string) ([]bundleFile, bool, error) {
+// directory name. Hidden entries inside a directory are left out and returned
+// as omitted unless hidden is set; a path given by name is always taken.
+func collectBundle(cwd string, inputs []string, hidden bool) (out []bundleFile, omitted []string, err error) {
 	if len(inputs) == 0 {
-		return nil, false, Fail("usage", "artifact add requires at least one file or directory")
+		return nil, nil, Fail("usage", "artifact add requires at least one file or directory")
 	}
-	var out []bundleFile
-	root := false
 	for _, input := range inputs {
 		p := input
 		if !filepath.IsAbs(p) {
@@ -63,7 +77,7 @@ func collectBundle(cwd string, inputs []string) ([]bundleFile, bool, error) {
 		}
 		info, err := os.Lstat(p)
 		if err != nil {
-			return nil, false, Fail("invalid-path", "cannot read "+input)
+			return nil, nil, Fail("invalid-path", "cannot read "+input)
 		}
 		switch {
 		case info.Mode().IsRegular():
@@ -71,16 +85,29 @@ func collectBundle(cwd string, inputs []string) ([]bundleFile, bool, error) {
 		case info.IsDir():
 			prefix := filepath.Base(filepath.Clean(p))
 			if len(inputs) == 1 {
-				prefix, root = "", true
+				prefix = ""
 			}
 			err := filepath.WalkDir(p, func(file string, d fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}
-				if d.IsDir() {
-					if d.Name() == ".git" {
+				if d.IsDir() && d.Name() == ".git" {
+					return filepath.SkipDir
+				}
+				if !hidden && file != p && strings.HasPrefix(d.Name(), ".") {
+					rel, err := filepath.Rel(p, file)
+					if err != nil {
+						return err
+					}
+					rel = path.Join(prefix, filepath.ToSlash(rel))
+					if d.IsDir() {
+						omitted = append(omitted, rel+"/")
 						return filepath.SkipDir
 					}
+					omitted = append(omitted, rel)
+					return nil
+				}
+				if d.IsDir() {
 					return nil
 				}
 				if !d.Type().IsRegular() {
@@ -94,28 +121,31 @@ func collectBundle(cwd string, inputs []string) ([]bundleFile, bool, error) {
 				return nil
 			})
 			if err != nil {
-				return nil, false, err
+				return nil, nil, err
 			}
 		default:
-			return nil, false, Fail("invalid-path", "artifact bundles hold regular files only: "+input)
+			return nil, nil, Fail("invalid-path", "artifact bundles hold regular files only: "+input)
 		}
 	}
 	seen := map[string]bool{}
 	for _, f := range out {
 		key := strings.ToLower(f.rel)
 		if !portablePath(f.rel) || seen[key] {
-			return nil, false, Fail("invalid-path", "two inputs would share the bundle path "+f.rel)
+			return nil, nil, Fail("invalid-path", "two inputs would share the bundle path "+f.rel)
 		}
 		seen[key] = true
 	}
+	if len(out) == 0 && len(omitted) > 0 {
+		return nil, nil, Fail("invalid-path", "the inputs hold only hidden files ("+someOf(omitted)+"); pass --include-hidden to store them")
+	}
 	if len(out) == 0 {
-		return nil, false, Fail("invalid-path", "the inputs hold no files")
+		return nil, nil, Fail("invalid-path", "the inputs hold no files")
 	}
 	if len(out) > 100000 {
-		return nil, false, Fail("size-limit", "an artifact bundle holds at most 100000 files")
+		return nil, nil, Fail("size-limit", "an artifact bundle holds at most 100000 files")
 	}
 	slices.SortFunc(out, func(a, b bundleFile) int { return strings.Compare(a.rel, b.rel) })
-	return out, root || len(inputs) > 1, nil
+	return out, omitted, nil
 }
 
 func isPage(p string) bool {
@@ -187,7 +217,7 @@ func (a App) artifactProject(ctx context.Context, selector, cwd string) (*sql.DB
 // AddArtifact captures files as one immutable bundle in the local cache and,
 // unless asked otherwise, uploads it at once.
 func (a App) AddArtifact(ctx context.Context, selector, cwd string, in ArtifactAddInput) (ArtifactAddResult, error) {
-	files, _, err := collectBundle(cwd, in.Paths)
+	files, omitted, err := collectBundle(cwd, in.Paths, in.IncludeHidden)
 	if err != nil {
 		return ArtifactAddResult{}, err
 	}
@@ -200,7 +230,9 @@ func (a App) AddArtifact(ctx context.Context, selector, cwd string, in ArtifactA
 	if name == "" {
 		name = artifactNameFor(in.Paths[0])
 	}
-	return a.addBundle(ctx, db, resolution.Project.ID, files, name, in)
+	out, err := a.addBundle(ctx, db, resolution.Project.ID, files, name, in)
+	out.Omitted, out.OmittedCount = omitted[:min(len(omitted), 20)], len(omitted)
+	return out, err
 }
 
 func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files []bundleFile, name string, in ArtifactAddInput) (ArtifactAddResult, error) {
@@ -260,6 +292,7 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 	}()
 	tree := artifactTree{Format: 1, Files: make([]artifactFile, 0, len(files))}
 	var total int64
+	refused := false
 	for _, f := range files {
 		file, size, err := openArtifactFile(f.abs)
 		if err != nil {
@@ -270,18 +303,34 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 			file.Close()
 			return out, Fail("confirmation-required", "the bundle is larger than 1 GiB; pass --yes to store it")
 		}
-		hash, err := hashArtifact(file, discard{}, size)
-		if err == nil {
-			_, err = file.Seek(0, 0)
+		scan := &credentialScanner{path: f.rel}
+		hash, err := hashArtifact(file, scan, size)
+		if err == nil && !slices.Contains(in.AcceptFiles, f.rel) {
+			found := scan.findings()
+			out.Findings = append(out.Findings, found...)
+			refused = refused || !in.KeepFlagged && len(flaggedFiles(found)) > 0
 		}
-		if err == nil {
-			err = a.cacheReader(ctx, db, file, size, hash, id)
+		// A refused bundle leaves no copy of the secret in the cache; the
+		// remaining files are only scanned, to report every finding at once.
+		if err == nil && !refused {
+			if _, err = file.Seek(0, 0); err == nil {
+				err = a.cacheReader(ctx, db, file, size, hash, id)
+			}
 		}
 		file.Close()
 		if err != nil {
 			return out, err
 		}
 		tree.Files = append(tree.Files, artifactFile{Path: f.rel, Size: size, SHA256: hash, Type: mediaType(f.rel)})
+	}
+	flagged := flaggedFiles(out.Findings)
+	if refused {
+		return ArtifactAddResult{}, &Error{Code: "secret-detected", Message: "credential-like content in " + someOf(flagged) +
+			"; remove it and store secrets with secret bind, or pass --accept-file <path> for each file a person checked",
+			Details: map[string]any{"findings": out.Findings}}
+	}
+	if len(flagged) > 0 {
+		in.Local = true
 	}
 	manifest, err := json.Marshal(tree)
 	if err != nil {
@@ -319,6 +368,10 @@ func (a App) addBundle(ctx context.Context, db *sql.DB, projectID string, files 
 		return out, err
 	}
 	registered = true
+	if len(flagged) > 0 {
+		out.Warning = "kept on this device, not uploaded: credential-like content in " + someOf(flagged) +
+			"; after a person checks it, run ctxferry artifact push " + name + "@" + id[:8]
+	}
 	if !in.Local && !in.NoWait {
 		warning, err := a.pushArtifactWarning(ctx, db, projectID, id)
 		if err != nil {
@@ -335,10 +388,6 @@ func uploadWarning(err error) string {
 	e := Classify(err)
 	return "the artifact is saved on this device and queued for upload (" + e.Code + "): " + e.Message + "; retry with ctxferry artifact push"
 }
-
-type discard struct{}
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
 func (a App) readArtifact(ctx context.Context, q projectReader, projectID, id string) (Artifact, error) {
 	rows, err := projectArtifacts(ctx, q, projectID, true)

@@ -45,6 +45,8 @@ func artifactCommand(ctx context.Context, invoke invoker, selector *string) *cob
 	add.Flags().BoolVar(&in.NoWait, "no-wait", false, "Queue the upload for the next sync instead of uploading now")
 	add.Flags().BoolVar(&encrypt, "encrypt", false, "Encrypt with the store's age recipient (never published to the site)")
 	add.Flags().BoolVar(&noEncrypt, "no-encrypt", false, "Do not encrypt, even if the store encrypts by default")
+	add.Flags().BoolVar(&in.IncludeHidden, "include-hidden", false, "Also store dotfiles inside the given directories (.git is always left out)")
+	add.Flags().StringArrayVar(&in.AcceptFiles, "accept-file", nil, "Store this bundle path although it has credential-like content (repeatable)")
 	add.Flags().BoolVar(&in.Yes, "yes", false, "Confirm a bundle larger than 1 GiB")
 	add.RunE = func(cmd *cobra.Command, args []string) error {
 		return cwdRun(func(a app.App, cwd string) (any, error) {

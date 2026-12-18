@@ -109,9 +109,10 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 }
 
 // interactive reports whether a person is at the terminal: the confirm prompt
-// needs both a readable terminal and a visible one.
+// needs both a readable terminal and a visible one. An agent that runs its
+// commands in a terminal is not a person.
 func interactive(cmd *cobra.Command) bool {
-	if cmd.InOrStdin() != os.Stdin || cmd.ErrOrStderr() != os.Stderr {
+	if agentSession() != "" || cmd.InOrStdin() != os.Stdin || cmd.ErrOrStderr() != os.Stderr {
 		return false
 	}
 	for _, f := range []*os.File{os.Stdin, os.Stderr} {

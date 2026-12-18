@@ -49,7 +49,7 @@ Artifacts hold work products that do not belong in Git: reports, validation resu
 - Inside such a run, `ctxferry artifact add <path>` attaches to it through `CTXFERRY_RUN_ID`.
 - Use a fixture with `--artifact k=<name>`: the child receives `CTXFERRY_ARTIFACT_K`, the path of a temporary copy.
 - Find earlier work with `ctxferry artifact list --json --latest` (add `--kind <kind>` to narrow it) and `ctxferry run list --json`; read it with `ctxferry artifact pull <name> --to <dir>` or `ctxferry artifact open <name>`.
-- Never put secret values in an artifact: they are stored as written.
+- Never put secret values in an artifact: they are stored as written. `artifact add` refuses files with credential-like content (`secret-detected`), and leaves out dotfiles inside a directory, listing them in `data.omitted`. `exec` keeps such a capture on this device with a warning instead.
 
 When an upload fails, `artifact add` and `exec` still succeed and keep the artifact on this device; they report a warning. `ctxferry sync` retries it.
 
@@ -65,6 +65,8 @@ Stop on a handoff error. Report its code and message, and the variant when known
 | `authentication-required` | sign in to the provider: `ctxferry provider login <name>` |
 | `trust-required`, `execution-definition-changed` | review and enable secret delivery on this device: `ctxferry trust preview`, then `ctxferry trust enable --preview <token>` |
 | `approval-required` | approve this run: `ctxferry trust grant <token>` with `error.details.token`, then retry the same command once |
+| `human-required` | run the command you tried in their own terminal, outside this session. Do not work around the refusal |
+| `secret-detected` | check the files in `error.details.findings`. Remove a real secret; pass `--accept-file <path>` only for a file the human confirmed |
 | `approval-denied` | nothing; the human declined this run |
 | `endpoint-missing` | give the Resource an endpoint, `ctxferry resource add <name> --endpoint <uri>`, or set this device's with `ctxferry resource override <name> <uri>` |
 | `binding-missing` | bind the secret the env references: `ctxferry secret bind <alias> --from <uri>` |

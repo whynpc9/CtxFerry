@@ -240,6 +240,19 @@ Every version keeps its own URL. These pages always point to the newest:
 with one) and to `result` for anything else. `--name` sets the series name,
 which defaults to the first path without its extension.
 
+Artifacts are stored as written, so `artifact add` checks what it captures:
+
+- Hidden files and directories inside a directory, such as `.env`, are left out
+  and listed in the result. `--include-hidden` stores them, except `.git`; a
+  hidden path you name yourself is always taken.
+- A private key or an API token in a text file, or a credential-like field in
+  an env file, stops the capture with `secret-detected`. Remove it, or pass
+  `--accept-file <path>` with the file's path in the bundle once you have
+  checked it. Credential-like fields elsewhere are only listed.
+
+The check recognizes common formats and does not read binary files, archives or
+UTF-16 text. It does not replace reviewing what you publish.
+
 ### Record runs from `exec`
 
 Wrap a command with `--run` to record it, with its exit code, variant, Git
@@ -252,12 +265,16 @@ ctxferry exec --run --label ofd-regression --capture-output \
 
 - `--collect <glob>` (repeatable, relative to the Project root; `**` matches
   any directories) bundles matching files into a `result` artifact named
-  `<label>-results`, even when the command fails.
+  `<label>-results`, even when the command fails. Wildcards do not match hidden
+  names; write the dot, as in `.out/*.json`.
 - `--capture-output` keeps the output `exec` forwarded, with delivered secrets
   already replaced by `[REDACTED]`, as a `trace` artifact named
   `<label>-output`.
 - The child receives `CTXFERRY_RUN_ID`, so `ctxferry artifact add` inside it
   attaches to the run.
+- A capture with credential-like content is kept on this device with a warning
+  instead of being uploaded. After checking it, run
+  `ctxferry artifact push <ref>`.
 
 With `--json`, the final `result` event carries `runId`, the stored
 `artifacts` and any `warnings`. Capture never changes the command's exit code.

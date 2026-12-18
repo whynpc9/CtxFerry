@@ -34,10 +34,26 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 		{"Path resolution", r.PathResolution.DoctorCheck}, {"Checkout resolution", r.PathResolution.CheckoutResolution},
 		{"Git authentication", r.GitAuth.DoctorCheck}, {"Provider profiles", r.ProviderAuth.DoctorCheck},
 		{"Last sync", r.LastSync.DoctorCheck}, {"Secure credential storage", r.CredentialStore}, {"Background sync", r.BackgroundSync},
-		{"Resources", r.Resources.DoctorCheck},
+		{"Resources", r.Resources.DoctorCheck}, {"Agent delivery", r.AgentDelivery.DoctorCheck},
 	} {
 		if err := line(item.label, item.check); err != nil {
 			return err
+		}
+	}
+	for _, group := range []struct {
+		label   string
+		entries []app.DeliveryEntry
+	}{
+		{"Agent Skill", r.AgentDelivery.Skill}, {"Agent instructions", r.AgentDelivery.Instructions},
+		{"Claude Code hook", []app.DeliveryEntry{r.AgentDelivery.Hook}}, {"Codex hook", []app.DeliveryEntry{r.AgentDelivery.CodexHook}},
+	} {
+		for _, e := range group.entries {
+			if e.Path == "" {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "%s: %s at %s\n", group.label, e.State, oneLine(e.Path)); err != nil {
+				return err
+			}
 		}
 	}
 	for _, hint := range r.GitAuth.Mechanisms {

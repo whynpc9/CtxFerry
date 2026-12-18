@@ -82,7 +82,7 @@ ctxferry context put subscriptions --overlay --scope device \
 ctxferry context inject
 ```
 
-代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install claude-code` 则把它注册为 Claude Code 的 `SessionStart` hook。CtxFerry 从不在未经请求时安装 hook。
+代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install claude-code` 则把它注册为 Claude Code 的 `SessionStart` hook，`ctxferry hook install codex` 对 Codex 执行相同操作。CtxFerry 从不在未经请求时安装 hook。
 
 `context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效的 env 变体、拓扑、env 和变体、其他设备，以及分页的 Resource 和文档索引。参阅 [Context 指南](docs/content/zh-CN/context.md)。
 

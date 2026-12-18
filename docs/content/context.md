@@ -165,11 +165,16 @@ CtxFerry never installs a hook without being asked. Choose one of two modes:
   `settings.json`, keeping every other setting and its order. `--dry-run`
   shows the change first, and `ctxferry hook uninstall claude-code` removes
   it. `skill bootstrap install --hook` does the same.
+  `ctxferry hook install codex` adds the hook to Codex's
+  `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). Codex skips a new hook
+  until you approve it: run `/hooks` in Codex and trust the entry. The entry
+  sets `additionalContextLimit` to 0, because Codex otherwise shortens hook
+  output over about 2500 tokens to a preview.
 
 Both modes run the same command, so a new worktree of a bound clone gets the
 overlay too, with no file written into the repository.
 `ctxferry skill bootstrap uninstall` removes the Skill, the managed blocks and
-the hook.
+the hooks. `ctxferry doctor` reports which of them this device has.
 
 ## Next steps
 

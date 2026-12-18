@@ -167,6 +167,13 @@ ctxferry artifact add docs/reports/architecture-review.md --summary "模块深�
 
 对于单个 `.md` 或 `.html` 页面（或含有一个这样页面的目录），`--kind` 默认为 `report`，其他情况默认为 `result`。`--name` 设置系列名称，默认是第一个路径去掉扩展名。
 
+Artifact 按原样存储，因此 `artifact add` 会检查捕获的内容：
+
+- 目录中的隐藏文件和目录（例如 `.env`）会被排除，并列在结果中。`--include-hidden` 会存储它们，但 `.git` 除外；你直接指定的隐藏路径始终会被捕获。
+- 文本文件中的私钥或 API 令牌，或 env 文件中疑似凭据的字段，会以 `secret-detected` 阻止捕获。请将其移除，或在检查后用 `--accept-file <path>` 传入该文件在文件包中的路径。其他文件中疑似凭据的字段只会列出。
+
+该检查只识别常见格式，不读取二进制文件、归档或 UTF-16 文本，不能代替你对发布内容的审查。
+
 ### 用 `exec` 记录运行
 
 用 `--run` 包装命令即可记录这次运行，包括退出码、变体、Git 修订、分支、未提交更改和设备：
@@ -176,9 +183,10 @@ ctxferry exec --run --label ofd-regression --capture-output \
   --collect 'TestResults/**/*.trx' -- dotnet test
 ```
 
-- `--collect <glob>`（可重复，相对 Project 根目录；`**` 匹配任意层目录）把匹配的文件打包为名为 `<label>-results` 的 `result` Artifact，命令失败时也会收集。
+- `--collect <glob>`（可重复，相对 Project 根目录；`**` 匹配任意层目录）把匹配的文件打包为名为 `<label>-results` 的 `result` Artifact，命令失败时也会收集。通配符不匹配隐藏名称；请写出点号，例如 `.out/*.json`。
 - `--capture-output` 把 `exec` 转发的输出保存为名为 `<label>-output` 的 `trace` Artifact，其中已交付的 Secret 已替换为 `[REDACTED]`。
 - 子进程会收到 `CTXFERRY_RUN_ID`，因此在其中运行的 `ctxferry artifact add` 会关联到该运行。
+- 含有疑似凭据内容的捕获会保留在此设备上并给出警告，而不会上传。检查后运行 `ctxferry artifact push <ref>`。
 
 使用 `--json` 时，最终的 `result` 事件包含 `runId`、已存储的 `artifacts` 和 `warnings`。记录与收集不会改变命令的退出码。用 `ctxferry run list`、`run inspect <id>` 浏览运行，用 `run note <id> --summary "…"` 记录结论。
 

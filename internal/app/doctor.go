@@ -36,6 +36,13 @@ type DoctorReport struct {
 	CredentialStore  DoctorCheck        `json:"credentialStorage"`
 	BackgroundSync   DoctorCheck        `json:"backgroundSync"`
 	Resources        DoctorResources    `json:"resources"`
+	AgentDelivery    DoctorDelivery     `json:"agentDelivery"`
+}
+
+// DoctorDelivery is whether agents on this device receive context inject.
+type DoctorDelivery struct {
+	DoctorCheck
+	AgentDelivery
 }
 
 type DoctorBinding struct {
@@ -120,6 +127,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 		},
 		BackgroundSync: a.backgroundSyncStatus(ctx),
 		Resources:      DoctorResources{DoctorCheck: unknown, Items: []DoctorResource{}},
+		AgentDelivery:  a.doctorDelivery(),
 	}
 	if r.Dependencies[0].Status == "unavailable" {
 		r.GitAuth.DoctorCheck = DoctorCheck{"unavailable", "Git was not found on PATH"}

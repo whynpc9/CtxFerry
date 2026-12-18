@@ -24,7 +24,9 @@ the private AGENTS.md overlay, through one of two deliveries you choose:
   hook in ~/.claude/settings.json, so every session starts with it. The same
   as ctxferry hook install claude-code.
 
-Uninstall removes the Skill, the managed block and the hook where present.
+  Codex has the same hook through ctxferry hook install codex.
+
+Uninstall removes the Skill, the managed block and the hooks where present.
 --dry-run shows every change without making it.`
 
 func skillBootstrapCommand(_ context.Context, invoke invoker) *cobra.Command {
@@ -57,16 +59,21 @@ func skillBootstrapCommand(_ context.Context, invoke invoker) *cobra.Command {
 
 const hookHelp = `Add or remove the SessionStart hook that runs ctxferry context inject.
 
-Claude Code (claude-code) is the supported target: the hook entry goes in
-settings.json under $CLAUDE_CONFIG_DIR or ~/.claude, and every other setting is
-kept. The exact entry is printed; --dry-run shows it without writing. Harnesses
-without hooks use the instructions from ctxferry skill bootstrap instead.`
+Targets:
+
+  claude-code   settings.json under $CLAUDE_CONFIG_DIR or ~/.claude
+  codex         hooks.json under $CODEX_HOME or ~/.codex. Codex skips a new
+                hook until you trust it with /hooks
+
+Every other setting in the file is kept. The exact entry is printed; --dry-run
+shows it without writing. Other harnesses use the instructions from
+ctxferry skill bootstrap instead.`
 
 func hookCommand(_ context.Context, invoke invoker) *cobra.Command {
 	group := &cobra.Command{Use: "hook", Short: "Opt in to (or out of) injecting context at agent session start", Long: hookHelp}
 	for _, action := range []string{"install", "uninstall"} {
 		var dryRun bool
-		cmd := &cobra.Command{Use: action + " <target>", Short: "Add the SessionStart hook for a harness (claude-code)", Long: hookHelp, Args: cobra.ExactArgs(1)}
+		cmd := &cobra.Command{Use: action + " <target>", Short: "Add the SessionStart hook for a harness (claude-code or codex)", Long: hookHelp, Args: cobra.ExactArgs(1)}
 		if action == "uninstall" {
 			cmd.Short = "Remove the SessionStart hook CtxFerry added"
 		}
@@ -83,6 +90,9 @@ func renderHook(p *textPage, h app.HookPlan) {
 	p.line("%s hook %s (%s): %s", h.Target, h.Action, h.Status, h.Change.Action)
 	p.line("  %s", h.Path)
 	p.line("  SessionStart entry: %s", string(h.Entry))
+	if h.Next != "" {
+		p.line("  Next: %s", h.Next)
+	}
 }
 
 func renderHookPlan(w io.Writer, h app.HookPlan) error {
@@ -116,6 +126,9 @@ func renderAgentEntry(w io.Writer, plan app.AgentEntryPlan) error {
 	}
 	if plan.Hook != nil {
 		renderHook(&p, *plan.Hook)
+	}
+	if plan.CodexHook != nil {
+		renderHook(&p, *plan.CodexHook)
 	}
 	if len(suggest) > 0 {
 		p.line("\nSo agents run ctxferry context inject at session start, add this block to %s", strings.Join(suggest, " and "))

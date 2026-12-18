@@ -14,12 +14,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/whynpc9/CtxFerry/internal/cli"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
 var binary string
 
 func TestMain(m *testing.M) {
+	// In-process commands must not see the agent that may be running the tests.
+	for _, name := range cli.AgentVariables() {
+		os.Unsetenv(name)
+	}
 	dir, e := os.MkdirTemp("", "ctxferry-tests-")
 	if e != nil {
 		panic(e)

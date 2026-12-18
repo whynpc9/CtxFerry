@@ -108,9 +108,9 @@ ctxferry context put subscriptions --overlay --scope device \
 CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种：
 
 - **说明（默认）。** `ctxferry skill bootstrap install` 安装 `ctxferry` Skill，并打印一段简短的托管说明，告诉 Agent 在任何仓库中开始工作时运行 `ctxferry context inject`。添加 `--instructions` 会把这段说明写入 `~/.codex/AGENTS.md`（或 `$CODEX_HOME/AGENTS.md`）和 `~/.claude/CLAUDE.md`（或 `$CLAUDE_CONFIG_DIR/CLAUDE.md`），位于 `<!-- ctxferry:begin -->` 与 `<!-- ctxferry:end -->` 标记之间。文件中的其他内容保持不变。
-- **会话 hook。** `ctxferry hook install claude-code` 把 `ctxferry context inject` 添加为 Claude Code `settings.json` 中的 `SessionStart` hook，保留其他所有设置及其顺序。`--dry-run` 先展示变更，`ctxferry hook uninstall claude-code` 将其移除。`skill bootstrap install --hook` 的效果相同。
+- **会话 hook。** `ctxferry hook install claude-code` 把 `ctxferry context inject` 添加为 Claude Code `settings.json` 中的 `SessionStart` hook，保留其他所有设置及其顺序。`--dry-run` 先展示变更，`ctxferry hook uninstall claude-code` 将其移除。`skill bootstrap install --hook` 的效果相同。`ctxferry hook install codex` 把该 hook 添加到 Codex 的 `~/.codex/hooks.json`（或 `$CODEX_HOME/hooks.json`）。Codex 会跳过新的 hook，直到你批准它：在 Codex 中运行 `/hooks` 并信任该条目。该条目把 `additionalContextLimit` 设为 0，否则 Codex 会把超过约 2500 token 的 hook 输出缩短为预览。
 
-两种模式运行同一个命令，因此已绑定克隆的新 worktree 同样会收到叠加层，且不会向仓库写入任何文件。`ctxferry skill bootstrap uninstall` 会移除 Skill、托管说明和 hook。
+两种模式运行同一个命令，因此已绑定克隆的新 worktree 同样会收到叠加层，且不会向仓库写入任何文件。`ctxferry skill bootstrap uninstall` 会移除 Skill、托管说明和所有 hook。`ctxferry doctor` 会报告此设备上有哪些。
 
 ## 后续步骤
 

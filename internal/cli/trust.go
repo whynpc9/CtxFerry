@@ -19,7 +19,11 @@ and enabled again. Trust records and grants stay on this device.
 
 Confirm-each-run bindings also need approval for each run: exec prompts on a
 terminal, and otherwise fails with approval-required and a token for
-ctxferry trust grant.`
+ctxferry trust grant.
+
+enable and grant are a human's decision: inside a coding agent's session they
+fail with human-required, and exec does not prompt there. This guards against
+an agent approving itself by mistake; it is not a security boundary.`
 
 func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.Command {
 	group := &cobra.Command{Use: "trust", Short: "Review, enable and grant secret delivery on this device", Long: trustHelp}
@@ -34,6 +38,9 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 		cmd.Flags().StringVar(&variant, "variant", "", "Variant (default: the one matching this branch, else none)")
 		cmd.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
 			if action == "enable" {
+				if err := requireHuman("trust enable"); err != nil {
+					return nil, err
+				}
 				return a.EnableTrust(ctx, *project, cwd, variant, preview)
 			}
 			return a.PreviewTrust(ctx, *project, cwd, variant)
@@ -44,7 +51,12 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 	grant := &cobra.Command{Use: "grant <token>", Short: "Approve the confirm-each-run request named by an approval-required token", Args: cobra.ExactArgs(1)}
 	grant.Flags().DurationVar(&ttl, "ttl", 0, "Approve every identical run until this long from now (at most 1h); default one run")
 	grant.RunE = func(cmd *cobra.Command, args []string) error {
-		return invoke(func(a app.App) (any, error) { return a.GrantLease(ctx, args[0], ttl) })(cmd, args)
+		return invoke(func(a app.App) (any, error) {
+			if err := requireHuman("trust grant"); err != nil {
+				return nil, err
+			}
+			return a.GrantLease(ctx, args[0], ttl)
+		})(cmd, args)
 	}
 	group.AddCommand(grant)
 	return group

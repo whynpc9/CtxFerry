@@ -125,8 +125,8 @@ not synchronized.
 | --- | --- | --- |
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable), `--run`, `--label <name>`, `--capture-output`, `--collect <glob>` (repeatable), `--artifact <k>=<ref>` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Put CtxFerry flags before the program. All arguments after the program go to the child. `--run` records the run; `--capture-output` and `--collect` store its redacted output and matching files as artifacts; `--artifact` exports a pulled artifact's directory as `CTXFERRY_ARTIFACT_<K>`. |
 | `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
-| `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. |
-| `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. |
+| `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. Refused inside a coding agent's session. |
+| `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. Refused inside a coding agent's session. |
 | `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
 | `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |
 | `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |
@@ -157,8 +157,8 @@ it never runs the program without its env. See
 | `ctxferry skill update <name>` | `--ref <commit-or-tag>`, `--license <identifier>`, `--target <codex\|claude-code>`, `--confirm <token>` | Preview an explicit pin change; apply it only with the confirmation from that exact preview. |
 | `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`, `--confirm <token>` | Preview or confirm restoration of the previously installed Skill. |
 | `ctxferry skill bootstrap install` | `--dry-run`, `--force`, `--instructions`, `--hook` | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`, and print the managed instruction block. `--instructions` writes the block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`; `--hook` also installs the Claude Code SessionStart hook. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
-| `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove the Skill entries, the managed instruction blocks and the hook. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
-| `ctxferry hook install\|uninstall <target>` | `--dry-run` | Add or remove `ctxferry context inject` as a SessionStart hook. The target is `claude-code`. |
+| `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove the Skill entries, the managed instruction blocks and the hooks. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
+| `ctxferry hook install\|uninstall <target>` | `--dry-run` | Add or remove `ctxferry context inject` as a SessionStart hook. The target is `claude-code` or `codex`; Codex runs the hook only after you trust it in `/hooks`. |
 | `ctxferry skill group set <group> [name...]` | — | Replace a `global`, `project:<project>`, or `capability:<name>` Skill selection. |
 
 `--local` and `--git` identify alternative package sources. Git references must
@@ -174,7 +174,7 @@ A `<ref>` is a name (its newest version), `<name>@<id-prefix>` or a full ID.
 | --- | --- | --- |
 | `ctxferry artifact store set` | `--account <id>`, `--bucket <name>`, `--access-key-id-from <source>`, `--secret-access-key-from <source>`, `--site-bucket <name>`, `--site-url <https-url>`, `--encryption-recipient <age1…>`, `--encryption-identity-from <source>`, `--encrypt-by-default` | Replace the Workspace's Cloudflare R2 store configuration. Sources take the same form as `secret bind --from`. |
 | `ctxferry artifact store show` · `check` | — | Show the configuration; probe the bucket and confirm the site refuses anonymous requests. |
-| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`, `--name <name>`, `--summary <text>`, `--run <id>`, `--local`, `--no-wait`, `--encrypt`, `--no-encrypt`, `--yes` | Capture files and directories as one bundle and upload it; a report is published to the site. |
+| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`, `--name <name>`, `--summary <text>`, `--run <id>`, `--local`, `--no-wait`, `--encrypt`, `--no-encrypt`, `--include-hidden`, `--accept-file <path>` (repeatable), `--yes` | Capture files and directories as one bundle and upload it; a report is published to the site. Hidden files inside a directory are left out, and credential-like content stops the capture. |
 | `ctxferry artifact list` | `--kind`, `--name`, `--run <id>`, `--latest` | List the Project's artifacts, newest first. |
 | `ctxferry artifact inspect <ref>` | — | Show an artifact, its run and its files. |
 | `ctxferry artifact pull <ref>` | `--to <directory>` | Download, verify and write the bundle into a new directory. |
@@ -225,7 +225,7 @@ history.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, and each Resource's endpoint on this device. |
+| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, each Resource's endpoint on this device, and the agent Skill, instructions and hooks. |
 
 `doctor` works offline and does not initialize or migrate a missing catalog,
 probe Resources, or perform live Git or provider authentication. A successful

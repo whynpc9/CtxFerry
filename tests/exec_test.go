@@ -673,3 +673,34 @@ func TestExecRefusesAProjectWithAnUnresolvedConflict(t *testing.T) {
 	db.Close()
 	execFailure(t, w.run(t, "exec", "--json", "--", w.program, "credentials", "REGION"), "conflict-unresolved")
 }
+
+func TestAgentSessionsCannotApproveThemselves(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
+	preview := w.run(t, "trust", "preview", "--json").Success(t)
+	var token string
+	if err := json.Unmarshal(preview.Data["preview"], &token); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
+	for _, variable := range []string{"CLAUDECODE", "CODEX_THREAD_ID"} {
+		t.Setenv(variable, "1")
+		// Reviewing is allowed; approving is not, and nothing is stored.
+		w.run(t, "trust", "preview", "--json").Success(t)
+		failure(t, w.run(t, "trust", "enable", "--preview", token, "--json"), "human-required")
+		execFailure(t, w.run(t, args...), "trust-required")
+		os.Unsetenv(variable)
+	}
+	w.enableTrust(t)
+	details := execFailure(t, w.run(t, args...), "approval-required")
+	grant, _ := details["token"].(string)
+	t.Setenv("CLAUDECODE", "1")
+	failure(t, w.run(t, "trust", "grant", grant, "--json"), "human-required")
+	execFailure(t, w.run(t, args...), "approval-required")
+	// A human's approval serves the agent's next run.
+	os.Unsetenv("CLAUDECODE")
+	w.run(t, "trust", "grant", grant, "--json").Success(t)
+	t.Setenv("CLAUDECODE", "1")
+	execReport(t, w.run(t, args...))
+}

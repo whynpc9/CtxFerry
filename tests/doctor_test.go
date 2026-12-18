@@ -236,3 +236,18 @@ esac
 	}
 	check("installed")
 }
+
+func TestDoctorReportsAgentDelivery(t *testing.T) {
+	h := testcli.New(t, binary)
+	if r := doctor(t, h); r.AgentDelivery.Status != "unavailable" || r.AgentDelivery.CodexHook.State != "missing" {
+		t.Fatalf("nothing installed: %+v", r.AgentDelivery)
+	}
+	h.Run(t, "skill", "bootstrap", "install", "--json").Success(t)
+	h.Run(t, "hook", "install", "codex", "--json").Success(t)
+	if r := doctor(t, h); r.AgentDelivery.Status != "available" || r.AgentDelivery.CodexHook.State != "present" || !strings.Contains(r.AgentDelivery.Evidence, "not Claude Code") {
+		t.Fatalf("Codex hook installed: %+v", r.AgentDelivery)
+	}
+	if text := h.Run(t, "doctor"); !strings.Contains(text.Stdout, "Agent delivery: available") || !strings.Contains(text.Stdout, "Codex hook: present at ") {
+		t.Fatalf("text report: %s", text.Stdout)
+	}
+}
