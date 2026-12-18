@@ -216,6 +216,13 @@ ctxferry trust grant <token> --ttl 30m   # identical runs for 30 minutes (at mos
 The agent then repeats the same command. Grants are device-local and never
 sync. A declined prompt reports `approval-denied`.
 
+`trust enable` and `trust grant` are for a human. In a coding agent's session,
+recognized by the variables agents set such as `CLAUDECODE` and
+`CODEX_THREAD_ID`, both fail with `human-required`, and `exec` never prompts;
+run them in your own terminal. This stops an agent from approving itself by
+mistake. It is not a security boundary, because an agent runs as your user and
+can unset those variables.
+
 ## What the child receives
 
 `exec` resolves only the bindings the env and `--use` reference. The

@@ -71,6 +71,16 @@ func renderArtifactResult(w io.Writer, v any) (bool, error) {
 	case app.ArtifactAddResult:
 		renderArtifactDetail(&p, r.Artifact)
 		p.field("Warning", oneLine(r.Warning))
+		if r.OmittedCount > 0 {
+			p.line("Left out %d hidden (--include-hidden stores them): %s", r.OmittedCount, oneLine(strings.Join(r.Omitted, ", ")))
+		}
+		for _, f := range r.Findings {
+			detail := f.Type
+			if len(f.Fields) > 0 {
+				detail += " " + strings.Join(f.Fields, ", ")
+			}
+			p.line("Check for secrets: %s (%s)", oneLine(f.Path), oneLine(detail))
+		}
 	case app.ArtifactList:
 		if len(r.Artifacts) == 0 {
 			p.line("No artifacts.")

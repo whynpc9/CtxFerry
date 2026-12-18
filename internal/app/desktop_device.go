@@ -26,12 +26,15 @@ type DeliveryEntry struct {
 }
 
 // AgentDelivery is how agents on this device learn about context inject:
-// the CtxFerry Skill, the managed instruction blocks and the Claude Code
-// SessionStart hook.
+// the CtxFerry Skill, the managed instruction blocks and the
+// SessionStart hooks of Claude Code and Codex.
 type AgentDelivery struct {
 	Skill        []DeliveryEntry `json:"skill"`
 	Instructions []DeliveryEntry `json:"instructions"`
 	Hook         DeliveryEntry   `json:"hook"`
+	// CodexHook is present when registered; whether the user trusted it is
+	// recorded by Codex and not read.
+	CodexHook DeliveryEntry `json:"codexHook"`
 }
 
 // ReadAgentDelivery reports the Skill, instruction blocks and hook without
@@ -78,14 +81,25 @@ func (a App) ReadAgentDelivery() (AgentDelivery, error) {
 			return change.Action, err
 		}))
 	}
-	hookPath, err := hookSettingsPath("claude-code")
-	if err != nil {
-		return out, err
+	for _, target := range hookTargets {
+		path, err := target.path()
+		if err != nil {
+			return out, err
+		}
+		entry := blockState(path, func() (string, error) {
+			_, change, err := planHook(path, "install", target.entry)
+			return change.Action, err
+		})
+		// Another hook or setting in the file does not make ours stale.
+		if entry.State == "stale" {
+			entry.State = "missing"
+		}
+		if target.name == "codex" {
+			out.CodexHook = entry
+		} else {
+			out.Hook = entry
+		}
 	}
-	out.Hook = blockState(hookPath, func() (string, error) {
-		_, change, err := planHook(hookPath, "install")
-		return change.Action, err
-	})
 	return out, nil
 }
 

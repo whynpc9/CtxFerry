@@ -140,6 +140,8 @@ ctxferry trust grant <token> --ttl 30m   # 30 分钟内相同的运行（最多 
 
 之后 Agent 重复相同的命令。授权只在本设备有效，从不同步。拒绝提示会报告 `approval-denied`。
 
+`trust enable` 和 `trust grant` 由人来执行。在编码 Agent 的会话中（通过 Agent 设置的变量识别，例如 `CLAUDECODE` 和 `CODEX_THREAD_ID`），两者都会以 `human-required` 失败，`exec` 也不会提示；请在你自己的终端中运行。这可以防止 Agent 误批准自己的请求，但不是安全边界：Agent 以你的用户身份运行，可以取消设置这些变量。
+
 ## 子进程收到什么
 
 `exec` 只解析 env 和 `--use` 引用的绑定。子进程收到中性的基础环境加上渲染后的变量，而不是 Provider 令牌、Git 身份验证或调用者的整个环境。值在本次调用期间保存在内存中，不会缓存。每个值以及包含它的每个渲染变量，在 CtxFerry 转发的输出中都会替换为 `[REDACTED]`。

@@ -41,7 +41,7 @@ var earlierEntrySkills = []string{
 // Bootstrap also manages harness delivery of context inject (ADR 0003): it
 // suggests the instruction snippet for the user-level AGENTS.md and
 // CLAUDE.md, writes it with Instructions, and registers the SessionStart hook
-// with Hook. Uninstall removes all three where present.
+// with Hook. Uninstall removes all of them where present, Codex's hook included.
 type AgentEntryPlan struct {
 	Action string             `json:"action"`
 	Status string             `json:"status"`
@@ -53,6 +53,8 @@ type AgentEntryPlan struct {
 	Snippet      string          `json:"snippet"`
 	Instructions []HarnessChange `json:"instructions"`
 	Hook         *HookPlan       `json:"hook,omitempty"`
+	// CodexHook is set when uninstall removes the hook of Codex.
+	CodexHook *HookPlan `json:"codexHook,omitempty"`
 }
 
 // BootstrapOptions select what skill bootstrap changes besides the Skill.
@@ -141,13 +143,17 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 		}
 		plan.Instructions = append(plan.Instructions, change)
 	}
-	if opts.Hook || action == "uninstall" {
-		path, err := hookSettingsPath("claude-code")
+	for _, target := range hookTargets {
+		// Install registers only Claude Code's hook; uninstall removes every one.
+		if action == "install" && (!opts.Hook || target.name != "claude-code") {
+			continue
+		}
+		path, err := target.path()
 		if err != nil {
 			return plan, err
 		}
-		hook := HookPlan{Target: "claude-code", Action: action, Status: "unchanged", DryRun: dryRun, Path: path, Entry: hookEntry}
-		data, change, err := planHook(path, action)
+		hook := HookPlan{Target: target.name, Action: action, Status: "unchanged", DryRun: dryRun, Path: path, Entry: target.entry}
+		data, change, err := planHook(path, action, target.entry)
 		if err != nil {
 			return plan, err
 		}
@@ -158,8 +164,12 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 			if !dryRun {
 				hook.Status = action + "ed"
 			}
-			plan.Hook = &hook
-		} else if action == "install" {
+		} else if action == "uninstall" {
+			continue
+		}
+		if target.name == "codex" {
+			plan.CodexHook = &hook
+		} else {
 			plan.Hook = &hook
 		}
 	}

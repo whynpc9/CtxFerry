@@ -31,6 +31,7 @@ ctxferry doctor --json
 | `backgroundSync` | 此存储的状态为 `running`、`installed`、`foreground-only` 或 `unavailable` | 刚刚完成了一次成功同步 |
 | `dependencies` | `git`、`gh`、`infisical` 和 `bw` 是否能在 `PATH` 中解析 | 可选工具已完成身份验证 |
 | `resources` | 每个 Resource 在此设备上的生效端点及其来源（`override`、`resource`、`parent`、`parent-override`），或 `missing` | 服务是否可达；CtxFerry 从不探测 |
+| `agentDelivery` | 此设备上的 CtxFerry Skill、托管说明、Claude Code 和 Codex hook，以及 `ctxferry` 是否在 `PATH` 中 | Agent 已运行 `context inject`，或 Codex 已信任其 hook |
 
 一次成功同步在 24 小时后会在 `lastSync` 中变为 `stale`，与排队变更和已记录同步状态无关。未来时间戳会报告为未知，不会被接受为新鲜。Git 机制线索只报告 SSH agent socket 或元数据令牌环境已配置等事实，不会输出其值。
 
@@ -95,6 +96,8 @@ ctxferry sync status --json
 | `endpoint-missing` | 被渲染的 Resource 在此设备上没有端点 | 用 `resource add <name> --endpoint <uri>` 设置，或用 `resource override <name> <uri>` 设置此设备的端点 |
 | `execution-definition-changed` | env 的某个被审查字段发生变化，或升级改变了信任格式 | 运行 `trust preview`，比较列出的变化，并在此设备上启用确切的新预览 |
 | `approval-required` | 命令使用了每次运行确认的 Secret，且没有终端可以询问 | 由人运行 `trust grant <token>`，然后重复相同命令 |
+| `human-required` | 在编码 Agent 的会话中运行了 `trust enable` 或 `trust grant` | 在 Agent 之外、你自己的终端中运行 |
+| `artifact add` 的 `secret-detected` | 某个文件包含令牌、私钥，或 env 文件中的凭据字段 | 移除 Secret，或对已检查的文件传入 `--accept-file <path>` |
 | `conflict` | 一条或多条记录具有保留的 base/local/remote 版本 | 按照[解决记录冲突](recovery.md#解决记录冲突)处理 |
 | `branch-exists` | 首次初始化发现同步分支已存在 | 检查并验证该 Workspace；要加入它，使用全新数据根目录，不要覆盖分支 |
 | `missing-branch` | 常规同步或加入找不到配置的分支 | 验证仓库和分支并恢复访问；常规同步和加入绝不会初始化缺失分支 |

@@ -108,8 +108,8 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | --- | --- | --- |
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复）、`--run`、`--label <name>`、`--capture-output`、`--collect <glob>`（可重复）、`--artifact <k>=<ref>`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。`--run` 记录运行；`--capture-output` 和 `--collect` 把已脱敏的输出和匹配的文件存为 Artifact；`--artifact` 以 `CTXFERRY_ARTIFACT_<K>` 导出拉取的 Artifact 目录。 |
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
-| `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。 |
-| `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。 |
+| `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。在编码 Agent 的会话中会被拒绝。 |
+| `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。在编码 Agent 的会话中会被拒绝。 |
 | `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
 | `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |
 | `ctxferry shim status` | | 显示 shim 目录、PATH 是否经 shim 解析各程序，以及各 shim 服务的规则。 |
@@ -131,7 +131,7 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`、`--confirm <token>` | 预览或确认恢复先前安装的 Skill。 |
 | `ctxferry skill bootstrap install` | `--dry-run`、`--force`、`--instructions`、`--hook` | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，从 `~/.claude/skills/ctxferry` 链接到它，并打印托管说明。`--instructions` 把说明写入 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`；`--hook` 还会安装 Claude Code SessionStart hook。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
 | `ctxferry skill bootstrap uninstall` | `--dry-run`、`--force` | 移除 Skill 入口、托管说明和 hook。`--force` 也会移除非 bootstrap 安装的 `ctxferry` Skill。 |
-| `ctxferry hook install\|uninstall <target>` | `--dry-run` | 添加或移除把 `ctxferry context inject` 作为 SessionStart hook。目标为 `claude-code`。 |
+| `ctxferry hook install\|uninstall <target>` | `--dry-run` | 添加或移除把 `ctxferry context inject` 作为 SessionStart hook。目标为 `claude-code` 或 `codex`；在 `/hooks` 中信任后，Codex 才会运行该 hook。 |
 | `ctxferry skill group set <group> [name...]` | — | 替换 `global`、`project:<project>` 或 `capability:<name>` Skill 选择。 |
 
 `--local` 和 `--git` 表示可替代的包来源。Git 引用必须是完整 commit 哈希或 `refs/tags/<release>`。默认 Git 子目录是仓库根目录。投影和确认示例请参阅 [Skill 和 Artifact](skills-and-artifacts.md)。
@@ -144,7 +144,7 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | --- | --- | --- |
 | `ctxferry artifact store set` | `--account <id>`、`--bucket <name>`、`--access-key-id-from <source>`、`--secret-access-key-from <source>`、`--site-bucket <name>`、`--site-url <https-url>`、`--encryption-recipient <age1…>`、`--encryption-identity-from <source>`、`--encrypt-by-default` | 替换 Workspace 的 Cloudflare R2 存储配置。来源格式与 `secret bind --from` 相同。 |
 | `ctxferry artifact store show` · `check` | — | 显示配置；探测存储桶，并确认站点拒绝匿名请求。 |
-| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`、`--name <name>`、`--summary <text>`、`--run <id>`、`--local`、`--no-wait`、`--encrypt`、`--no-encrypt`、`--yes` | 把文件和目录作为一个文件包捕获并上传；报告会发布到站点。 |
+| `ctxferry artifact add <path>...` | `--kind <report\|result\|trace\|fixture>`、`--name <name>`、`--summary <text>`、`--run <id>`、`--local`、`--no-wait`、`--encrypt`、`--no-encrypt`、`--include-hidden`、`--accept-file <path>`（可重复）、`--yes` | 把文件和目录作为一个文件包捕获并上传；报告会发布到站点。目录中的隐藏文件会被排除，疑似凭据的内容会阻止捕获。 |
 | `ctxferry artifact list` | `--kind`、`--name`、`--run <id>`、`--latest` | 按从新到旧列出 Project 的 Artifact。 |
 | `ctxferry artifact inspect <ref>` | — | 显示 Artifact、其运行和文件。 |
 | `ctxferry artifact pull <ref>` | `--to <directory>` | 下载、校验文件包并写入新目录。 |
@@ -192,6 +192,6 @@ Artifact 字节按原样存储：不要添加包含 Secret 的文件。
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖，以及每个 Resource 在此设备上的端点。 |
+| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖，每个 Resource 在此设备上的端点，以及 Agent 的 Skill、说明和 hook。 |
 
 `doctor` 可以离线工作，不会初始化或迁移缺失的 catalog、探测 Resource，也不会执行实时 Git 或 Provider 身份验证。命令成功不代表报告的每项能力都健康；请检查[诊断](diagnostics.md)中的各项检查结果。

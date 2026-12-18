@@ -401,3 +401,56 @@ func TestExecRunKeepsStartingSourceAndLongLabels(t *testing.T) {
 		t.Fatalf("the run should describe the clean checkout it started from: %+v", runs)
 	}
 }
+
+func TestArtifactsWithCredentialsAreNotUploaded(t *testing.T) {
+	w := newArtifactWorld(t)
+	w.setStore(t)
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	writeFiles(t, w.h.Dir, map[string]string{
+		"report/index.md": "# Report\n\npassword: see the vault\n",
+		"report/.env":     "DB_PASSWORD=hunter2\n",
+		"leak.md":         "# Leak\n\nused " + token + "\n",
+	})
+	// Dotfiles in a directory stay out; a field name in a report is listed.
+	added := w.do(t, "artifact", "add", "report", "--json").Success(t)
+	a := decode[app.Artifact](t, added, "artifact")
+	omitted, findings := decode[[]string](t, added, "omitted"), decode[[]app.ArtifactFinding](t, added, "findings")
+	if a.State != "stored" || a.Tree.Files != 1 || len(omitted) != 1 || omitted[0] != ".env" || len(findings) != 1 || findings[0].Path != "index.md" {
+		t.Fatalf("report: %+v omitted %v findings %+v", a, omitted, findings)
+	}
+	blobs := len(w.srv.Keys(blobBucket))
+	for _, args := range [][]string{{"leak.md"}, {"report", "--include-hidden"}, {"report/.env"}} {
+		r := w.do(t, append([]string{"artifact", "add", "--json"}, args...)...)
+		failure(t, r, "secret-detected")
+		if strings.Contains(r.Stdout+r.Stderr, token) || strings.Contains(r.Stdout+r.Stderr, "hunter2") {
+			t.Fatalf("the refusal shows the secret: %+v", r)
+		}
+	}
+	if got := len(w.srv.Keys(blobBucket)); got != blobs {
+		t.Fatalf("a refused capture uploaded %d objects", got-blobs)
+	}
+	if list := decode[[]app.Artifact](t, w.do(t, "artifact", "list", "--json").Success(t), "artifacts"); len(list) != 1 {
+		t.Fatalf("a refused capture was recorded: %+v", list)
+	}
+	accepted := w.do(t, "artifact", "add", "leak.md", "--accept-file", "leak.md", "--json").Success(t)
+	if a := decode[app.Artifact](t, accepted, "artifact"); a.State != "stored" {
+		t.Fatalf("accepted: %+v", a)
+	}
+
+	// exec keeps the evidence here instead of losing or uploading it.
+	blobs = len(w.srv.Keys(blobBucket))
+	r := w.do(t, "exec", "--json", "--label", "leaky", "--collect", "out/*", "--", w.program, "write", "out/log.txt", token, "0")
+	events := execEvents(t, r)
+	result := events[len(events)-1]
+	if r.ExitCode != 0 || len(result.Artifacts) != 1 || result.Artifacts[0].State != "local" || len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "out/log.txt") {
+		t.Fatalf("exec capture: %+v", result)
+	}
+	if got := len(w.srv.Keys(blobBucket)); got != blobs {
+		t.Fatal("a flagged capture was uploaded")
+	}
+	_, push, _ := strings.Cut(result.Warnings[0], "run ctxferry ")
+	w.do(t, append(strings.Fields(push), "--json")...).Success(t)
+	if a := decode[app.Artifact](t, w.do(t, "artifact", "inspect", "leaky-results", "--json").Success(t), "artifact"); a.State != "stored" {
+		t.Fatalf("pushed after review: %+v", a)
+	}
+}
