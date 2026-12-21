@@ -1,0 +1,25 @@
+{
+  "implementationRevision": "4ee25e979f7445bdd6aa805e0075052a358159c6",
+  "renderer": "Running MyGo native window (GTK 4 on WSLg) via desktop_smoke automation",
+  "isolation": "Fresh data root and HOME; real CLI writes only",
+  "images": {
+    "D1-pi-waiting": {
+      "sha256": "937bd80bbdecc806bcc0097b682e8e49493d14a13775bc4616d5a1b8690e8f94",
+      "width": 1280,
+      "height": 763,
+      "state": "Skill and instruction blocks installed for Claude Code and Codex; Pi and Cursor present with no delivery"
+    },
+    "D2-hooks": {
+      "sha256": "e7522fa6324eebb2fd7cf555618b8c634c7ebb2b7b02e48f1419e73b1a46a98d",
+      "width": 1280,
+      "height": 763,
+      "state": "The same device after hook install pi, claude-code and cursor"
+    },
+    "D3-compact": {
+      "sha256": "2374e8c3c3e507e9dcb75b15995e5bc29e1c14d0cc7552096f341234edcb85b4",
+      "width": 1024,
+      "height": 643,
+      "state": "D2 in the compact window"
+    }
+  }
+}
