@@ -276,20 +276,24 @@ func moveToFront(paths []string, i int) []string {
 }
 
 func openCodeHome() (string, error) {
+	if os.Getenv("OPENCODE_CONFIG_DIR") != "" {
+		return agentConfigHome("OPENCODE_CONFIG_DIR", "")
+	}
 	base, err := agentConfigHome("XDG_CONFIG_HOME", ".config")
 	return filepath.Join(base, "opencode"), err
 }
 
 // openCodeInstructions: OpenCode reads ~/.claude/CLAUDE.md until it has an
 // AGENTS.md of its own. Creating that file would hide the user's CLAUDE.md
-// from it, so the block goes where OpenCode already looks.
+// from it, so the block goes where OpenCode already looks. Even an empty
+// AGENTS.md hides it.
 func openCodeInstructions(home string) ([]string, error) {
 	own := filepath.Join(home, "AGENTS.md")
 	shared, err := agentConfigHome("", filepath.Join(".claude", "CLAUDE.md"))
 	if err != nil {
 		return nil, err
 	}
-	if hasContent(own) || !hasContent(shared) && os.Getenv("CLAUDE_CONFIG_DIR") != "" {
+	if isFile(own) || !hasContent(shared) && os.Getenv("CLAUDE_CONFIG_DIR") != "" {
 		return []string{own}, nil
 	}
 	return []string{shared, own}, nil

@@ -179,8 +179,8 @@ agents instead.
 | `copilot-cli` | `~/.copilot/copilot-instructions.md` | `~/.copilot/hooks/ctxferry.json` |
 | `cursor` | none; Cursor keeps user rules in its settings | `sessionStart` in `~/.cursor/hooks.json` |
 
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `XDG_CONFIG_HOME`,
-`GEMINI_CLI_HOME` and `COPILOT_HOME` move these files. For Codex and Pi, the
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR`,
+`XDG_CONFIG_HOME`, `GEMINI_CLI_HOME` and `COPILOT_HOME` move these files. For Codex and Pi, the
 block goes in `AGENTS.override.md` when that file is the one they read.
 
 Some agents need more:

@@ -122,7 +122,7 @@ CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种
 | `copilot-cli` | `~/.copilot/copilot-instructions.md` | `~/.copilot/hooks/ctxferry.json` |
 | `cursor` | 无；Cursor 把用户规则保存在自己的设置中 | `~/.cursor/hooks.json` 中的 `sessionStart` |
 
-`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`、`XDG_CONFIG_HOME`、`GEMINI_CLI_HOME` 和 `COPILOT_HOME` 会改变这些文件的位置。对于 Codex 和 Pi，如果它们实际读取的是 `AGENTS.override.md`，说明会写入该文件。
+`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`、`OPENCODE_CONFIG_DIR`、`XDG_CONFIG_HOME`、`GEMINI_CLI_HOME` 和 `COPILOT_HOME` 会改变这些文件的位置。对于 Codex 和 Pi，如果它们实际读取的是 `AGENTS.override.md`，说明会写入该文件。
 
 部分 Agent 还有额外要求：
 

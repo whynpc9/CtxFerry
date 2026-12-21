@@ -14,7 +14,7 @@ func harnessHome(t *testing.T) (settings, agents, claudeMD string) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
-	for _, name := range []string{"PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
+	for _, name := range []string{"PI_CODING_AGENT_DIR", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
 		t.Setenv(name, "")
 	}
 	return filepath.Join(home, ".claude", "settings.json"), filepath.Join(home, ".codex", "AGENTS.md"), filepath.Join(home, ".claude", "CLAUDE.md")

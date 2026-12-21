@@ -356,3 +356,34 @@ func TestPiInstructionsJoinTheFilePiReads(t *testing.T) {
 		t.Fatalf("empty override: %v %v", paths, err)
 	}
 }
+
+// OpenCode reads its own AGENTS.md if it exists, even empty, and takes its
+// whole configuration from OPENCODE_CONFIG_DIR when that is set.
+func TestOpenCodeFilesFollowItsConfiguration(t *testing.T) {
+	harnessHome(t)
+	home := os.Getenv("HOME")
+	h, _ := findHarness("opencode")
+	want := func(label, path string) {
+		t.Helper()
+		if paths, err := h.instructionPaths(); err != nil || paths[0] != path {
+			t.Fatalf("%s: %v %v, want %s", label, paths, err, path)
+		}
+	}
+	writeHome(t, ".claude/CLAUDE.md", "mine\n")
+	want("no AGENTS.md", filepath.Join(home, ".claude", "CLAUDE.md"))
+	writeHome(t, ".config/opencode/AGENTS.md", "")
+	want("empty AGENTS.md", filepath.Join(home, ".config", "opencode", "AGENTS.md"))
+
+	profile := filepath.Join(home, "profile")
+	t.Setenv("OPENCODE_CONFIG_DIR", profile)
+	want("profile without AGENTS.md", filepath.Join(home, ".claude", "CLAUDE.md"))
+	writeHome(t, "profile/AGENTS.md", "mine\n")
+	want("profile", filepath.Join(profile, "AGENTS.md"))
+	a := App{}
+	if _, err := a.BootstrapAgentEntry("install", BootstrapOptions{Hook: true, Harnesses: []string{"opencode"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "plugins", "ctxferry.js")); err != nil {
+		t.Fatal(err)
+	}
+}
