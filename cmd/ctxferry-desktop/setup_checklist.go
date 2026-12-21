@@ -69,7 +69,7 @@ func (d *desktop) deliveryStep() setupStep {
 		return setupStep{state: stepUnreadable, err: e.deliveryErr}
 	}
 	if deliveryAttention(e.delivery) == "" {
-		return setupStep{state: stepDone, reason: "CtxFerry Skill installed · delivery: " + deliveryMode(e.delivery)}
+		return setupStep{state: stepDone, reason: "CtxFerry Skill installed · delivery: " + deliveryModeLabel(deliveryMode(e.delivery))}
 	}
 	entries := slices.Clone(e.delivery.Skill)
 	for _, h := range e.delivery.Harnesses {

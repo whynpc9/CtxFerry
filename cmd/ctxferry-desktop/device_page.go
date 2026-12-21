@@ -408,9 +408,9 @@ func (d *desktop) deliveryView() {
 	}
 	del := e.delivery
 	mode := deliveryMode(del)
-	active := "Active delivery: " + mode
+	active := "Active delivery: " + deliveryModeLabel(mode)
 	if waiting := waitingAgents(del, false); mode != "none" && len(waiting) > 0 {
-		active += " · not reached yet: " + strings.Join(waiting, ", ")
+		active += " · no delivery yet: " + strings.Join(waiting, ", ")
 	}
 	split(1, 1, func() {
 		panel(icBot, "As found on this device", active, nil, func() {

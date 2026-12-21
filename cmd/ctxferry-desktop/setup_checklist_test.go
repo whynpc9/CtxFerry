@@ -265,7 +265,7 @@ func TestDeliveryPlanCoversEveryAgentFound(t *testing.T) {
 	d := setupDesktop(oneBinding, del)
 	d.route = desktopRoute{Page: pageDevice, Section: deviceDelivery}
 	window := newTester(t, d.view, 1280, 800)
-	requireLabels(t, window, "Active delivery: instructions · not reached yet: Pi")
+	requireLabels(t, window, "Active delivery: instructions · no delivery yet: Pi")
 
 	del.Harnesses[2].Hook.State = "present"
 	if got := waitingAgents(del, false); len(got) != 0 {

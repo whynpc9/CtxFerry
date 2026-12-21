@@ -274,6 +274,17 @@ func deliveryMode(d app.AgentDelivery) string {
 	return "none"
 }
 
+// deliveryModeLabel is the mode in words; not every agent need have both.
+func deliveryModeLabel(mode string) string {
+	switch mode {
+	case "both":
+		return "instructions and hooks"
+	case "hook":
+		return "hooks"
+	}
+	return mode
+}
+
 // presentHooks names the agents whose session hook is registered.
 func presentHooks(d app.AgentDelivery) []string {
 	var out []string
