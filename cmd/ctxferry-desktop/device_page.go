@@ -408,27 +408,28 @@ func (d *desktop) deliveryView() {
 	}
 	del := e.delivery
 	mode := deliveryMode(del)
+	active := "Active delivery: " + mode
+	if waiting := waitingAgents(del, false); mode != "none" && len(waiting) > 0 {
+		active += " · not reached yet: " + strings.Join(waiting, ", ")
+	}
 	split(1, 1, func() {
-		panel(icBot, "As found on this device", "Active delivery: "+mode, nil, func() {
+		panel(icBot, "As found on this device", active, nil, func() {
 			facts(func() {
 				for _, s := range del.Skill {
-					fact(deliveryLabel("CtxFerry Skill", s.Path), func() { pill(deliveryTone(s.State), s.State) }, s.Path)
+					fact(deliveryLabel("CtxFerry Skill", s.Path), func() { pill(deliveryTone(s.State), s.State) }, homePath(s.Path))
 				}
 				for _, h := range del.Harnesses {
 					if !h.Relevant() {
 						continue
 					}
 					if i := h.Instructions; i != nil {
-						fact("Instruction block · "+h.Label, func() { pill(deliveryTone(i.State), i.State) }, i.Path)
+						fact("Instruction block · "+h.Label, func() { pill(deliveryTone(i.State), i.State) }, homePath(i.Path))
 					}
 					if k := h.Hook; k != nil {
-						fact("Session hook · "+h.Label, func() { pill(deliveryTone(k.State), k.State) }, k.Path)
+						fact("Session hook · "+h.Label, func() { pill(deliveryTone(k.State), k.State) }, homePath(k.Path))
 					}
 				}
 			})
-			if waiting := waitingAgents(del, false); mode != "none" && len(waiting) > 0 {
-				note("Found here, but not reached yet: " + strings.Join(waiting, ", ") + ".")
-			}
 			note("The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
 		})
 		stack(sp3, func() {
@@ -440,7 +441,7 @@ func (d *desktop) deliveryView() {
 					commands: commands, steps: steps, after: "Then Refresh."})
 			} else if len(add) > 0 {
 				commands, steps := d.deliveryCommands(add)
-				d.handoffCard(handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
+				d.handoffCard(handoff2{title: "Add delivery", why: "Each step is optional; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
 			}
 			commands, steps := d.deliveryCommands(remove)
 			d.handoffCard(handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes the Skill, the blocks and the hooks.", commands: commands, steps: steps, after: "Then Refresh."})
