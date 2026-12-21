@@ -120,7 +120,9 @@ func (a App) ReadAgentDelivery() (AgentDelivery, error) {
 		if err != nil {
 			return out, err
 		}
-		if len(paths) > 0 {
+		// A file OpenCode shares with Claude Code says nothing about OpenCode
+		// on a device without it.
+		if len(paths) > 0 && (item.Detected || h.ownsFile(paths[0])) {
 			entry := blockState(paths[0], func() (string, error) {
 				_, change, err := planInstructions(paths[0], false)
 				return change.Action, err

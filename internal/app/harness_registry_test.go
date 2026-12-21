@@ -233,3 +233,21 @@ func TestLongContextIsMarkedAtBothEnds(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// OpenCode reads Claude Code's CLAUDE.md, which must not make it look set up
+// where it is not installed.
+func TestSharedInstructionFileNeedsTheHarness(t *testing.T) {
+	harnessHome(t)
+	a := App{}
+	if _, err := a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := a.ReadAgentDelivery()
+	if err != nil || deliveryOf(d, "opencode").Relevant() || strings.Contains(deliveryCheck(d, true).Evidence, "OpenCode") {
+		t.Fatalf("absent OpenCode: %+v %v", deliveryOf(d, "opencode"), err)
+	}
+	writeHome(t, ".config/opencode/opencode.json", "{}")
+	if d, err = a.ReadAgentDelivery(); err != nil || !deliveryOf(d, "opencode").Delivered() {
+		t.Fatalf("installed OpenCode: %+v %v", deliveryOf(d, "opencode"), err)
+	}
+}

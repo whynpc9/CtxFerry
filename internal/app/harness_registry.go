@@ -193,6 +193,16 @@ func (h harness) detected() bool {
 	return err == nil && info.IsDir()
 }
 
+// ownsFile reports a file inside the harness's configuration directory.
+func (h harness) ownsFile(path string) bool {
+	home, err := h.home()
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(home, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
 func (h harness) hookPath() (string, error) {
 	home, err := h.home()
 	if err != nil {
