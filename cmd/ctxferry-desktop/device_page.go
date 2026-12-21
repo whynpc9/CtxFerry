@@ -19,7 +19,7 @@ func init() { desktopPages[pageDevice] = (*desktop).devicePage }
 var deviceSubtitles = []string{
 	"This device's identity and capability tags, and the other devices in the Workspace.",
 	"Shims let a bare command run through exec with its Project's env. Read in the desktop's environment.",
-	"How agents on this device learn about context inject: the CtxFerry Skill, instruction blocks and the SessionStart hook.",
+	"How agents on this device learn about context inject: the CtxFerry Skill, instruction blocks and session hooks.",
 	"Named providers this Workspace uses. Settings only; values stay in each provider.",
 	"Context documents kept on this device only. They never sync.",
 	"Endpoints this device uses instead of a Resource's shared URI.",
@@ -414,15 +414,25 @@ func (d *desktop) deliveryView() {
 				for _, s := range del.Skill {
 					fact(deliveryLabel("CtxFerry Skill", s.Path), func() { pill(deliveryTone(s.State), s.State) }, s.Path)
 				}
-				for _, i := range del.Instructions {
-					fact(deliveryLabel("Instruction block", i.Path), func() { pill(deliveryTone(i.State), i.State) }, i.Path)
+				for _, h := range del.Harnesses {
+					if !h.Relevant() {
+						continue
+					}
+					if i := h.Instructions; i != nil {
+						fact("Instruction block · "+h.Label, func() { pill(deliveryTone(i.State), i.State) }, i.Path)
+					}
+					if k := h.Hook; k != nil {
+						fact("Session hook · "+h.Label, func() { pill(deliveryTone(k.State), k.State) }, k.Path)
+					}
 				}
-				fact("SessionStart hook", func() { pill(deliveryTone(del.Hook.State), del.Hook.State) }, del.Hook.Path)
 			})
+			if waiting := waitingAgents(del, false); mode != "none" && len(waiting) > 0 {
+				note("Found here, but not reached yet: " + strings.Join(waiting, ", ") + ".")
+			}
 			note("The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
 		})
 		stack(sp3, func() {
-			add, remove := deliveryPlan(mode, del.Hook.State == "present", skillCondition(del))
+			add, remove := deliveryPlan(mode, presentHooks(del), waitingAgents(del, true), skillCondition(del))
 			if foreign := foreignSkill(del); foreign != "" {
 				commands, steps := d.deliveryCommands(add)
 				d.handoffCard(handoff2{title: "Replace the other ctxferry Skill",
@@ -433,7 +443,7 @@ func (d *desktop) deliveryView() {
 				d.handoffCard(handoff2{title: "Add delivery", why: "Choose one delivery; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
 			}
 			commands, steps := d.deliveryCommands(remove)
-			d.handoffCard(handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes all three.", commands: commands, steps: steps, after: "Then Refresh."})
+			d.handoffCard(handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes the Skill, the blocks and the hooks.", commands: commands, steps: steps, after: "Then Refresh."})
 		})
 	})
 }
@@ -627,44 +637,50 @@ type deliveryStep struct {
 }
 
 // deliveryPlan is the terminal steps that add the missing delivery and
-// remove it, for the delivery found and the Skill's condition. A missing or
+// remove it, for the delivery found: the active mode, the agents whose hooks are
+// registered, those still waiting for a block, and the Skill's condition. A missing or
 // stale Skill beside a working delivery gets a plain install, which leaves
 // the instruction blocks and hook as they are. A foreign Skill makes every
 // bootstrap command fail without --force, so the plan offers only forced
 // commands, each named as replacing it: never a command that cannot succeed.
-func deliveryPlan(mode string, hookPresent bool, skill string) (add, remove []deliveryStep) {
+func deliveryPlan(mode string, hooks, waiting []string, skill string) (add, remove []deliveryStep) {
+	for _, name := range hooks {
+		label := app.HarnessLabel(name)
+		remove = append(remove, deliveryStep{"Preview removing only the " + label + " hook", "Remove only the " + label + " hook", []string{"hook", "uninstall", name}})
+	}
 	if skill == skillForeign {
 		if mode == "none" {
 			add = append(add,
 				deliveryStep{"Preview replacing it, with instruction delivery", "Replace it: the CtxFerry Skill with instruction blocks (no hooks)", []string{"skill", "bootstrap", "install", "--instructions", "--force"}},
-				deliveryStep{"Or preview replacing it, with hook delivery", "Replace it: the CtxFerry Skill with the Claude Code SessionStart hook", []string{"skill", "bootstrap", "install", "--hook", "--force"}})
+				deliveryStep{"Or preview replacing it, with hook delivery", "Replace it: the CtxFerry Skill with session hooks", []string{"skill", "bootstrap", "install", "--hook", "--force"}})
 		} else {
 			add = append(add, deliveryStep{"Preview replacing it", "Replace it with the CtxFerry Skill", []string{"skill", "bootstrap", "install", "--force"}})
 		}
-		if hookPresent {
-			remove = append(remove, deliveryStep{"Preview removing only the hook", "Remove only the hook", []string{"hook", "uninstall", "claude-code"}})
-		}
-		remove = append(remove, deliveryStep{"Preview removing everything, including the other Skill", "Remove everything, including the other Skill: instruction blocks and hook too", []string{"skill", "bootstrap", "uninstall", "--force"}})
+		remove = append(remove, deliveryStep{"Preview removing everything, including the other Skill", "Remove everything, including the other Skill: instruction blocks and hooks too", []string{"skill", "bootstrap", "uninstall", "--force"}})
 		return add, remove
 	}
 	if skill == skillInstall && mode != "none" {
 		add = append(add, deliveryStep{"Preview the Skill reinstall", "Reinstall the CtxFerry Skill", []string{"skill", "bootstrap", "install"}})
 	}
+	instructions := []string{"skill", "bootstrap", "install", "--instructions"}
 	switch mode {
 	case "none":
-		// Two alternatives: harnesses without hooks read the instructions.
+		// Two alternatives: some people want no hooks.
 		add = append(add,
-			deliveryStep{"Preview instruction delivery", "Install instruction delivery: the Skill with instruction blocks (no hooks)", []string{"skill", "bootstrap", "install", "--instructions"}},
-			deliveryStep{"Or preview hook delivery", "Install hook delivery: the Skill with the Claude Code SessionStart hook", []string{"skill", "bootstrap", "install", "--hook"}})
-	case "instructions":
-		add = append(add, deliveryStep{"Preview adding the Claude Code hook", "Add the Claude Code hook", []string{"skill", "bootstrap", "install", "--hook"}})
+			deliveryStep{"Preview instruction delivery", "Install instruction delivery: the Skill with instruction blocks (no hooks)", instructions},
+			deliveryStep{"Or preview hook delivery", "Install hook delivery: the Skill with session hooks", []string{"skill", "bootstrap", "install", "--hook"}})
 	case "hook":
-		add = append(add, deliveryStep{"Preview adding the instruction blocks", "Add the instruction blocks", []string{"skill", "bootstrap", "install", "--instructions"}})
+		add = append(add, deliveryStep{"Preview adding the instruction blocks", "Add the instruction blocks", instructions})
+	default:
+		if len(waiting) > 0 {
+			names := strings.Join(waiting, ", ")
+			add = append(add, deliveryStep{"Preview adding the instruction blocks for " + names, "Add the instruction blocks for " + names, instructions})
+		}
+		if mode == "instructions" {
+			add = append(add, deliveryStep{"Preview adding session hooks", "Add session hooks", []string{"skill", "bootstrap", "install", "--hook"}})
+		}
 	}
-	if hookPresent {
-		remove = append(remove, deliveryStep{"Preview removing only the hook", "Remove only the hook", []string{"hook", "uninstall", "claude-code"}})
-	}
-	remove = append(remove, deliveryStep{"Preview removing everything", "Remove everything: Skill, instruction blocks and hook", []string{"skill", "bootstrap", "uninstall"}})
+	remove = append(remove, deliveryStep{"Preview removing everything", "Remove everything: Skill, instruction blocks and hooks", []string{"skill", "bootstrap", "uninstall"}})
 	return add, remove
 }
 
@@ -677,17 +693,11 @@ func (d *desktop) deliveryCommands(plan []deliveryStep) (commands, steps []strin
 	return commands, steps
 }
 
-// deliveryLabel tells apart the same item in each harness by its path:
-// the canonical Skill in ~/.agents and its Claude link, the Codex and
-// Claude instruction blocks.
+// deliveryLabel tells apart the Skill's two places: the canonical copy in
+// ~/.agents and Claude Code's link to it.
 func deliveryLabel(item, path string) string {
-	switch {
-	case strings.Contains(path, "/.agents/"):
+	if strings.Contains(filepath.ToSlash(path), "/.agents/") {
 		return item + " · canonical"
-	case strings.Contains(path, "/.claude/"):
-		return item + " · Claude"
-	case strings.Contains(path, "/.codex/"):
-		return item + " · Codex"
 	}
-	return item
+	return item + " · Claude Code"
 }

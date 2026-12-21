@@ -156,20 +156,48 @@ CtxFerry never installs a hook without being asked. Choose one of two modes:
 - **Instructions (default).** `ctxferry skill bootstrap install` installs the
   `ctxferry` Skill and prints a short managed block that tells agents to run
   `ctxferry context inject` at the start of work in any repository. Add
-  `--instructions` to write the block into `~/.codex/AGENTS.md` (or
-  `$CODEX_HOME/AGENTS.md`) and `~/.claude/CLAUDE.md` (or
-  `$CLAUDE_CONFIG_DIR/CLAUDE.md`), between `<!-- ctxferry:begin -->` and
-  `<!-- ctxferry:end -->` markers. Your other text is left as it is.
-- **Session hook.** `ctxferry hook install claude-code` adds
-  `ctxferry context inject` as a `SessionStart` hook in Claude Code's
-  `settings.json`, keeping every other setting and its order. `--dry-run`
-  shows the change first, and `ctxferry hook uninstall claude-code` removes
-  it. `skill bootstrap install --hook` does the same.
-  `ctxferry hook install codex` adds the hook to Codex's
-  `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). Codex skips a new hook
-  until you approve it: run `/hooks` in Codex and trust the entry. The entry
-  sets `additionalContextLimit` to 0, because Codex otherwise shortens hook
-  output over about 2500 tokens to a preview.
+  `--instructions` to write the block into each agent's user-level instruction
+  file, between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers.
+  Your other text is left as it is.
+- **Session hook.** `ctxferry hook install <agent>` has the agent itself run
+  `ctxferry context inject` for every session. `--dry-run` shows the exact entry
+  or file first, and `ctxferry hook uninstall <agent>` removes it. In a file
+  shared with other settings, everything else keeps its value and order.
+  `skill bootstrap install --hook` registers the hooks along with the Skill.
+
+`skill bootstrap install` covers Claude Code, Codex and each other agent below
+whose configuration directory exists. `--agent <name>` (repeatable) selects
+agents instead.
+
+| Agent | Instruction file | Session hook |
+| --- | --- | --- |
+| `claude-code` | `~/.claude/CLAUDE.md` | `SessionStart` in `~/.claude/settings.json` |
+| `codex` | `~/.codex/AGENTS.md` | `SessionStart` in `~/.codex/hooks.json` |
+| `pi` | `~/.pi/agent/AGENTS.md` | extension `~/.pi/agent/extensions/ctxferry.ts` |
+| `opencode` | `~/.claude/CLAUDE.md`, or `~/.config/opencode/AGENTS.md` if you have one | plugin `~/.config/opencode/plugins/ctxferry.js` |
+| `gemini-cli` | `~/.gemini/GEMINI.md`, or the name in `context.fileName` | `SessionStart` in `~/.gemini/settings.json` |
+| `copilot-cli` | `~/.copilot/copilot-instructions.md` | `~/.copilot/hooks/ctxferry.json` |
+| `cursor` | none; Cursor keeps user rules in its settings | `sessionStart` in `~/.cursor/hooks.json` |
+
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `XDG_CONFIG_HOME`,
+`GEMINI_CLI_HOME` and `COPILOT_HOME` move these files. For Codex and Pi, the
+block goes in `AGENTS.override.md` when that file is the one they read.
+
+Some agents need more:
+
+- **Codex** skips a new hook until you approve it: run `/hooks` in Codex and
+  trust the entry. The entry sets `additionalContextLimit` to 0, because Codex
+  otherwise shortens hook output over about 2500 tokens to a preview.
+- **Claude Code** replaces hook output over 10,000 characters with a short
+  preview. Keep overlays compact and move the rest to reference documents;
+  `ctxferry doctor` warns when the current directory's context is too long. A
+  long context also says so at both ends, so that an agent that received only a
+  part knows to read the rest.
+- **Gemini CLI** does not run the hook again after it compresses a session.
+- **OpenCode** downloads its own plugin package the first time it finds a plugin.
+- **Cursor** has versions that drop the context a hook returns, so
+  `skill bootstrap install --hook` leaves it out unless you pass
+  `--agent cursor`. Start a session and check that it sees the context.
 
 Both modes run the same command, so a new worktree of a bound clone gets the
 overlay too, with no file written into the repository.

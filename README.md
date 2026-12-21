@@ -82,7 +82,7 @@ ctxferry context put subscriptions --overlay --scope device \
 ctxferry context inject
 ```
 
-Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` telling agents to run `context inject` at the start of work. `ctxferry hook install claude-code` instead registers it as a Claude Code `SessionStart` hook, and `ctxferry hook install codex` does the same for Codex. CtxFerry never installs a hook unasked.
+Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into the user-level instruction file of each agent found on the device, telling it to run `context inject` at the start of work. `ctxferry hook install <agent>` instead has the agent run it for every session, through a hook, extension or plugin. Supported agents are `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` and `cursor`; see [which delivery each one supports](docs/content/context.md#deliver-the-overlay-to-agents). CtxFerry never installs a hook unasked.
 
 `context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and the env variant that applies, topology, the env and variants, the other devices, and paginated indexes of Resources and documents. See the [context guide](docs/content/context.md).
 
@@ -247,8 +247,8 @@ matter declares its `name`. The name becomes the install directory name.
 ctxferry skill add --local ./skills/example
 ctxferry skill add --git https://github.com/example/skills.git \
   --ref refs/tags/v1.2.0 --subdir skills/another-example
-ctxferry skill plan example --target codex --json
-ctxferry skill apply example --target codex
+ctxferry skill plan example --target agents --json
+ctxferry skill apply example --target agents
 ctxferry skill plan another-example --target claude-code --symlink
 ctxferry skill apply another-example --target claude-code --symlink
 ```
@@ -261,7 +261,8 @@ Use repeatable `--platform <os[/arch]>` and `--depends-on <executable>` to decla
 requirements. Executable metadata is captured in the manifest and honored on
 Unix. Import and install do not execute Skill scripts.
 
-Codex uses `~/.agents/skills`. Claude Code uses `~/.claude/skills`, or
+`agents` is `~/.agents/skills`, which Codex, Pi, OpenCode, Gemini CLI, Copilot
+CLI and Cursor read. Claude Code uses `~/.claude/skills`, or
 `$CLAUDE_CONFIG_DIR/skills` when configured. Copy is the default. `--symlink`
 links to the verified local package and requires OS permission to create links.
 The plan reports intended writes and blocking issues without changing the
@@ -289,8 +290,8 @@ devices subscribed to their Project. Select capability groups explicitly on each
 device. For example, after joining the same workspace:
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --json
-ctxferry skill apply another-example --target codex
+ctxferry skill plan --group capability:review --target agents --json
+ctxferry skill apply another-example --target agents
 ```
 
 A group plan lists the local projection for each member. Review it and apply each
@@ -309,10 +310,10 @@ reads the recorded source directory. A Git update requires a full commit hash
 or tag and displays the exact resolved commit.
 
 ```sh
-ctxferry skill update example --target codex
-ctxferry skill update example --target codex --confirm <confirmation-from-preview>
-ctxferry skill rollback example --target codex
-ctxferry skill rollback example --target codex --confirm <confirmation-from-preview>
+ctxferry skill update example --target agents
+ctxferry skill update example --target agents --confirm <confirmation-from-preview>
+ctxferry skill rollback example --target agents
+ctxferry skill rollback example --target agents --confirm <confirmation-from-preview>
 ```
 
 Repeat the same flags with the confirmation. For Git updates include the same
@@ -342,11 +343,11 @@ The Skill goes in `~/.agents/skills/ctxferry`, which Codex, Cursor, Pi, Gemini
 CLI, OpenCode and other agents read. `~/.claude/skills/ctxferry` (or
 `$CLAUDE_CONFIG_DIR/skills/ctxferry`) is a relative symlink to it for Claude
 Code, or a copy where symlinks are unavailable. Bootstrap prints a short managed
-block for `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` that tells agents to
-run `ctxferry context inject` at the start of work; it writes the block only
-with `--instructions`, and adds a Claude Code `SessionStart` hook only with
-`--hook`. `ctxferry hook install codex` adds one to Codex. It does not need
-`ctxferry init`.
+block for each agent's user-level instruction file that tells it to run
+`ctxferry context inject` at the start of work. It writes the block only with
+`--instructions`, and registers session hooks only with `--hook`. Both cover
+Claude Code, Codex and the other supported agents found on the device;
+`--agent <name>` selects them instead. It does not need `ctxferry init`.
 
 For other agents that read repository instructions, add a line to your project's
 `AGENTS.md` telling the agent to run `ctxferry context show --json` from

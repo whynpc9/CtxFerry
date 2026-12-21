@@ -44,7 +44,7 @@ func skillCommand(ctx context.Context, invoke func(func(app.App) (any, error)) f
 		var target, selection string
 		var symlink bool
 		command := &cobra.Command{Use: action.name + " <name>", Short: action.help, Args: cobra.ExactArgs(1)}
-		command.Flags().StringVar(&target, "target", "", "User-level target: codex or claude-code")
+		command.Flags().StringVar(&target, "target", "", "User-level target: agents (~/.agents/skills, read by most agents) or claude-code")
 		command.Flags().BoolVar(&symlink, "symlink", false, "Project a verified link to the local Skill package")
 		if action.name == "plan" {
 			command.Use = "plan [name]"
@@ -75,7 +75,7 @@ func skillCommand(ctx context.Context, invoke func(func(app.App) (any, error)) f
 	} {
 		input := app.SkillChangeInput{Rollback: action.name == "rollback"}
 		command := &cobra.Command{Use: action.name + " <name>", Short: action.help, Args: cobra.ExactArgs(1)}
-		command.Flags().StringVar(&input.Target, "target", "", "User-level target: codex or claude-code")
+		command.Flags().StringVar(&input.Target, "target", "", "User-level target: agents (~/.agents/skills, read by most agents) or claude-code")
 		command.Flags().StringVar(&input.Confirm, "confirm", "", "Confirmation from the exact preview of this change")
 		if !input.Rollback {
 			command.Flags().StringVar(&input.Ref, "ref", "", "Full Git commit hash or refs/tags/<release> (required for a local Git install)")

@@ -112,7 +112,7 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 // needs both a readable terminal and a visible one. An agent that runs its
 // commands in a terminal is not a person.
 func interactive(cmd *cobra.Command) bool {
-	if agentSession() != "" || cmd.InOrStdin() != os.Stdin || cmd.ErrOrStderr() != os.Stderr {
+	if app.AgentSession() != "" || cmd.InOrStdin() != os.Stdin || cmd.ErrOrStderr() != os.Stderr {
 		return false
 	}
 	for _, f := range []*os.File{os.Stdin, os.Stderr} {

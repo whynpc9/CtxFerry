@@ -148,7 +148,11 @@ func TestCollectBoundsOmittedFiles(t *testing.T) {
 func TestDeliveryCheck(t *testing.T) {
 	entry := func(s string) DeliveryEntry { return DeliveryEntry{State: s} }
 	make := func(skill, codexMD, claudeMD, hook, codexHook string) AgentDelivery {
-		return AgentDelivery{Skill: []DeliveryEntry{entry(skill)}, Instructions: []DeliveryEntry{entry(codexMD), entry(claudeMD)}, Hook: entry(hook), CodexHook: entry(codexHook)}
+		harness := func(name, md, hook string) HarnessDelivery {
+			instructions, registered := entry(md), entry(hook)
+			return HarnessDelivery{Name: name, Label: HarnessLabel(name), Detected: true, Instructions: &instructions, Hook: &registered}
+		}
+		return AgentDelivery{Skill: []DeliveryEntry{entry(skill)}, Harnesses: []HarnessDelivery{harness("claude-code", claudeMD, hook), harness("codex", codexMD, codexHook)}}
 	}
 	for _, c := range []struct {
 		d        AgentDelivery

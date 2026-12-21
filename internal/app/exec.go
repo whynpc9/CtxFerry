@@ -397,6 +397,11 @@ func (a App) Execute(ctx context.Context, plan ExecPlan, confirm func(ExecConfir
 		return 0, err
 	}
 	delivered = append(append(delivered, plan.Extra...), ExecMarker+"=1")
+	if agent := AgentSession(); agent != "" {
+		// The child must not pass for a person, or an agent could approve
+		// itself through exec.
+		delivered = append(delivered, agentMarker+"="+agent)
+	}
 	env := childEnvironment(delivered)
 	if plan.request.Inherit {
 		env = inheritedEnvironment(delivered)

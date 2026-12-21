@@ -67,7 +67,7 @@ func (d *desktop) loadSkills() {
 			s.candidate = "update"
 		}
 		if s.target == "" {
-			s.target, s.mode = "codex", "Managed copy"
+			s.target, s.mode = "agents", "Managed copy"
 		}
 		d.loadSkillTarget()
 	})
@@ -198,7 +198,7 @@ func (d *desktop) skillsPage() {
 				s.candidate = "update"
 				d.loadSkillTarget()
 			})
-			workPicker("Install target", &s.target, []string{"codex", "claude-code"}, s.busy || s.loading, func() {
+			workPicker("Install target", &s.target, []string{"agents", "claude-code"}, s.busy || s.loading, func() {
 				s.ref, s.receipt = "", ""
 				s.candidate = "update"
 				d.loadSkillTarget()

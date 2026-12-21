@@ -39,9 +39,9 @@ var earlierEntrySkills = []string{
 // it because Claude Code reads only its own directory.
 //
 // Bootstrap also manages harness delivery of context inject (ADR 0003): it
-// suggests the instruction snippet for the user-level AGENTS.md and
-// CLAUDE.md, writes it with Instructions, and registers the SessionStart hook
-// with Hook. Uninstall removes all of them where present, Codex's hook included.
+// suggests the instruction snippet for the user-level instruction files of the
+// selected harnesses, writes it with Instructions, and registers their session
+// hooks with Hook. Uninstall removes all of them, for every harness.
 type AgentEntryPlan struct {
 	Action string             `json:"action"`
 	Status string             `json:"status"`
@@ -52,9 +52,8 @@ type AgentEntryPlan struct {
 	// goes in, with action suggest when bootstrap leaves them to the user.
 	Snippet      string          `json:"snippet"`
 	Instructions []HarnessChange `json:"instructions"`
-	Hook         *HookPlan       `json:"hook,omitempty"`
-	// CodexHook is set when uninstall removes the hook of Codex.
-	CodexHook *HookPlan `json:"codexHook,omitempty"`
+	// Hooks are the hooks install registers, or the ones uninstall removes.
+	Hooks []HookPlan `json:"hooks"`
 }
 
 // BootstrapOptions select what skill bootstrap changes besides the Skill.
@@ -64,8 +63,17 @@ type BootstrapOptions struct {
 	Force bool
 	// Instructions writes the managed snippet into the instruction files.
 	Instructions bool
-	// Hook installs the Claude Code SessionStart hook.
+	// Hook registers context inject with each harness at session start.
 	Hook bool
+	// Harnesses limits instructions and hooks to these; by default they are
+	// Claude Code, Codex and every harness detected on this device.
+	Harnesses []string
+}
+
+// registers reports whether --hook covers h. Naming a harness is enough;
+// otherwise it must be in use here and its hook known to work.
+func (o BootstrapOptions) registers(h harness) bool {
+	return o.Hook && (len(o.Harnesses) > 0 || !h.hook.manual && (h.name == "claude-code" || h.detected()))
 }
 
 type AgentEntryChange struct {
@@ -96,7 +104,7 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 	if action != "install" && action != "uninstall" {
 		return AgentEntryPlan{}, Fail("usage", "bootstrap action must be install or uninstall")
 	}
-	agents, err := skillTarget("codex")
+	agents, err := skillTarget(sharedSkills)
 	if err != nil {
 		return AgentEntryPlan{}, err
 	}
@@ -110,7 +118,7 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 		slots = append(slots, &entrySlot{path: filepath.Join(claude, entrySkillName), link: true})
 	}
 	plan := AgentEntryPlan{Action: action, Status: "unchanged", DryRun: dryRun, Skill: canonical, Writes: []AgentEntryChange{},
-		Snippet: InstructionSnippet, Instructions: []HarnessChange{}}
+		Snippet: InstructionSnippet, Instructions: []HarnessChange{}, Hooks: []HookPlan{}}
 	for _, slot := range slots {
 		if slot.state, err = inspectEntry(slot.path, canonical, slot.link); err != nil {
 			return plan, err
@@ -122,56 +130,54 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 			plan.Writes = append(plan.Writes, change)
 		}
 	}
-	type fileWrite struct {
-		path string
-		data []byte
+	selected := harnesses
+	if action == "install" {
+		if selected, err = selectHarnesses(opts.Harnesses); err != nil {
+			return plan, err
+		}
 	}
-	var files []fileWrite
-	paths, err := instructionFiles()
-	if err != nil {
-		return plan, err
-	}
-	for _, path := range paths {
-		data, change, err := planInstructions(path, action == "uninstall")
+	var files []userFileChange
+	planned := map[string]bool{}
+	for _, h := range selected {
+		paths, err := h.instructionPaths()
 		if err != nil {
 			return plan, err
 		}
-		if action == "install" && !opts.Instructions && change.Action != "unchanged" {
-			change.Action = "suggest"
-		} else if change.Action != "unchanged" {
-			files = append(files, fileWrite{path, data})
+		if action == "install" && len(paths) > 0 {
+			paths = paths[:1] // Only the file in effect gets the block.
 		}
-		plan.Instructions = append(plan.Instructions, change)
+		for _, path := range paths {
+			if planned[path] {
+				continue // Harnesses may share a file.
+			}
+			planned[path] = true
+			data, change, err := planInstructions(path, action == "uninstall")
+			if err != nil {
+				return plan, err
+			}
+			change.Harness = h.name
+			if action == "install" && !opts.Instructions && change.Action != "unchanged" {
+				change.Action = "suggest"
+			} else if change.Action != "unchanged" {
+				files = append(files, userFileChange{path: path, data: data})
+			}
+			plan.Instructions = append(plan.Instructions, change)
+		}
 	}
-	for _, target := range hookTargets {
-		// Install registers only Claude Code's hook; uninstall removes every one.
-		if action == "install" && (!opts.Hook || target.name != "claude-code") {
+	for _, h := range selected {
+		if h.hook == nil || action == "install" && !opts.registers(h) {
 			continue
 		}
-		path, err := target.path()
+		hook, change, err := planHarnessHook(h, action, dryRun)
 		if err != nil {
 			return plan, err
 		}
-		hook := HookPlan{Target: target.name, Action: action, Status: "unchanged", DryRun: dryRun, Path: path, Entry: target.entry}
-		data, change, err := planHook(path, action, target.entry)
-		if err != nil {
-			return plan, err
-		}
-		hook.Change = change
-		if change.Action != "unchanged" {
-			files = append(files, fileWrite{path, data})
-			hook.Status = "planned"
-			if !dryRun {
-				hook.Status = action + "ed"
-			}
+		if change != nil {
+			files = append(files, *change)
 		} else if action == "uninstall" {
 			continue
 		}
-		if target.name == "codex" {
-			plan.CodexHook = &hook
-		} else {
-			plan.Hook = &hook
-		}
+		plan.Hooks = append(plan.Hooks, hook)
 	}
 	if len(plan.Writes) == 0 && len(files) == 0 {
 		return plan, nil
@@ -181,7 +187,7 @@ func (a App) BootstrapAgentEntry(action string, opts BootstrapOptions) (AgentEnt
 		return plan, nil
 	}
 	for _, f := range files {
-		if err := writeUserFile(f.path, f.data); err != nil {
+		if err := f.apply(); err != nil {
 			return plan, err
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,8 +71,11 @@ func (d *desktop) deliveryStep() setupStep {
 	if deliveryAttention(e.delivery) == "" {
 		return setupStep{state: stepDone, reason: "CtxFerry Skill installed · delivery: " + deliveryMode(e.delivery)}
 	}
-	entries := append(append([]app.DeliveryEntry{}, e.delivery.Skill...), e.delivery.Instructions...)
-	for _, entry := range append(entries, e.delivery.Hook) {
+	entries := slices.Clone(e.delivery.Skill)
+	for _, h := range e.delivery.Harnesses {
+		entries = append(entries, h.Entries()...)
+	}
+	for _, entry := range entries {
 		if entry.State == "unreadable" {
 			var err error = errors.New("unreadable")
 			if entry.Error != nil {
@@ -87,7 +91,7 @@ func (d *desktop) deliveryStep() setupStep {
 			". Move it aside and Refresh, or replace it from Agent delivery.", full: foreign, noHandoff: true}
 	}
 	// Paths stay on Agent delivery, which lists each file.
-	reason := "No instruction block or SessionStart hook delivers context inject."
+	reason := "No instruction block or session hook delivers context inject."
 	for _, s := range e.delivery.Skill {
 		if s.State != "installed" {
 			reason = "The CtxFerry Skill is " + s.State + " on this device."
@@ -240,7 +244,7 @@ func (d *desktop) setupDeliveryHandoff() {
 		quietButton(icTerminal, "Show commands").Style(style.AlignSelf(style.Start)).OnClick(act(func() { d.overviewState.setupCommands = true }))
 		return
 	}
-	add, _ := deliveryPlan(deliveryMode(e.delivery), e.delivery.Hook.State == "present", skillCondition(e.delivery))
+	add, _ := deliveryPlan(deliveryMode(e.delivery), presentHooks(e.delivery), waitingAgents(e.delivery, true), skillCondition(e.delivery))
 	commands, steps := d.deliveryCommands(add)
 	muted("Choose one delivery; run its preview first. Nothing is installed silently.")
 	d.handoffBody(handoff2{commands: commands, steps: steps, after: "Then Refresh."})

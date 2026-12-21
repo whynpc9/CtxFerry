@@ -14,6 +14,9 @@ func harnessHome(t *testing.T) (settings, agents, claudeMD string) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
+	for _, name := range []string{"PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
+		t.Setenv(name, "")
+	}
 	return filepath.Join(home, ".claude", "settings.json"), filepath.Join(home, ".codex", "AGENTS.md"), filepath.Join(home, ".claude", "CLAUDE.md")
 }
 
@@ -80,7 +83,7 @@ func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	if strings.Contains(string(b), "ctxferry") || !strings.Contains(string(b), "echo hi") {
 		t.Fatalf("uninstall:\n%s", b)
 	}
-	if _, err := a.InstallHook("cursor", "install", false); Classify(err).Code != "usage" {
+	if _, err := a.InstallHook("unknown", "install", false); Classify(err).Code != "usage" {
 		t.Fatalf("unsupported target: %v", err)
 	}
 	if err := os.WriteFile(settings, []byte(`{"hooks": [1]}`), 0o600); err != nil {
@@ -120,14 +123,14 @@ func TestBootstrapManagesInstructionsAndHook(t *testing.T) {
 	a := App{}
 	// By default the snippet is only suggested.
 	plan, err := a.BootstrapAgentEntry("install", BootstrapOptions{})
-	if err != nil || len(plan.Instructions) != 2 || plan.Instructions[0].Action != "suggest" || plan.Hook != nil || plan.Snippet != InstructionSnippet {
+	if err != nil || len(plan.Instructions) != 2 || plan.Instructions[0].Action != "suggest" || len(plan.Hooks) != 0 || plan.Snippet != InstructionSnippet {
 		t.Fatalf("default install: %+v %v", plan, err)
 	}
 	if _, err := os.Stat(agents); !os.IsNotExist(err) {
 		t.Fatal("default install wrote instructions")
 	}
 	plan, err = a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true, Hook: true})
-	if err != nil || plan.Instructions[0].Action != "insert" || plan.Instructions[1].Action != "insert" || plan.Hook == nil || plan.Hook.Status != "installed" {
+	if err != nil || plan.Instructions[0].Action != "insert" || plan.Instructions[1].Action != "insert" || len(plan.Hooks) != 1 || plan.Hooks[0].Target != "claude-code" || plan.Hooks[0].Status != "installed" {
 		t.Fatalf("install with instructions and hook: %+v %v", plan, err)
 	}
 	b, _ := os.ReadFile(claudeMD)
@@ -141,13 +144,13 @@ func TestBootstrapManagesInstructionsAndHook(t *testing.T) {
 	if err := os.WriteFile(agents, []byte(strings.Replace(InstructionSnippet, "## CtxFerry", "## Edited", 1)+"\nAfter.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if plan, err = a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true}); err != nil || plan.Instructions[0].Action != "update" || plan.Instructions[1].Action != "unchanged" {
+	if plan, err = a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true}); err != nil || plan.Instructions[1].Action != "update" || plan.Instructions[0].Action != "unchanged" {
 		t.Fatalf("reinstall: %+v %v", plan, err)
 	}
 	if b, _ := os.ReadFile(agents); string(b) != InstructionSnippet+"\nAfter.\n" {
 		t.Fatalf("updated AGENTS.md: %q", b)
 	}
-	if plan, err = a.BootstrapAgentEntry("uninstall", BootstrapOptions{}); err != nil || plan.Status != "uninstalled" || plan.Hook == nil {
+	if plan, err = a.BootstrapAgentEntry("uninstall", BootstrapOptions{}); err != nil || plan.Status != "uninstalled" || len(plan.Hooks) != 1 {
 		t.Fatalf("uninstall: %+v %v", plan, err)
 	}
 	if b, _ := os.ReadFile(claudeMD); string(b) != "# My rules\n\nBe terse.\n" {
@@ -216,8 +219,8 @@ func TestCodexHookSharesItsFileAndAsksForTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := App{}
-	if d, err := a.ReadAgentDelivery(); err != nil || d.CodexHook.State != "missing" {
-		t.Fatalf("another hook is not ours: %+v %v", d.CodexHook, err)
+	if d, err := a.ReadAgentDelivery(); err != nil || hookState(d, "codex") != "missing" {
+		t.Fatalf("another hook is not ours: %+v %v", d, err)
 	}
 	plan, err := a.InstallHook("codex", "install", false)
 	if err != nil || plan.Status != "installed" || plan.Path != hooks || !strings.Contains(plan.Next, "/hooks") {
@@ -232,11 +235,11 @@ func TestCodexHookSharesItsFileAndAsksForTrust(t *testing.T) {
 	if _, err := os.Stat(settings); !os.IsNotExist(err) {
 		t.Fatal("the Codex hook touched Claude Code's settings")
 	}
-	if d, err := a.ReadAgentDelivery(); err != nil || d.CodexHook.State != "present" || d.Hook.State != "missing" {
+	if d, err := a.ReadAgentDelivery(); err != nil || hookState(d, "codex") != "present" || hookState(d, "claude-code") != "missing" {
 		t.Fatalf("delivery: %+v %v", d, err)
 	}
 	un, err := a.BootstrapAgentEntry("uninstall", BootstrapOptions{})
-	if err != nil || un.CodexHook == nil || un.Hook != nil {
+	if err != nil || len(un.Hooks) != 1 || un.Hooks[0].Target != "codex" {
 		t.Fatalf("uninstall: %+v %v", un, err)
 	}
 	if b, _ := os.ReadFile(hooks); strings.Contains(string(b), "ctxferry") || !strings.Contains(string(b), "other") {

@@ -31,7 +31,7 @@ ctxferry doctor --json
 | `backgroundSync` | 此存储的状态为 `running`、`installed`、`foreground-only` 或 `unavailable` | 刚刚完成了一次成功同步 |
 | `dependencies` | `git`、`gh`、`infisical` 和 `bw` 是否能在 `PATH` 中解析 | 可选工具已完成身份验证 |
 | `resources` | 每个 Resource 在此设备上的生效端点及其来源（`override`、`resource`、`parent`、`parent-override`），或 `missing` | 服务是否可达；CtxFerry 从不探测 |
-| `agentDelivery` | 此设备上的 CtxFerry Skill、托管说明、Claude Code 和 Codex hook，以及 `ctxferry` 是否在 `PATH` 中 | Agent 已运行 `context inject`，或 Codex 已信任其 hook |
+| `agentDelivery` | 此设备上的 CtxFerry Skill、每个受支持 Agent 的托管说明和 hook（`harnesses`）、此处上下文的大小（`contextCharacters`），以及 `ctxferry` 是否在 `PATH` 中 | Agent 已运行 `context inject`，或 Codex 已信任其 hook |
 
 一次成功同步在 24 小时后会在 `lastSync` 中变为 `stale`，与排队变更和已记录同步状态无关。未来时间戳会报告为未知，不会被接受为新鲜。Git 机制线索只报告 SSH agent socket 或元数据令牌环境已配置等事实，不会输出其值。
 

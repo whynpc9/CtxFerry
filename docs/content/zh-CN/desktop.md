@@ -117,7 +117,7 @@ This device 保存永不同步的内容：
 
 - **Identity：** 名称、平台和标签；更改标签前先审核。
 - **Shims** 显示 shim 是否启用、是否位于桌面应用的 PATH 中，以及每个程序及其规则。未路由到 shim 的程序会在其下方显示 PATH 修复方法和 `ctxferry shim status`。PATH 在桌面应用的环境中读取，可能与终端不同。**Turn shims off…** 打开终端交接，其中会指明要清理的 shell 配置文件。
-- **Agent delivery：** 实际找到的 CtxFerry Skill、指令块和 SessionStart hook，以及添加或删除它们的 `--dry-run` 交接命令。桌面应用不写入这些文件。
+- **Agent delivery：** 实际找到的 CtxFerry Skill，以及每个 Agent 的指令块和会话 hook，以及添加或删除它们的 `--dry-run` 交接命令。桌面应用不写入这些文件。
 - **Providers：** 命名 Provider；采用 Provider 会话前先审核。
 - **Device context** 和 **Endpoint overrides** 显示 `device` 作用域文档、旧版仅本机文档，以及此设备在已订阅 Project 中的端点覆盖。没有本机 Checkout 的已订阅 Project 也会纳入。
 - **Device Skills** 和 **Artifact cache** 显示设备级 Skill 目录，以及 Artifact 缓存的大小和 pin。

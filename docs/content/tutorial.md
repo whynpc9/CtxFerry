@@ -81,8 +81,10 @@ read, and links `~/.claude/skills/ctxferry` to it for Claude Code
 layout `npx skills add -g` produces, and it leaves your instruction files
 untouched: it only prints a short block you can add to them. Rerun it with
 `--instructions` to write that block, or with `--hook` to load your
-[private AGENTS.md overlay](context.md#the-private-agentsmd-overlay) through a
-Claude Code session hook. Start a new agent session after installation so it
+[private AGENTS.md overlay](context.md#the-private-agentsmd-overlay) through
+session hooks. Both cover the supported agents found on the device; Cursor has
+no instruction file, so it needs
+[its own hook](context.md#deliver-the-overlay-to-agents). Start a new agent session after installation so it
 can discover the Skill.
 
 **Agent:** from the `atlas-api` checkout, ask:

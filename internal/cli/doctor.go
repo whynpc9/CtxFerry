@@ -40,18 +40,26 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 			return err
 		}
 	}
-	for _, group := range []struct {
-		label   string
-		entries []app.DeliveryEntry
-	}{
-		{"Agent Skill", r.AgentDelivery.Skill}, {"Agent instructions", r.AgentDelivery.Instructions},
-		{"Claude Code hook", []app.DeliveryEntry{r.AgentDelivery.Hook}}, {"Codex hook", []app.DeliveryEntry{r.AgentDelivery.CodexHook}},
-	} {
-		for _, e := range group.entries {
-			if e.Path == "" {
-				continue
+	entry := func(label string, e app.DeliveryEntry) error {
+		_, err := fmt.Fprintf(w, "%s: %s at %s\n", label, e.State, oneLine(e.Path))
+		return err
+	}
+	for _, e := range r.AgentDelivery.Skill {
+		if err := entry("Agent Skill", e); err != nil {
+			return err
+		}
+	}
+	for _, h := range r.AgentDelivery.Harnesses {
+		if !h.Relevant() {
+			continue
+		}
+		if h.Instructions != nil {
+			if err := entry(h.Label+" instructions", *h.Instructions); err != nil {
+				return err
 			}
-			if _, err := fmt.Fprintf(w, "%s: %s at %s\n", group.label, e.State, oneLine(e.Path)); err != nil {
+		}
+		if h.Hook != nil {
+			if err := entry(h.Label+" hook", *h.Hook); err != nil {
 				return err
 			}
 		}

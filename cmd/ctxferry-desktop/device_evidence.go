@@ -253,20 +253,16 @@ func deliveryAttention(d app.AgentDelivery) string {
 		}
 	}
 	if deliveryMode(d) == "none" {
-		return "No instruction block or SessionStart hook delivers context inject to agents."
+		return "No instruction block or session hook delivers context inject to agents."
 	}
 	return ""
 }
 
-// deliveryMode is which delivery is active: instructions, hook, both or none.
+// deliveryMode is which delivery is active for any agent: instructions, hook,
+// both or none.
 func deliveryMode(d app.AgentDelivery) string {
-	instructions := false
-	for _, i := range d.Instructions {
-		if i.State == "present" {
-			instructions = true
-		}
-	}
-	hook := d.Hook.State == "present"
+	instructions := slices.ContainsFunc(d.Harnesses, app.HarnessDelivery.InstructionsPresent)
+	hook := len(presentHooks(d)) > 0
 	switch {
 	case instructions && hook:
 		return "both"
@@ -276,6 +272,29 @@ func deliveryMode(d app.AgentDelivery) string {
 		return "hook"
 	}
 	return "none"
+}
+
+// presentHooks names the agents whose session hook is registered.
+func presentHooks(d app.AgentDelivery) []string {
+	var out []string
+	for _, h := range d.Harnesses {
+		if h.HookPresent() {
+			out = append(out, h.Name)
+		}
+	}
+	return out
+}
+
+// waitingAgents are the agents found here that nothing reaches yet, as
+// labels. withFile limits them to those that read an instruction file.
+func waitingAgents(d app.AgentDelivery, withFile bool) []string {
+	var out []string
+	for _, h := range d.Harnesses {
+		if h.Detected && !h.Delivered() && (!withFile || h.Instructions != nil) {
+			out = append(out, h.Label)
+		}
+	}
+	return out
 }
 
 // attentionByPage counts open items per primary destination, for the

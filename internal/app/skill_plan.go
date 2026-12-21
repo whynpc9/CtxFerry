@@ -60,14 +60,16 @@ func skillTarget(target string) (string, error) {
 	return resolveSkillDirectory(filepath.Join(base, "skills"))
 }
 
+// sharedSkills names ~/.agents/skills, which every harness but Claude Code
+// reads. Any of those harnesses' names selects it too.
+const sharedSkills = "agents"
+
 func skillTargetHome(target string) (string, error) {
-	switch target {
-	case "codex", "claude-code":
-	default:
-		return "", Fail("usage", "target must be codex or claude-code")
-	}
 	if target == "claude-code" {
 		return agentConfigHome("CLAUDE_CONFIG_DIR", ".claude")
+	}
+	if _, err := findHarness(target); target != sharedSkills && err != nil {
+		return "", Fail("usage", "target must be agents (~/.agents/skills, read by most agents), claude-code or an agent's name: "+strings.Join(HarnessNames(), ", "))
 	}
 	return agentConfigHome("", ".agents")
 }

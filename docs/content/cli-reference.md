@@ -71,7 +71,7 @@ that has one checkout on this device uses it.
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global\|device>`, `--overlay`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title, summary and overlay setting unless passed again. Device-scoped documents stay local. `--overlay` makes a document part of the private AGENTS.md overlay. |
-| `ctxferry context inject` | — | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. Read-only and offline. |
+| `ctxferry context inject` | `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`, `--dir <path>` | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. `--format` prints the JSON that agent expects from its hook, for the workspace the agent names. Read-only and offline. |
 | `ctxferry context show` | `--variant <name>`, `--cursor <cursor>`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, execution, devices, and Resource and document indexes. |
 | `ctxferry context get <name>` | `--scope <scope>`, `--sync` | Read a document in device, Project, tag, then global scope, or in the explicitly selected scope. |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`, `--sync` | Search documents with literal keywords, at most 100 results per page. |
@@ -152,13 +152,13 @@ it never runs the program without its env. See
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry skill add` | `--local <directory>`, `--git <url-or-path>`, `--ref <commit-or-tag>`, `--subdir <path>`, `--license <identifier>`, `--depends-on <executable>` (repeatable), `--platform <os[/arch]>` (repeatable), `--share <public\|private>` | Snapshot one explicit local directory or pinned Git tree as a Skill package. |
-| `ctxferry skill plan [name]` | `--group <group>`, `--target <codex\|claude-code>`, `--symlink` | Preview projected files, collisions, and requirements without writing. Plan one Skill or a named group selection. |
-| `ctxferry skill apply <name>` | `--target <codex\|claude-code>`, `--symlink` | Install or resume installation of a pinned Skill at the user level. |
-| `ctxferry skill update <name>` | `--ref <commit-or-tag>`, `--license <identifier>`, `--target <codex\|claude-code>`, `--confirm <token>` | Preview an explicit pin change; apply it only with the confirmation from that exact preview. |
-| `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`, `--confirm <token>` | Preview or confirm restoration of the previously installed Skill. |
-| `ctxferry skill bootstrap install` | `--dry-run`, `--force`, `--instructions`, `--hook` | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`, and print the managed instruction block. `--instructions` writes the block into `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`; `--hook` also installs the Claude Code SessionStart hook. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
+| `ctxferry skill plan [name]` | `--group <group>`, `--target <agents\|claude-code>`, `--symlink` | Preview projected files, collisions, and requirements without writing. Plan one Skill or a named group selection. |
+| `ctxferry skill apply <name>` | `--target <agents\|claude-code>`, `--symlink` | Install or resume installation of a pinned Skill at the user level. |
+| `ctxferry skill update <name>` | `--ref <commit-or-tag>`, `--license <identifier>`, `--target <agents\|claude-code>`, `--confirm <token>` | Preview an explicit pin change; apply it only with the confirmation from that exact preview. |
+| `ctxferry skill rollback <name>` | `--target <agents\|claude-code>`, `--confirm <token>` | Preview or confirm restoration of the previously installed Skill. |
+| `ctxferry skill bootstrap install` | `--dry-run`, `--force`, `--instructions`, `--hook`, `--agent <name>` (repeatable) | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`, and print the managed instruction block. `--instructions` writes the block into the agents' user-level instruction files; `--hook` registers their session hooks. Both cover Claude Code, Codex and the other supported agents found here, or the ones `--agent` names. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
 | `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove the Skill entries, the managed instruction blocks and the hooks. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
-| `ctxferry hook install\|uninstall <target>` | `--dry-run` | Add or remove `ctxferry context inject` as a SessionStart hook. The target is `claude-code` or `codex`; Codex runs the hook only after you trust it in `/hooks`. |
+| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | Add or remove what runs `ctxferry context inject` at session start for `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` or `cursor`. Codex runs the hook only after you trust it in `/hooks`. |
 | `ctxferry skill group set <group> [name...]` | — | Replace a `global`, `project:<project>`, or `capability:<name>` Skill selection. |
 
 `--local` and `--git` identify alternative package sources. Git references must

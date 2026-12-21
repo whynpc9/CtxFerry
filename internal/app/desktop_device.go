@@ -25,23 +25,66 @@ type DeliveryEntry struct {
 	Error *Error `json:"error,omitempty"`
 }
 
-// AgentDelivery is how agents on this device learn about context inject:
-// the CtxFerry Skill, the managed instruction blocks and the
-// SessionStart hooks of Claude Code and Codex.
+// AgentDelivery is how agents on this device learn about context inject: the
+// CtxFerry Skill, and for each harness its instruction block and hook.
 type AgentDelivery struct {
-	Skill        []DeliveryEntry `json:"skill"`
-	Instructions []DeliveryEntry `json:"instructions"`
-	Hook         DeliveryEntry   `json:"hook"`
-	// CodexHook is present when registered; whether the user trusted it is
-	// recorded by Codex and not read.
-	CodexHook DeliveryEntry `json:"codexHook"`
+	Skill     []DeliveryEntry   `json:"skill"`
+	Harnesses []HarnessDelivery `json:"harnesses"`
+}
+
+// HarnessDelivery is one harness's files. A nil entry means the harness has no
+// such mechanism.
+type HarnessDelivery struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	// Detected reports that the harness's configuration directory exists.
+	Detected     bool           `json:"detected"`
+	Instructions *DeliveryEntry `json:"instructions,omitempty"`
+	// Hook is present when registered; whether the harness runs it is not
+	// known here.
+	Hook *DeliveryEntry `json:"hook,omitempty"`
+}
+
+func entryPresent(e *DeliveryEntry) bool { return e != nil && e.State == "present" }
+
+// Delivered reports that context inject reaches this harness in some way.
+func (h HarnessDelivery) Delivered() bool {
+	return entryPresent(h.Instructions) || entryPresent(h.Hook)
+}
+
+// HookPresent reports that the harness's hook is registered.
+func (h HarnessDelivery) HookPresent() bool { return entryPresent(h.Hook) }
+
+// InstructionsPresent reports that the harness reads a current block.
+func (h HarnessDelivery) InstructionsPresent() bool { return entryPresent(h.Instructions) }
+
+// Entries are the harness's files that exist as mechanisms.
+func (h HarnessDelivery) Entries() []DeliveryEntry {
+	var out []DeliveryEntry
+	for _, e := range []*DeliveryEntry{h.Instructions, h.Hook} {
+		if e != nil {
+			out = append(out, *e)
+		}
+	}
+	return out
+}
+
+// Relevant reports a harness worth showing: detected here, or holding
+// something other than nothing.
+func (h HarnessDelivery) Relevant() bool {
+	for _, e := range h.Entries() {
+		if e.State != "missing" {
+			return true
+		}
+	}
+	return h.Detected
 }
 
 // ReadAgentDelivery reports the Skill, instruction blocks and hook without
 // changing them. It uses the same planning bootstrap and hook install use.
 func (a App) ReadAgentDelivery() (AgentDelivery, error) {
-	out := AgentDelivery{Skill: []DeliveryEntry{}, Instructions: []DeliveryEntry{}}
-	agents, err := skillTarget("codex")
+	out := AgentDelivery{Skill: []DeliveryEntry{}, Harnesses: []HarnessDelivery{}}
+	agents, err := skillTarget(sharedSkills)
 	if err != nil {
 		return out, err
 	}
@@ -71,34 +114,37 @@ func (a App) ReadAgentDelivery() (AgentDelivery, error) {
 		}
 		out.Skill = append(out.Skill, entry)
 	}
-	paths, err := instructionFiles()
-	if err != nil {
-		return out, err
-	}
-	for _, path := range paths {
-		out.Instructions = append(out.Instructions, blockState(path, func() (string, error) {
-			_, change, err := planInstructions(path, false)
-			return change.Action, err
-		}))
-	}
-	for _, target := range hookTargets {
-		path, err := target.path()
+	for _, h := range harnesses {
+		item := HarnessDelivery{Name: h.name, Label: h.label, Detected: h.detected()}
+		paths, err := h.instructionPaths()
 		if err != nil {
 			return out, err
 		}
-		entry := blockState(path, func() (string, error) {
-			_, change, err := planHook(path, "install", target.entry)
-			return change.Action, err
-		})
-		// Another hook or setting in the file does not make ours stale.
-		if entry.State == "stale" {
-			entry.State = "missing"
+		if len(paths) > 0 {
+			entry := blockState(paths[0], func() (string, error) {
+				_, change, err := planInstructions(paths[0], false)
+				return change.Action, err
+			})
+			item.Instructions = &entry
 		}
-		if target.name == "codex" {
-			out.CodexHook = entry
-		} else {
-			out.Hook = entry
+		if h.hook != nil {
+			path, err := h.hookPath()
+			if err != nil {
+				return out, err
+			}
+			entry := blockState(path, func() (string, error) {
+				_, change, err := h.hook.plan(path, "install")
+				return change.Action, err
+			})
+			// Another hook or setting in a shared file does not make ours stale.
+			if entry.State == "stale" && h.hook.content == "" {
+				if _, change, err := h.hook.plan(path, "uninstall"); err != nil || change.Action == "unchanged" {
+					entry.State = "missing"
+				}
+			}
+			item.Hook = &entry
 		}
+		out.Harnesses = append(out.Harnesses, item)
 	}
 	return out, nil
 }
