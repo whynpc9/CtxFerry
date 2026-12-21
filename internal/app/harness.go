@@ -220,7 +220,9 @@ func (h harnessHook) planEntry(path, action string) ([]byte, HarnessChange, erro
 		return nil, change, nil
 	}
 	invalid := Fail("invalid-settings", path+" is not a JSON object with a hooks object; fix it or add the "+h.event+" entry by hand")
-	root, err := decodeOrdered(raw)
+	plain := withoutComments(raw)
+	commented := !bytes.Equal(plain, raw)
+	root, err := decodeOrdered(plain)
 	if err != nil {
 		return nil, change, invalid
 	}
@@ -298,6 +300,13 @@ func (h harnessHook) planEntry(path, action string) ([]byte, HarnessChange, erro
 	default:
 		change.Action = "remove"
 	}
+	if commented {
+		// Writing the file again would drop the user's comments.
+		if action == "install" {
+			return nil, change, Fail("invalid-settings", path+" has comments, which CtxFerry would lose; add this to hooks."+h.event+" by hand, then retry: "+string(h.entry))
+		}
+		return nil, change, Fail("invalid-settings", path+" has comments, which CtxFerry would lose; remove the "+InjectCommand+" entry from hooks."+h.event+" by hand, then retry")
+	}
 	if len(kept) == 0 {
 		hooks.remove(h.event)
 	} else {
@@ -315,6 +324,36 @@ func (h harnessHook) planEntry(path, action string) ([]byte, HarnessChange, erro
 	}
 	out.WriteByte('\n')
 	return out.Bytes(), change, nil
+}
+
+// withoutComments blanks the // and /* */ comments some harnesses allow in
+// their JSON settings. JSON without comments comes back unchanged.
+func withoutComments(raw []byte) []byte {
+	out := bytes.Clone(raw)
+	for i := 0; i < len(out); i++ {
+		switch {
+		case out[i] == '"':
+			for i++; i < len(out) && out[i] != '"'; i++ {
+				if out[i] == '\\' {
+					i++
+				}
+			}
+		case bytes.HasPrefix(out[i:], []byte("//")):
+			for ; i < len(out) && out[i] != '\n'; i++ {
+				out[i] = ' '
+			}
+		case bytes.HasPrefix(out[i:], []byte("/*")):
+			end := bytes.Index(out[i+2:], []byte("*/"))
+			if end < 0 {
+				return out // Unterminated: left for the parser to reject.
+			}
+			for stop := i + 2 + end + 2; i < stop; i++ {
+				out[i] = ' '
+			}
+			i--
+		}
+	}
+	return out
 }
 
 // command is the command in the entry this version writes.

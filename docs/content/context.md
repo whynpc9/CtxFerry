@@ -193,7 +193,9 @@ Some agents need more:
   `ctxferry doctor` warns when the current directory's context is too long. A
   long context also says so at both ends, so that an agent that received only a
   part knows to read the rest.
-- **Gemini CLI** does not run the hook again after it compresses a session.
+- **Gemini CLI** does not run the hook again after it compresses a session. If
+  its `settings.json` has comments, CtxFerry leaves the file alone and prints
+  the entry for you to add.
 - **OpenCode** downloads its own plugin package the first time it finds a plugin.
 - **Cursor** has versions that drop the context a hook returns, so
   `skill bootstrap install --hook` leaves it out unless you pass

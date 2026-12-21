@@ -288,3 +288,71 @@ func TestCopilotHookFileWithOtherHooksIsKept(t *testing.T) {
 		t.Fatalf("managed file left behind: %v", err)
 	}
 }
+
+// Gemini CLI accepts comments in its settings. They are read, and never lost.
+func TestGeminiSettingsWithComments(t *testing.T) {
+	harnessHome(t)
+	home := os.Getenv("HOME")
+	a := App{}
+	const file = ".gemini/settings.json"
+	gemini := BootstrapOptions{Hook: true, Instructions: true, Harnesses: []string{"gemini-cli"}}
+	text := `{
+  // my "names"
+  "context": {"fileName": "AGENTS.md"}, /* a // b */
+  "url": "https://example.com/*x*/"
+}`
+	writeHome(t, file, text)
+	h, _ := findHarness("gemini-cli")
+	if paths, err := h.instructionPaths(); err != nil || paths[0] != filepath.Join(home, ".gemini", "AGENTS.md") {
+		t.Fatalf("fileName ignored: %v %v", paths, err)
+	}
+	if _, err := a.BootstrapAgentEntry("install", gemini); err == nil || !strings.Contains(err.Error(), "by hand") || !strings.Contains(err.Error(), "--format gemini-cli") {
+		t.Fatalf("commented settings: %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(home, file)); string(raw) != text {
+		t.Fatalf("settings changed: %s", raw)
+	}
+	// With the entry added by hand, install has nothing left to do there.
+	text = strings.Replace(text, `"url"`, `"hooks": {"SessionStart": [`+string(h.hook.entry)+`]}, "url"`, 1)
+	writeHome(t, file, text)
+	if _, err := a.BootstrapAgentEntry("install", gemini); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(home, file)); string(raw) != text {
+		t.Fatalf("settings changed: %s", raw)
+	}
+	if plain := `{"a":"\\","b":"\"//","c":"/*"}`; string(withoutComments([]byte(plain))) != plain {
+		t.Fatal("text inside strings was taken for a comment")
+	}
+}
+
+// Pi stops at the first name that exists, so the block must join that file
+// rather than create one that hides it.
+func TestPiInstructionsJoinTheFilePiReads(t *testing.T) {
+	for _, name := range []string{"AGENTS.MD", "CLAUDE.MD", "CLAUDE.md"} {
+		harnessHome(t)
+		writeHome(t, ".pi/agent/"+name, "mine\n")
+		a := App{}
+		if _, err := a.BootstrapAgentEntry("install", BootstrapOptions{Instructions: true, Harnesses: []string{"pi"}}); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(os.Getenv("HOME"), ".pi", "agent")
+		files, _ := os.ReadDir(dir)
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || len(files) != 1 || !strings.HasPrefix(string(raw), "mine\n") || !strings.Contains(string(raw), InjectCommand) {
+			t.Fatalf("%s: %v %q %v", name, files, raw, err)
+		}
+		if _, err := a.BootstrapAgentEntry("uninstall", BootstrapOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ = os.ReadFile(filepath.Join(dir, name)); strings.Contains(string(raw), InjectCommand) {
+			t.Fatalf("%s: block left behind: %q", name, raw)
+		}
+	}
+	harnessHome(t)
+	writeHome(t, ".pi/agent/AGENTS.override.md", "")
+	h, _ := findHarness("pi")
+	if paths, err := h.instructionPaths(); err != nil || filepath.Base(paths[0]) != "AGENTS.override.md" {
+		t.Fatalf("empty override: %v %v", paths, err)
+	}
+}

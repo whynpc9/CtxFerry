@@ -76,9 +76,8 @@ var harnesses = []harness{
 			next:   "Codex skips new hooks until you approve them: run /hooks in Codex and trust this one",
 			caveat: "Codex runs its hook only once trusted in /hooks, which is not checked"}},
 	{name: "pi", label: "Pi", markers: []string{"PI_CODING_AGENT", "PI_SESSION_ID"},
-		home: homeDir("PI_CODING_AGENT_DIR", filepath.Join(".pi", "agent")),
-		// Pi reads only the first of these it finds.
-		instructions: firstOf("AGENTS.override.md", "AGENTS.md", "CLAUDE.md"),
+		home:         homeDir("PI_CODING_AGENT_DIR", filepath.Join(".pi", "agent")),
+		instructions: firstExisting("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"),
 		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), content: piExtension, owned: hasManagedMarker,
 			next: "Run /reload in an open Pi session, or start a new one"}},
 	{name: "opencode", label: "OpenCode", markers: []string{"OPENCODE_SESSION_ID", "OPENCODE"},
@@ -229,17 +228,41 @@ func (h harness) instructionPaths() ([]string, error) {
 // has content. AGENTS.md is created when none does, unless another name is
 // the only choice.
 func firstOf(names ...string) func(string) ([]string, error) {
+	return firstMatching(hasContent, names)
+}
+
+// firstExisting is for harnesses that stop at the first of the named files
+// that exists, even an empty one.
+func firstExisting(names ...string) func(string) ([]string, error) {
+	return firstMatching(isFile, names)
+}
+
+func firstMatching(match func(string) bool, names []string) func(string) ([]string, error) {
 	return func(home string) ([]string, error) {
-		paths := make([]string, len(names))
-		for i, name := range names {
-			paths[i] = filepath.Join(home, name)
+		var paths []string
+		var seen []os.FileInfo
+		for _, name := range names {
+			path := filepath.Join(home, name)
+			if info, err := os.Stat(path); err == nil {
+				// Names that differ in case are one file on some systems.
+				if slices.ContainsFunc(seen, func(o os.FileInfo) bool { return os.SameFile(o, info) }) {
+					continue
+				}
+				seen = append(seen, info)
+			}
+			paths = append(paths, path)
 		}
-		effective := slices.IndexFunc(paths, hasContent)
+		effective := slices.IndexFunc(paths, match)
 		if effective < 0 {
-			effective = max(0, slices.Index(names, "AGENTS.md"))
+			effective = max(0, slices.Index(paths, filepath.Join(home, "AGENTS.md")))
 		}
 		return moveToFront(paths, effective), nil
 	}
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func hasContent(path string) bool {
@@ -286,7 +309,7 @@ func geminiInstructions(home string) ([]string, error) {
 			FileName json.RawMessage `json:"fileName"`
 		} `json:"context"`
 	}
-	if raw, err := os.ReadFile(filepath.Join(home, "settings.json")); err == nil && json.Unmarshal(raw, &settings) == nil {
+	if raw, err := os.ReadFile(filepath.Join(home, "settings.json")); err == nil && json.Unmarshal(withoutComments(raw), &settings) == nil {
 		var one string
 		var many []string
 		if json.Unmarshal(settings.Context.FileName, &one) == nil && one != "" {

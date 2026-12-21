@@ -128,7 +128,7 @@ CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种
 
 - **Codex** 会跳过新的 hook，直到你批准它：在 Codex 中运行 `/hooks` 并信任该条目。该条目把 `additionalContextLimit` 设为 0，因为 Codex 默认会把超过约 2500 个 token 的 hook 输出缩短为预览。
 - **Claude Code** 会把超过 10,000 个字符的 hook 输出替换为简短预览。请保持叠加层精简，把其余内容移到参考文档；当前目录的上下文过长时，`ctxferry doctor` 会给出提示。过长的上下文还会在首尾注明，让只收到一部分的 Agent 知道要读取其余内容。
-- **Gemini CLI** 压缩会话后不会再次运行该 hook。
+- **Gemini CLI** 压缩会话后不会再次运行该 hook。如果它的 `settings.json` 含有注释，CtxFerry 不会改动该文件，而是打印需要你手动添加的条目。
 - **OpenCode** 首次发现插件时会下载自己的插件包。
 - **Cursor** 的某些版本会丢弃 hook 返回的上下文，因此除非传入 `--agent cursor`，`skill bootstrap install --hook` 不会包含它。请启动一个会话，确认它能看到上下文。
 
