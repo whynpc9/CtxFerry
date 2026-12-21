@@ -161,7 +161,7 @@ func (h harnessHook) planFile(path, action string) ([]byte, HarnessChange, error
 		return nil, change, err
 	}
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	owned := strings.Contains(text, h.owned)
+	owned := h.owned(text)
 	switch {
 	case action == "uninstall" && owned:
 		change.Action = "remove"
@@ -173,6 +173,28 @@ func (h harnessHook) planFile(path, action string) ([]byte, HarnessChange, error
 	}
 	change.Action = "update"
 	return []byte(h.content), change, nil
+}
+
+func hasManagedMarker(text string) bool { return strings.Contains(text, managedFileMarker) }
+
+// onlyManagedHook reports a JSON hooks file that holds the managed session
+// hook and nothing else. JSON has no comment to carry a marker, and a file
+// that merely mentions the command may hold the user's own hooks.
+func onlyManagedHook(text string) bool {
+	var file struct {
+		Version int `json:"version"`
+		Hooks   map[string][]struct {
+			Type    string `json:"type"`
+			Command string `json:"command"`
+		} `json:"hooks"`
+	}
+	d := json.NewDecoder(strings.NewReader(text))
+	d.DisallowUnknownFields()
+	if d.Decode(&file) != nil || len(file.Hooks) != 1 {
+		return false
+	}
+	entries := file.Hooks["sessionStart"]
+	return len(entries) == 1 && managedCommand(entries[0].Command)
 }
 
 // managedCommand reports a command CtxFerry registered, in any version.

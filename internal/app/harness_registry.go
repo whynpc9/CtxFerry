@@ -41,9 +41,10 @@ type harnessHook struct {
 	flat bool
 	// version is the top-level version a new hooks file needs, or 0.
 	version int
-	// content is the whole of a file only CtxFerry writes; owned is text that
-	// identifies any version of it.
-	content, owned string
+	// content is the whole of a file only CtxFerry writes; owned recognizes
+	// any version of it, and nothing that holds someone else's hooks.
+	content string
+	owned   func(text string) bool
 	// limit is how many characters of hook output reach the model whole; 0
 	// means no limit that matters.
 	limit int
@@ -78,18 +79,18 @@ var harnesses = []harness{
 		home: homeDir("PI_CODING_AGENT_DIR", filepath.Join(".pi", "agent")),
 		// Pi reads only the first of these it finds.
 		instructions: firstOf("AGENTS.override.md", "AGENTS.md", "CLAUDE.md"),
-		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), content: piExtension, owned: managedFileMarker,
+		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), content: piExtension, owned: hasManagedMarker,
 			next: "Run /reload in an open Pi session, or start a new one"}},
 	{name: "opencode", label: "OpenCode", markers: []string{"OPENCODE_SESSION_ID", "OPENCODE"},
 		home: openCodeHome, instructions: openCodeInstructions,
-		hook: &harnessHook{file: filepath.Join("plugins", "ctxferry.js"), content: openCodePlugin, owned: managedFileMarker,
+		hook: &harnessHook{file: filepath.Join("plugins", "ctxferry.js"), content: openCodePlugin, owned: hasManagedMarker,
 			next: "Restart OpenCode to load the plugin"}},
 	{name: "gemini-cli", label: "Gemini CLI", markers: []string{"GEMINI_CLI"},
 		home: geminiHome, instructions: geminiInstructions,
 		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(InjectCommand+" --format gemini-cli", `,"name":"ctxferry"`)}},
 	{name: "copilot-cli", label: "Copilot CLI", markers: []string{"COPILOT_AGENT_SESSION_ID", "COPILOT_CLI"},
 		home: homeDir("COPILOT_HOME", ".copilot"), instructions: firstOf("copilot-instructions.md"),
-		hook: &harnessHook{file: filepath.Join("hooks", "ctxferry.json"), owned: InjectCommand,
+		hook: &harnessHook{file: filepath.Join("hooks", "ctxferry.json"), owned: onlyManagedHook,
 			content: `{
   "version": 1,
   "hooks": {

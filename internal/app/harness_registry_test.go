@@ -251,3 +251,40 @@ func TestSharedInstructionFileNeedsTheHarness(t *testing.T) {
 		t.Fatalf("installed OpenCode: %+v %v", deliveryOf(d, "opencode"), err)
 	}
 }
+
+// A hooks file that runs context inject beside the user's own hooks is the
+// user's: neither install nor uninstall may touch it.
+func TestCopilotHookFileWithOtherHooksIsKept(t *testing.T) {
+	harnessHome(t)
+	home := os.Getenv("HOME")
+	a := App{}
+	const file = ".copilot/hooks/ctxferry.json"
+	command := `{"type":"command","command":"` + InjectCommand + ` --format copilot-cli"}`
+	for name, text := range map[string]string{
+		"second hook":   `{"version":1,"hooks":{"sessionStart":[` + command + `,{"type":"command","command":"mine"}]}}`,
+		"other event":   `{"version":1,"hooks":{"sessionStart":[` + command + `],"sessionEnd":[{"type":"command","command":"mine"}]}}`,
+		"other setting": `{"version":1,"hooks":{"sessionStart":[{"type":"command","command":"` + InjectCommand + `","timeoutSec":5}]}}`,
+	} {
+		writeHome(t, file, text)
+		for _, action := range []string{"install", "uninstall"} {
+			_, err := a.BootstrapAgentEntry(action, BootstrapOptions{Hook: true, Harnesses: []string{"copilot-cli"}})
+			if action == "install" && (err == nil || !strings.Contains(err.Error(), "did not write it")) {
+				t.Errorf("%s: install did not refuse: %v", name, err)
+			}
+			if raw, readErr := os.ReadFile(filepath.Join(home, file)); readErr != nil || string(raw) != text {
+				t.Fatalf("%s: %s changed the file: %s %v", name, action, raw, readErr)
+			}
+		}
+	}
+	// An older managed file is still updated and removed.
+	writeHome(t, file, `{"version":1,"hooks":{"sessionStart":[{"type":"command","command":"`+InjectCommand+`"}]}}`)
+	if _, err := a.BootstrapAgentEntry("install", BootstrapOptions{Hook: true, Harnesses: []string{"copilot-cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.BootstrapAgentEntry("uninstall", BootstrapOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+		t.Fatalf("managed file left behind: %v", err)
+	}
+}
