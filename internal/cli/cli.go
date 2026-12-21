@@ -284,6 +284,8 @@ func render(w io.Writer, result any) error {
 		var p textPage
 		p.WriteString(r.Markdown)
 		return p.flush(w)
+	case hookOutput:
+		_, err = io.WriteString(w, string(r))
 	case app.HookPlan:
 		return renderHookPlan(w, r)
 	case app.AutoExecReceipt:

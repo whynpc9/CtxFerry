@@ -57,7 +57,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global\|device>`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。device 作用域的文档只保留在本机。`--overlay` 将文档加入私有 AGENTS.md 叠加层。 |
-| `ctxferry context inject` | — | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。只读且离线。 |
+| `ctxferry context inject` | `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`、`--dir <path>` | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。`--format` 针对 Agent 指明的工作区，打印该 Agent 的 hook 所需的 JSON。只读且离线。 |
 | `ctxferry context show` | `--variant <name>`、`--cursor <cursor>`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、执行信息、设备，以及 Resource 和文档索引。 |
 | `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 按 device、Project、标签、global 的顺序查找文档，也可显式指定作用域。 |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
@@ -125,13 +125,13 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
 | `ctxferry skill add` | `--local <directory>`、`--git <url-or-path>`、`--ref <commit-or-tag>`、`--subdir <path>`、`--license <identifier>`、`--depends-on <executable>`（可重复）、`--platform <os[/arch]>`（可重复）、`--share <public\|private>` | 将一个显式本地目录或固定 Git 树快照为 Skill 包。 |
-| `ctxferry skill plan [name]` | `--group <group>`、`--target <codex\|claude-code>`、`--symlink` | 预览投影文件、冲突和要求，不写入文件。可规划单个 Skill 或指定的组选择。 |
-| `ctxferry skill apply <name>` | `--target <codex\|claude-code>`、`--symlink` | 在用户级安装或继续安装固定的 Skill。 |
-| `ctxferry skill update <name>` | `--ref <commit-or-tag>`、`--license <identifier>`、`--target <codex\|claude-code>`、`--confirm <token>` | 预览显式 pin 变更；只有提供该精确预览的确认信息才会应用。 |
-| `ctxferry skill rollback <name>` | `--target <codex\|claude-code>`、`--confirm <token>` | 预览或确认恢复先前安装的 Skill。 |
-| `ctxferry skill bootstrap install` | `--dry-run`、`--force`、`--instructions`、`--hook` | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，从 `~/.claude/skills/ctxferry` 链接到它，并打印托管说明。`--instructions` 把说明写入 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`；`--hook` 还会安装 Claude Code SessionStart hook。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
+| `ctxferry skill plan [name]` | `--group <group>`、`--target <agents\|claude-code>`、`--symlink` | 预览投影文件、冲突和要求，不写入文件。可规划单个 Skill 或指定的组选择。 |
+| `ctxferry skill apply <name>` | `--target <agents\|claude-code>`、`--symlink` | 在用户级安装或继续安装固定的 Skill。 |
+| `ctxferry skill update <name>` | `--ref <commit-or-tag>`、`--license <identifier>`、`--target <agents\|claude-code>`、`--confirm <token>` | 预览显式 pin 变更；只有提供该精确预览的确认信息才会应用。 |
+| `ctxferry skill rollback <name>` | `--target <agents\|claude-code>`、`--confirm <token>` | 预览或确认恢复先前安装的 Skill。 |
+| `ctxferry skill bootstrap install` | `--dry-run`、`--force`、`--instructions`、`--hook`、`--agent <name>`（可重复） | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，从 `~/.claude/skills/ctxferry` 链接到它，并打印托管说明。`--instructions` 把说明写入各 Agent 的用户级指令文件；`--hook` 注册它们的会话 hook。两者都覆盖 Claude Code、Codex 和此处找到的其他受支持 Agent，或 `--agent` 指定的 Agent。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
 | `ctxferry skill bootstrap uninstall` | `--dry-run`、`--force` | 移除 Skill 入口、托管说明和 hook。`--force` 也会移除非 bootstrap 安装的 `ctxferry` Skill。 |
-| `ctxferry hook install\|uninstall <target>` | `--dry-run` | 添加或移除把 `ctxferry context inject` 作为 SessionStart hook。目标为 `claude-code` 或 `codex`；在 `/hooks` 中信任后，Codex 才会运行该 hook。 |
+| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | 为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 或 `cursor` 添加或移除在会话开始时运行 `ctxferry context inject` 的设置；在 `/hooks` 中信任后，Codex 才会运行该 hook。 |
 | `ctxferry skill group set <group> [name...]` | — | 替换 `global`、`project:<project>` 或 `capability:<name>` Skill 选择。 |
 
 `--local` 和 `--git` 表示可替代的包来源。Git 引用必须是完整 commit 哈希或 `refs/tags/<release>`。默认 Git 子目录是仓库根目录。投影和确认示例请参阅 [Skill 和 Artifact](skills-and-artifacts.md)。

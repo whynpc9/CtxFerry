@@ -42,7 +42,7 @@ ctxferry project bind --slug atlas-api --summary "Atlas public API"
 ctxferry skill bootstrap install
 ```
 
-这会把 Skill 放入 Codex、Cursor 和 Pi 读取的 `~/.agents/skills/ctxferry`，并为 Claude Code 创建指向它的链接 `~/.claude/skills/ctxferry`（`CLAUDE_CONFIG_DIR` 可选择自定义的 Claude Code 目录）。这与 `npx skills add -g` 生成的布局相同，且不会修改你的指令文件：它只会打印一段你可以加入这些文件的简短说明。带 `--instructions` 重新运行会写入这段说明，带 `--hook` 则通过 Claude Code 会话 hook 加载你的[私有 AGENTS.md 叠加层](context.md#私有-agentsmd-叠加层)。安装后启动新的代理会话，以便它发现该 Skill。
+这会把 Skill 放入 Codex、Cursor 和 Pi 读取的 `~/.agents/skills/ctxferry`，并为 Claude Code 创建指向它的链接 `~/.claude/skills/ctxferry`（`CLAUDE_CONFIG_DIR` 可选择自定义的 Claude Code 目录）。这与 `npx skills add -g` 生成的布局相同，且不会修改你的指令文件：它只会打印一段你可以加入这些文件的简短说明。带 `--instructions` 重新运行会写入这段说明，带 `--hook` 则通过会话 hook 加载你的[私有 AGENTS.md 叠加层](context.md#私有-agentsmd-叠加层)。安装后启动新的代理会话，以便它发现该 Skill。
 
 **代理：**在 `atlas-api` 检出目录中提问：
 

@@ -17,11 +17,11 @@ license: MIT
 ---
 ```
 
-导入目录并预览 Codex 安装：
+导入目录并预览安装：
 
 ```sh
 ctxferry skill add --local ./skills/example --json
-ctxferry skill plan example --target codex --json
+ctxferry skill plan example --target agents --json
 ```
 
 添加结果记录来源、内容摘要、许可证、文件 manifest，以及平台或可执行文件要求。本地快照独立于源目录的后续编辑。导入和安装不会执行 Skill 脚本或安装后钩子。
@@ -31,17 +31,17 @@ Plan 显示精确目标路径、复制或符号链接模式、预期写入和阻
 只应用已经检查过的 Plan：
 
 ```sh
-ctxferry skill apply example --target codex --json
+ctxferry skill apply example --target agents --json
 ```
 
 成功结果报告 `status: "installed"`。重复 Apply 是幂等的。CtxFerry 拒绝不属于它的目标和被外部编辑的安装，并按设备记录所有权和内容摘要。如果 Apply 中断，再次运行相同命令可恢复经过验证的暂存安装。
 
 默认使用复制。在 Plan 和 Apply 中都添加 `--symlink`，可链接到经过验证的本地包；操作系统必须允许创建链接。目标包括：
 
-- Codex：`~/.agents/skills`。
-- Claude Code：`~/.claude/skills`；当 `$CLAUDE_CONFIG_DIR` 设置为绝对路径时，使用 `$CLAUDE_CONFIG_DIR/skills`。
+- `agents`：`~/.agents/skills`，供 Codex、Pi、OpenCode、Gemini CLI、Copilot CLI 和 Cursor 读取。这些名称（例如 `codex`）也可以直接使用。
+- `claude-code`：`~/.claude/skills`；当 `$CLAUDE_CONFIG_DIR` 设置为绝对路径时，使用 `$CLAUDE_CONFIG_DIR/skills`。
 
-Claude Code 使用 `--target claude-code` 替代 `codex`。
+Claude Code 使用 `--target claude-code` 替代 `agents`。
 
 ## 固定 Git 来源并管理变更
 
@@ -59,10 +59,10 @@ ctxferry skill apply another-example --target claude-code --symlink --json
 写入前预览更新或回滚。使用返回的确认令牌，重复相同目标、模式和 Git ref：
 
 ```sh
-ctxferry skill update example --target codex --json
-ctxferry skill update example --target codex --confirm <confirmation> --json
-ctxferry skill rollback example --target codex --json
-ctxferry skill rollback example --target codex --confirm <confirmation> --json
+ctxferry skill update example --target agents --json
+ctxferry skill update example --target agents --confirm <confirmation> --json
+ctxferry skill rollback example --target agents --json
+ctxferry skill rollback example --target agents --confirm <confirmation> --json
 ```
 
 确认涵盖精确 pin，以及文件新增、移除、摘要和可执行位。源发生变化时重新预览。先前完整版本保留在本地供回滚。更新和回滚保留复制或符号链接模式，不会改动被外部编辑或不属于它的文件。
@@ -83,7 +83,7 @@ ctxferry skill group set capability:review another-example private-example
 `group set` 替换该组的选择；不传 Skill 名称即可清空。组只能包含共享 pin。通过[私有同步](sync.md)发布或获取后，在接收设备上预览组：
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --json
+ctxferry skill plan --group capability:review --target agents --json
 ```
 
 分别检查并应用每个需要的 Skill。安装目录、链接、回执和更新恢复保留在设备本地。共享 pin 变化不会改写现有安装，直到你预览并确认更新。Pin 冲突需要通过[恢复](recovery.md#解决记录冲突)显式选择。

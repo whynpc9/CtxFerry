@@ -29,7 +29,10 @@ A context document with `overlay: true`: a private `AGENTS.md` fragment that `co
 The Markdown `context inject` renders for a directory: the visible overlay documents, then a `## CtxFerry` block of live facts. It opens the catalog read-only and never migrates it (`internal/app/context_inject.go`).
 
 **Harness delivery**
-How agents receive the context injection: a managed instruction block between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers in user-level instruction files, or an opt-in Claude Code `SessionStart` hook (`internal/app/harness.go`). Neither is installed without being asked.
+How agents receive the context injection: a managed instruction block between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers in user-level instruction files, or an opt-in session hook, extension or plugin (`internal/app/harness.go`). Neither is installed without being asked. See [ADR 0006](docs/adr/0006-harness-registry.md).
+
+**Harness**
+A coding agent CtxFerry can deliver context to. Each one is a single entry in `internal/app/harness_registry.go`: its configuration directory, instruction file, session hook and environment markers. The CLI calls it an agent.
 
 **Checkout resolution**
 Choosing the local checkout a command acts on: the bound checkout or worktree containing the working directory, else the only checkout of an explicit `--project`, else `ambiguous-checkout`.

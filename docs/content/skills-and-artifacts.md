@@ -22,11 +22,11 @@ license: MIT
 ---
 ```
 
-Import the directory and preview the Codex installation:
+Import the directory and preview the installation:
 
 ```sh
 ctxferry skill add --local ./skills/example --json
-ctxferry skill plan example --target codex --json
+ctxferry skill plan example --target agents --json
 ```
 
 The add result records the source, content digest, license, file manifest, and
@@ -43,7 +43,7 @@ recovery conflicts.
 Apply only a plan you have reviewed:
 
 ```sh
-ctxferry skill apply example --target codex --json
+ctxferry skill apply example --target agents --json
 ```
 
 A successful result reports `status: "installed"`. Repeating apply is
@@ -55,11 +55,12 @@ Copy is the default. Add `--symlink` to both plan and apply to link to the
 verified local package; the operating system must permit link creation.
 Targets are:
 
-- Codex: `~/.agents/skills`.
-- Claude Code: `~/.claude/skills`, or `$CLAUDE_CONFIG_DIR/skills` when set to an
+- `agents`: `~/.agents/skills`, which Codex, Pi, OpenCode, Gemini CLI, Copilot
+  CLI and Cursor read. Each of those names, such as `codex`, works too.
+- `claude-code`: `~/.claude/skills`, or `$CLAUDE_CONFIG_DIR/skills` when set to an
   absolute path.
 
-Use `--target claude-code` in place of `codex` for Claude Code.
+Use `--target claude-code` in place of `agents` for Claude Code.
 
 ## Pin a Git source and manage changes
 
@@ -81,10 +82,10 @@ Preview an update or rollback before writing. Repeat the same target, mode, and
 Git ref with the returned confirmation token:
 
 ```sh
-ctxferry skill update example --target codex --json
-ctxferry skill update example --target codex --confirm <confirmation> --json
-ctxferry skill rollback example --target codex --json
-ctxferry skill rollback example --target codex --confirm <confirmation> --json
+ctxferry skill update example --target agents --json
+ctxferry skill update example --target agents --confirm <confirmation> --json
+ctxferry skill rollback example --target agents --json
+ctxferry skill rollback example --target agents --confirm <confirmation> --json
 ```
 
 The confirmation covers the exact pins and file additions, removals, digests,
@@ -112,7 +113,7 @@ Groups can contain only shared pins. Publish or retrieve them through
 [Private sync](sync.md), then preview a group on the receiving device:
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --json
+ctxferry skill plan --group capability:review --target agents --json
 ```
 
 Review and apply each desired Skill separately. Installation directories,
@@ -133,11 +134,12 @@ ctxferry skill bootstrap install --json
 
 | Path | Read by |
 | --- | --- |
-| `~/.agents/skills/ctxferry/SKILL.md` | Codex, Cursor, Pi, Gemini CLI, OpenCode and other agents that read `~/.agents/skills` |
+| `~/.agents/skills/ctxferry/SKILL.md` | Codex, Cursor, Pi, Gemini CLI, OpenCode, Copilot CLI and other agents that read `~/.agents/skills` |
 | `~/.claude/skills/ctxferry` or `$CLAUDE_CONFIG_DIR/skills/ctxferry` | Claude Code; a relative symlink to the directory above, or a copy where symlinks are unavailable |
 
-Open a new agent session after installing. Bootstrap writes no instruction
-files. Rerun install to refresh the Skill after upgrading CtxFerry, and use
+Open a new agent session after installing. Bootstrap writes
+instruction files only with `--instructions`; see
+[how agents receive the overlay](context.md#deliver-the-overlay-to-agents). Rerun install to refresh the Skill after upgrading CtxFerry, and use
 `skill bootstrap uninstall` to remove both entries. Bootstrap replaces or
 removes only Skills it installed; another `ctxferry` Skill at either path stops
 it with `skill-name-collision` unless you pass `--force`. `npx skills list -g`

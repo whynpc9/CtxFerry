@@ -117,7 +117,7 @@ This device holds what never syncs:
 
 - **Identity:** name, platform and tags, with a review before changing tags.
 - **Shims** shows whether shims are enabled and on the desktop's PATH, along with each program and its rules. An unrouted program shows the PATH fix and `ctxferry shim status` underneath it. PATH is read in the desktop's environment, which can differ from a terminal's. **Turn shims off…** opens a terminal handoff that names the shell profile to clean up.
-- **Agent delivery:** the CtxFerry Skill, instruction blocks and SessionStart hook as found, with `--dry-run` handoffs to add or remove them. The desktop writes none of these files.
+- **Agent delivery:** the CtxFerry Skill, and each agent's instruction block and session hook as found, with `--dry-run` handoffs to add or remove them. The desktop writes none of these files.
 - **Providers:** named providers, with a review before adopting a provider session.
 - **Device context and Endpoint overrides** show device-scope documents, legacy local documents, and this device's endpoint overrides across subscribed Projects, including Projects without a local Checkout.
 - **Device Skills and Artifact cache** show the device-wide Skill catalog and the artifact cache's size and pins.

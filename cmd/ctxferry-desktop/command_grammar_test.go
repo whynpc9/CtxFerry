@@ -76,11 +76,19 @@ func TestJoinCommandMatchesCLIGrammar(t *testing.T) {
 	}
 }
 
+// hooksIn is every agent's hook where the mode has one.
+func hooksIn(mode string) []string {
+	if mode == "hook" || mode == "both" {
+		return app.HarnessNames()
+	}
+	return nil
+}
+
 func TestReformCommandBuildersMatchCLIGrammar(t *testing.T) {
 	var all [][]string
 	for _, mode := range []string{"none", "instructions", "hook", "both"} {
 		for _, skill := range []string{skillReady, skillInstall, skillForeign} {
-			add, remove := deliveryPlan(mode, mode == "hook" || mode == "both", skill)
+			add, remove := deliveryPlan(mode, hooksIn(mode), []string{"Pi"}, skill)
 			for _, s := range append(add, remove...) {
 				all = append(all, s.args, append(slices.Clone(s.args), "--dry-run"))
 			}

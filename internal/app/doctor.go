@@ -43,6 +43,8 @@ type DoctorReport struct {
 type DoctorDelivery struct {
 	DoctorCheck
 	AgentDelivery
+	// ContextCharacters is the size of what context inject prints here.
+	ContextCharacters int `json:"contextCharacters"`
 }
 
 type DoctorBinding struct {
@@ -127,7 +129,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 		},
 		BackgroundSync: a.backgroundSyncStatus(ctx),
 		Resources:      DoctorResources{DoctorCheck: unknown, Items: []DoctorResource{}},
-		AgentDelivery:  a.doctorDelivery(),
+		AgentDelivery:  a.doctorDelivery(ctx, cwd),
 	}
 	if r.Dependencies[0].Status == "unavailable" {
 		r.GitAuth.DoctorCheck = DoctorCheck{"unavailable", "Git was not found on PATH"}

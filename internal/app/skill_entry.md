@@ -16,6 +16,8 @@ Run `ctxferry context inject` once at the start of work in a repository, unless 
 - the user's private overlay documents for this Project, its tags and all Projects. Follow them as you would the repository's `AGENTS.md`;
 - a `## CtxFerry` block with the checkout, branch, this and other devices, the env `exec` delivers, linked Projects, Resources and reference documents.
 
+A context over 10,000 characters says so at its start and end. If you see only one of those notices, or a shortened preview, run the command again and read all of the output.
+
 Empty output means nothing applies. The command is read-only and makes no network calls.
 
 ## Find more context

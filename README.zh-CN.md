@@ -82,7 +82,7 @@ ctxferry context put subscriptions --overlay --scope device \
 ctxferry context inject
 ```
 
-代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install claude-code` 则把它注册为 Claude Code 的 `SessionStart` hook，`ctxferry hook install codex` 对 Codex 执行相同操作。CtxFerry 从不在未经请求时安装 hook。
+代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在此设备上每个代理的用户级指令文件中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install <agent>` 则通过 hook、扩展或插件，让代理在每个会话中自行运行它。支持的代理为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 和 `cursor`，参见[各代理支持的交付方式](docs/content/zh-CN/context.md)。CtxFerry 从不在未经请求时安装 hook。
 
 `context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效的 env 变体、拓扑、env 和变体、其他设备，以及分页的 Resource 和文档索引。参阅 [Context 指南](docs/content/zh-CN/context.md)。
 
@@ -218,8 +218,8 @@ ctxferry exec --artifact samples=ofd-samples -- dotnet test
 ctxferry skill add --local ./skills/example
 ctxferry skill add --git https://github.com/example/skills.git \
   --ref refs/tags/v1.2.0 --subdir skills/another-example
-ctxferry skill plan example --target codex --json
-ctxferry skill apply example --target codex
+ctxferry skill plan example --target agents --json
+ctxferry skill apply example --target agents
 ctxferry skill plan another-example --target claude-code --symlink
 ctxferry skill apply another-example --target claude-code --symlink
 ```
@@ -243,8 +243,8 @@ ctxferry sync
 `group set` 替换指定组的选择。不传 Skill 名称即可清空。组只能包含共享 pin。Project 组可以在订阅其 Project 的设备上规划。Capability 组需要在每台设备上显式选择。例如，加入同一 Workspace 后：
 
 ```sh
-ctxferry skill plan --group capability:review --target codex --json
-ctxferry skill apply another-example --target codex
+ctxferry skill plan --group capability:review --target agents --json
+ctxferry skill apply another-example --target agents
 ```
 
 组 Plan 列出每个成员的本地投影。检查后，逐个 Apply 需要安装的 Skill。公共 Skill 从经过批准的 HTTPS 来源按记录提交获取，并验证文件 manifest。私有 Skill 通过 Workspace 的私有同步存储分发最多 1 MiB 的选定文件，同步后可以离线安装。共享前请检查这些文件。并发 pin 编辑需要通过 `sync conflicts` 和 `sync resolve` 显式选择。共享 pin 变更不会改动现有安装，直到你预览并确认本地更新。对于共享安装，使用带目标的 `skill update` 预览已批准 pin。使用 `skill add --share` 批准不同的共享 pin。
@@ -252,10 +252,10 @@ ctxferry skill apply another-example --target codex
 对于已安装 Skill，请先预览更新再应用。本地更新读取记录的源目录。Git 更新需要完整提交哈希或标签，并显示精确解析后的提交。
 
 ```sh
-ctxferry skill update example --target codex
-ctxferry skill update example --target codex --confirm <confirmation-from-preview>
-ctxferry skill rollback example --target codex
-ctxferry skill rollback example --target codex --confirm <confirmation-from-preview>
+ctxferry skill update example --target agents
+ctxferry skill update example --target agents --confirm <confirmation-from-preview>
+ctxferry skill rollback example --target agents
+ctxferry skill rollback example --target agents --confirm <confirmation-from-preview>
 ```
 
 确认时重复相同参数。Git 更新两次都要包含相同的 `--ref`。确认涵盖预览中的精确 pin、安装条目，以及文件新增、移除、内容摘要和可执行位。如果源在此期间变化，请重新预览。更新和回滚保留目标的复制或符号链接模式，并操作该目标的本地回执。存在外部编辑或不属于它的文件时，操作会被阻止且文件保持原样。两个命令都不会执行 Skill 脚本。
@@ -271,7 +271,7 @@ ctxferry skill bootstrap install --dry-run   # 查看变更
 ctxferry skill bootstrap install
 ```
 
-Skill 安装在 `~/.agents/skills/ctxferry`，Codex、Cursor、Pi、Gemini CLI、OpenCode 等代理都会读取该目录。`~/.claude/skills/ctxferry`（或 `$CLAUDE_CONFIG_DIR/skills/ctxferry`）是指向它的相对符号链接，供 Claude Code 使用；无法创建符号链接时改为复制。Bootstrap 会打印一段用于 `~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md` 的简短托管说明，告诉代理在开始工作时运行 `ctxferry context inject`；只有带 `--instructions` 时才写入，只有带 `--hook` 时才添加 Claude Code `SessionStart` hook。它不需要先运行 `ctxferry init`。
+Skill 安装在 `~/.agents/skills/ctxferry`，Codex、Cursor、Pi、Gemini CLI、OpenCode 等代理都会读取该目录。`~/.claude/skills/ctxferry`（或 `$CLAUDE_CONFIG_DIR/skills/ctxferry`）是指向它的相对符号链接，供 Claude Code 使用；无法创建符号链接时改为复制。Bootstrap 会打印一段用于各代理用户级指令文件的简短托管说明，告诉代理在开始工作时运行 `ctxferry context inject`；只有带 `--instructions` 时才写入，只有带 `--hook` 时才注册会话 hook。两者都覆盖 Claude Code、Codex 以及此设备上找到的其他受支持代理，也可以用 `--agent <name>` 指定。它不需要先运行 `ctxferry init`。
 
 如果其他代理支持读取仓库指令，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --json`。代理只需能通过终端运行 CLI，无需配置 MCP 服务。
 

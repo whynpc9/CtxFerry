@@ -29,16 +29,20 @@ func setupDesktop(bindings []app.DesktopBinding, delivery app.AgentDelivery) *de
 
 func noDelivery() app.AgentDelivery {
 	return app.AgentDelivery{
-		Skill:        []app.DeliveryEntry{{Path: "/home/u/.agents/skills/ctxferry", State: "missing"}},
-		Instructions: []app.DeliveryEntry{{Path: "/home/u/.codex/AGENTS.md", State: "missing"}},
-		Hook:         app.DeliveryEntry{Path: "/home/u/.claude/settings.json", State: "missing"},
+		Skill: []app.DeliveryEntry{{Path: "/home/u/.agents/skills/ctxferry", State: "missing"}},
+		Harnesses: []app.HarnessDelivery{
+			{Name: "claude-code", Label: "Claude Code", Hook: &app.DeliveryEntry{Path: "/home/u/.claude/settings.json", State: "missing"}},
+			{Name: "codex", Label: "Codex", Instructions: &app.DeliveryEntry{Path: "/home/u/.codex/AGENTS.md", State: "missing"}},
+			{Name: "pi", Label: "Pi", Instructions: &app.DeliveryEntry{Path: "/home/u/.pi/agent/AGENTS.md", State: "missing"},
+				Hook: &app.DeliveryEntry{Path: "/home/u/.pi/agent/extensions/ctxferry.ts", State: "missing"}},
+		},
 	}
 }
 
 func instructionsDelivery() app.AgentDelivery {
 	del := noDelivery()
 	del.Skill[0].State = "installed"
-	del.Instructions[0].State = "present"
+	del.Harnesses[1].Instructions.State = "present"
 	return del
 }
 
@@ -96,7 +100,7 @@ func TestSetupCardFollowsReadBackState(t *testing.T) {
 	d.evidence.delivery.Skill[0].State = "missing"
 	window = newTester(t, d.view, 1280, 800)
 	requireLabels(t, window, setupTitle, "1 of 2 steps open · read "+d.data.ReadAt.Local().Format("15:04:05"))
-	add, _ := deliveryPlan(deliveryMode(d.evidence.delivery), false, skillCondition(d.evidence.delivery))
+	add, _ := deliveryPlan(deliveryMode(d.evidence.delivery), nil, nil, skillCondition(d.evidence.delivery))
 	if len(add) == 0 || add[0].label != "Reinstall the CtxFerry Skill" {
 		t.Errorf("no Skill reinstall step for a missing Skill beside instructions: %+v", add)
 	}
@@ -112,7 +116,7 @@ func TestSetupStepNeverDoneWhenUnreadable(t *testing.T) {
 	// One delivery file that cannot be parsed is not done either.
 	d.evidence.deliveryErr = nil
 	d.evidence.delivery = noDelivery()
-	d.evidence.delivery.Hook.State = "unreadable"
+	d.evidence.delivery.Harnesses[0].Hook.State = "unreadable"
 	if s := d.deliveryStep(); s.state != stepUnreadable {
 		t.Errorf("unreadable hook with nothing else delivered: state %v", s.state)
 	}
@@ -228,7 +232,7 @@ func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
 	forbidLabels(t, window, "Show commands")
 
 	for _, mode := range []string{"none", "instructions", "hook", "both"} {
-		add, remove := deliveryPlan(mode, mode == "hook" || mode == "both", skillForeign)
+		add, remove := deliveryPlan(mode, hooksIn(mode), nil, skillForeign)
 		if len(add) == 0 {
 			t.Errorf("%s: no way past the foreign Skill", mode)
 		}
@@ -247,4 +251,28 @@ func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
 	forbidLabels(t, window, "Add delivery",
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions"),
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall"))
+}
+
+// An agent installed after the first setup is offered its own block, and each
+// registered hook can be removed by itself.
+func TestDeliveryPlanCoversEveryAgentFound(t *testing.T) {
+	del := instructionsDelivery()
+	del.Harnesses[2].Detected = true
+	add, _ := deliveryPlan(deliveryMode(del), presentHooks(del), waitingAgents(del, true), skillCondition(del))
+	if len(add) == 0 || add[0].label != "Add the instruction blocks for Pi" {
+		t.Fatalf("no step for Pi: %+v", add)
+	}
+	d := setupDesktop(oneBinding, del)
+	d.route = desktopRoute{Page: pageDevice, Section: deviceDelivery}
+	window := newTester(t, d.view, 1280, 800)
+	requireLabels(t, window, "Active delivery: instructions · no delivery yet: Pi")
+
+	del.Harnesses[2].Hook.State = "present"
+	if got := waitingAgents(del, false); len(got) != 0 {
+		t.Errorf("Pi has its hook but still waits: %v", got)
+	}
+	_, remove := deliveryPlan(deliveryMode(del), presentHooks(del), nil, skillReady)
+	if len(remove) != 2 || !slices.Equal(remove[0].args, []string{"hook", "uninstall", "pi"}) {
+		t.Errorf("removal: %+v", remove)
+	}
 }

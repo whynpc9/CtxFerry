@@ -684,7 +684,7 @@ func TestAgentSessionsCannotApproveThemselves(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
-	for _, variable := range []string{"CLAUDECODE", "CODEX_THREAD_ID"} {
+	for _, variable := range []string{"CLAUDECODE", "CODEX_THREAD_ID", "PI_SESSION_ID", "OPENCODE", "COPILOT_AGENT_SESSION_ID", "CTXFERRY_AGENT"} {
 		t.Setenv(variable, "1")
 		// Reviewing is allowed; approving is not, and nothing is stored.
 		w.run(t, "trust", "preview", "--json").Success(t)

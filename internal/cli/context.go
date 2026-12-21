@@ -37,9 +37,14 @@ reference documents). Outside a bound Project only global and device overlays
 are printed, and with nothing to print the output is empty. It reads the local
 catalog only: no network, no writes, no migration.
 
-Deliver it with ctxferry hook install claude-code (a SessionStart hook), or
-let the ctxferry Skill and user-level instructions run it
-(ctxferry skill bootstrap).`
+Deliver it with ctxferry hook install <agent> (a session hook, extension or
+plugin), or let the ctxferry Skill and user-level instructions run it
+(ctxferry skill bootstrap).
+
+--format prints the JSON a harness expects from its session hook instead of
+Markdown. The hooks CtxFerry installs pass it. The directory is then the one the
+harness names in its environment or in the event on stdin, because some
+harnesses run hooks elsewhere. --dir names the directory outright.`
 
 func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
 	group := &cobra.Command{Use: "context", Short: "Read and write Project context"}
@@ -104,8 +109,33 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 	show.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
 		return a.ShowContext(ctx, *selector, cwd, variant, cursor)
 	})
-	inject := &cobra.Command{Use: "inject", Short: "Print the private AGENTS.md overlay for this directory (for session hooks)", Long: injectHelp, Args: cobra.NoArgs,
-		RunE: withCWD(invoke, func(a app.App, cwd string) (any, error) { return a.InjectContext(ctx, cwd) })}
+	inject := &cobra.Command{Use: "inject", Short: "Print the private AGENTS.md overlay for this directory (for session hooks)", Long: injectHelp, Args: cobra.NoArgs}
+	var format, dir string
+	inject.Flags().StringVar(&format, "format", "markdown", "Output format: "+strings.Join(app.InjectFormats, ", "))
+	inject.Flags().StringVar(&dir, "dir", "", "Render for this directory (default: the current one)")
+	inject.RunE = func(cmd *cobra.Command, args []string) error {
+		return withCWD(invoke, func(a app.App, cwd string) (any, error) {
+			if _, err := app.FormatInjection(format, ""); err != nil {
+				return nil, err
+			}
+			hook := format != "markdown"
+			if asJSON, _ := cmd.Flags().GetBool("json"); asJSON && hook {
+				return nil, app.Fail("usage", "--format prints its own JSON; leave out --json")
+			}
+			switch {
+			case dir != "":
+				cwd = dir
+			case hook:
+				cwd = hookDirectory(format, cmd.InOrStdin(), cwd)
+			}
+			out, err := a.InjectContext(ctx, cwd)
+			if err != nil || !hook {
+				return out, err
+			}
+			text, err := app.FormatInjection(format, out.Markdown)
+			return hookOutput(text), err
+		})(cmd, args)
+	}
 	var getScope string
 	get := &cobra.Command{Use: "get <name>", Short: "Read a document by name (device, project, tag, then global scope)", Args: cobra.ExactArgs(1)}
 	get.Flags().StringVar(&getScope, "scope", "", "Read from this scope only")

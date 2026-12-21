@@ -270,7 +270,7 @@ func (d *desktop) deviceSummary() {
 				if deliveryAttention(e.delivery) != "" {
 					t = toneAttention
 				}
-				chip(t, icBot, "Agent delivery: "+mode)
+				chip(t, icBot, "Agent delivery: "+deliveryModeLabel(mode))
 			}
 			if e.siteFound && e.siteErr == nil {
 				t := toneOk

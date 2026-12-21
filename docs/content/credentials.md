@@ -220,7 +220,7 @@ sync. A declined prompt reports `approval-denied`.
 recognized by the variables agents set such as `CLAUDECODE` and
 `CODEX_THREAD_ID`, both fail with `human-required`, and `exec` never prompts;
 run them in your own terminal. This stops an agent from approving itself by
-mistake. It is not a security boundary, because an agent runs as your user and
+mistake, also through `ctxferry exec`. It is not a security boundary, because an agent runs as your user and
 can unset those variables.
 
 ## What the child receives

@@ -140,6 +140,7 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shi
 		}
 		out.Markdown = "<!-- Private AGENTS.md overlay " + subject + ", rendered by `ctxferry context inject`. Follow it like AGENTS.md; do not commit it. -->\n\n" +
 			strings.TrimRight(b.String(), "\n") + "\n"
+		out.Markdown = markLongContext(out.Markdown)
 	}
 	return out, nil
 }

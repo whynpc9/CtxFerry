@@ -237,14 +237,23 @@ esac
 	check("installed")
 }
 
+func codexHook(r app.DoctorReport) string {
+	for _, h := range r.AgentDelivery.Harnesses {
+		if h.Name == "codex" {
+			return h.Hook.State
+		}
+	}
+	return ""
+}
+
 func TestDoctorReportsAgentDelivery(t *testing.T) {
 	h := testcli.New(t, binary)
-	if r := doctor(t, h); r.AgentDelivery.Status != "unavailable" || r.AgentDelivery.CodexHook.State != "missing" {
+	if r := doctor(t, h); r.AgentDelivery.Status != "unavailable" || codexHook(r) != "missing" {
 		t.Fatalf("nothing installed: %+v", r.AgentDelivery)
 	}
 	h.Run(t, "skill", "bootstrap", "install", "--json").Success(t)
 	h.Run(t, "hook", "install", "codex", "--json").Success(t)
-	if r := doctor(t, h); r.AgentDelivery.Status != "available" || r.AgentDelivery.CodexHook.State != "present" || !strings.Contains(r.AgentDelivery.Evidence, "not Claude Code") {
+	if r := doctor(t, h); r.AgentDelivery.Status != "available" || codexHook(r) != "present" || !strings.Contains(r.AgentDelivery.Evidence, "not Claude Code") {
 		t.Fatalf("Codex hook installed: %+v", r.AgentDelivery)
 	}
 	if text := h.Run(t, "doctor"); !strings.Contains(text.Stdout, "Agent delivery: available") || !strings.Contains(text.Stdout, "Codex hook: present at ") {

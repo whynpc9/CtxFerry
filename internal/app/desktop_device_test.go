@@ -15,6 +15,9 @@ func deviceTestApp(t *testing.T) (App, context.Context) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	for _, name := range []string{"PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
+		t.Setenv(name, "")
+	}
 	a := App{DataDir: filepath.Join(t.TempDir(), "data")}
 	if _, err := a.Init(ctx); err != nil {
 		t.Fatal(err)
@@ -26,11 +29,22 @@ func deliveryStates(d AgentDelivery) (skill, instructions []string, hook string)
 	for _, e := range d.Skill {
 		skill = append(skill, e.State)
 	}
-	for _, e := range d.Instructions {
-		instructions = append(instructions, e.State)
+	for _, name := range []string{"claude-code", "codex"} {
+		instructions = append(instructions, deliveryOf(d, name).Instructions.State)
 	}
-	return skill, instructions, d.Hook.State
+	return skill, instructions, hookState(d, "claude-code")
 }
+
+func deliveryOf(d AgentDelivery, name string) HarnessDelivery {
+	for _, h := range d.Harnesses {
+		if h.Name == name {
+			return h
+		}
+	}
+	return HarnessDelivery{}
+}
+
+func hookState(d AgentDelivery, name string) string { return deliveryOf(d, name).Hook.State }
 
 // Agent delivery is reported as found: nothing, then the Skill with
 // instruction blocks, then the hook as well.
@@ -72,8 +86,8 @@ func TestReadAgentDeliveryReportsEachFileAsFound(t *testing.T) {
 	if d, err = a.ReadAgentDelivery(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Hook.State != "present" {
-		t.Fatalf("hook after install: %s", d.Hook.State)
+	if hookState(d, "claude-code") != "present" {
+		t.Fatalf("hook after install: %+v", d)
 	}
 }
 
@@ -92,8 +106,8 @@ func TestReadAgentDeliveryReportsAnUnreadableHookFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Hook.State != "unreadable" || d.Hook.Error == nil {
-		t.Fatalf("hook = %+v, want unreadable with an error", d.Hook)
+	if hook := deliveryOf(d, "claude-code").Hook; hook.State != "unreadable" || hook.Error == nil {
+		t.Fatalf("hook = %+v, want unreadable with an error", hook)
 	}
 }
 

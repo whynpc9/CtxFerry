@@ -161,7 +161,7 @@ func RunShim(ctx context.Context, name string, args []string, stdin io.Reader, s
 		return 0
 	}
 	confirm := services.Confirm
-	if confirm == nil && agentSession() == "" && stdin == os.Stdin && stderr == os.Stderr && terminals(os.Stdin, os.Stderr) {
+	if confirm == nil && app.AgentSession() == "" && stdin == os.Stdin && stderr == os.Stderr && terminals(os.Stdin, os.Stderr) {
 		confirm = terminalConfirm(stderr)
 	}
 	code, err := a.Execute(ctx, decision.Plan, confirm, stdin, stdout, stderr, func() {})
