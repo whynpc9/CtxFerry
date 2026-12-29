@@ -283,11 +283,6 @@ func (a App) AddProvider(ctx context.Context, name string, p NamedProvider) (Pro
 			return out, err
 		}
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err

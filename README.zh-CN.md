@@ -180,15 +180,21 @@ ctxferry trust enable --variant dameng --preview <token>
 任何已审核字段因同步或本地修改而变化后，Secret 交付会以 `execution-definition-changed` 停止，直到此设备重新预览并启用。标记为 `--confirm-each-run` 的绑定不会仅凭信任放行。在交互式终端上，`exec` 显示命令、Resource 和定位信息并询问 `[y/N]`；在其他场景中，它以 `approval-required` 失败，并给出供人工使用的令牌：
 
 ```sh
+ctxferry trust pending --json
+ctxferry trust grant                    # 在终端选择并确认
 ctxferry trust grant <token>            # 单次运行
-ctxferry trust grant <token> --ttl 30m  # 30 分钟内的相同运行（最长 1h）
+ctxferry trust grant <token> --ttl 30m  # 30 分钟内允许任何命令使用这组绑定（最长 1h）
 ```
 
 信任记录和授权只保留在此设备上，从不同步或备份。
 
+单次授权仅限相同工作目录、程序和参数。安装 Pi 扩展后，可以在弹窗或 `/ctxferry-approve` 中查看待处理的命令和持久信任请求。
+
 ## 同步
 
 `sync enable --remote <private-repo>`、`sync preview` 和 `sync init --preview <id>` 将 Workspace 发布到私有 Git 仓库；`join <remote>` 加入另一台设备。共享记录、文档正文、Project env 和 SecretBinding 引用以明文同步；检出目录、端点覆盖、本地文档、Provider 会话和信任从不离开设备。参阅[私有同步指南](docs/content/zh-CN/sync.md)。
+
+在完成首次发布或加入后，可以在本机运行 `ctxferry sync auto on`。CLI 保存共享更改后会在后台同步，托管 hook 会用 `context inject --auto-sync` 刷新上下文，最多等待 3 秒。普通 `context inject` 始终离线。用 `ctxferry sync auto off` 关闭，已安装的系统服务需另行运行 `ctxferry sync uninstall-service` 移除。
 
 ## Artifact 与 Skill
 

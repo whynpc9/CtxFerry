@@ -195,6 +195,12 @@ and publishes their records only once the bytes are stored. See
 For conflict resolution, uncertain push outcomes, and failure-specific recovery,
 continue to [Recovery](recovery.md) and [Diagnostics](diagnostics.md).
 
+## Opt in on one device
+
+After initial publication or join, run `ctxferry sync auto on`. This device-local setting defaults to off. A shared CLI edit starts a detached sync driver that coalesces edits and exits after two quiet seconds with an empty queue. Offline retries stop after two minutes. Local edits can commit during a remote fetch. Managed hooks use `ctxferry context inject --auto-sync` to refresh a catalog older than 30 seconds. They wait up to three seconds. A timeout leaves the driver running and adds a warning to the overlay.
+
+Use `ctxferry sync auto` or `ctxferry sync auto status` to check the setting, OS service, last sync time, pending count and conflicts. Check `ctxferry sync status` or `ctxferry doctor` for a paused sync. Set `CTXFERRY_AUTO_SYNC=off` to suppress automatic triggers for a process. Use `ctxferry sync auto off` to turn them off on this device. The OS service has its own lifecycle. Install it separately for continuous polling and remove it with `ctxferry sync uninstall-service`.
+
 ## Optional background sync
 
 Without a service, `ctxferry sync` performs a one-shot cycle. To run a foreground

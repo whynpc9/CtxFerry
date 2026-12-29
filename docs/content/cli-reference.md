@@ -71,7 +71,7 @@ that has one checkout on this device uses it.
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global\|device>`, `--overlay`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title, summary and overlay setting unless passed again. Device-scoped documents stay local. `--overlay` makes a document part of the private AGENTS.md overlay. |
-| `ctxferry context inject` | `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`, `--dir <path>` | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. `--format` prints the JSON that agent expects from its hook, for the workspace the agent names. Read-only and offline. |
+| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`, `--dir <path>` | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. `--format` prints the JSON that agent expects from its hook, for the workspace the agent names. Offline by default. With auto-sync enabled, the flag requests a refresh and waits up to three seconds. |
 | `ctxferry context show` | `--variant <name>`, `--cursor <cursor>`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, execution, devices, and Resource and document indexes. |
 | `ctxferry context get <name>` | `--scope <scope>`, `--sync` | Read a document in device, Project, tag, then global scope, or in the explicitly selected scope. |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`, `--sync` | Search documents with literal keywords, at most 100 results per page. |
@@ -126,7 +126,8 @@ not synchronized.
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable), `--run`, `--label <name>`, `--capture-output`, `--collect <glob>` (repeatable), `--artifact <k>=<ref>` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Put CtxFerry flags before the program. All arguments after the program go to the child. `--run` records the run; `--capture-output` and `--collect` store its redacted output and matching files as artifacts; `--artifact` exports a pulled artifact's directory as `CTXFERRY_ARTIFACT_<K>`. |
 | `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
 | `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. Refused inside a coding agent's session. |
-| `ctxferry trust grant <token>` | `--ttl <duration>` | Approve a confirm-each-run request: one run, or identical runs for up to 1h. Refused inside a coding agent's session. |
+| `ctxferry trust pending` | — | List pending commands and trust reviews on this device without granting access. |
+| `ctxferry trust grant [token]` | `--ttl <duration>` | Human approval for one exact command and directory. A TTL covers any command using the bindings for up to 1h. Omit the token to select and confirm on a terminal. |
 | `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
 | `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |
 | `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |
@@ -158,7 +159,7 @@ it never runs the program without its env. See
 | `ctxferry skill rollback <name>` | `--target <agents\|claude-code>`, `--confirm <token>` | Preview or confirm restoration of the previously installed Skill. |
 | `ctxferry skill bootstrap install` | `--dry-run`, `--force`, `--instructions`, `--hook`, `--agent <name>` (repeatable) | Install or refresh the built-in CtxFerry Skill in `~/.agents/skills/ctxferry` and link it from `~/.claude/skills/ctxferry`, and print the managed instruction block. `--instructions` writes the block into the agents' user-level instruction files; `--hook` registers their session hooks. Both cover Claude Code, Codex and the other supported agents found here, or the ones `--agent` names. `--force` replaces a `ctxferry` Skill that bootstrap did not install. |
 | `ctxferry skill bootstrap uninstall` | `--dry-run`, `--force` | Remove the Skill entries, the managed instruction blocks and the hooks. `--force` also removes a `ctxferry` Skill that bootstrap did not install. |
-| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | Add or remove what runs `ctxferry context inject` at session start for `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` or `cursor`. Codex runs the hook only after you trust it in `/hooks`. |
+| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | Add or remove what runs `ctxferry context inject --auto-sync` at session start for `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` or `cursor`. Codex runs the hook only after you trust it in `/hooks`. |
 | `ctxferry skill group set <group> [name...]` | — | Replace a `global`, `project:<project>`, or `capability:<name>` Skill selection. |
 
 `--local` and `--git` identify alternative package sources. Git references must
@@ -205,8 +206,10 @@ repository. Review [Private sync](sync.md) before the first publication.
 | `ctxferry sync check` | — | Recheck configured Git reachability and authenticated GitHub privacy without publishing. |
 | `ctxferry sync conflicts <record-uuid>` | — | Show the preserved versions and details of one record conflict. |
 | `ctxferry sync resolve <record-uuid>` | `--if-conflict <id>`, `--take <local\|remote>`, `--file <path>` | Resolve a conflict using the required conflict ID and either an explicit side or strict replacement JSON with an inline body. |
+| `ctxferry sync auto [on\|off\|status]` | — | Set or inspect automatic sync on this device, service state, last sync and pending count. |
 | `ctxferry sync serve` | — | Run the synchronization service in the foreground. |
 | `ctxferry sync install-service` | — | Install background synchronization for the current user session. |
+| `ctxferry sync uninstall-service` | — | Remove this data directory’s sync service for the current user. |
 | `ctxferry join <git-remote>` | `--branch <name>`, `--subscribe <slug-or-uuid>` (repeatable), `--all-projects` | Join an existing Workspace from its sync branch with a new local Device identity. The default branch is `ctxferry-v1`; subscribe to selected Projects, all Projects, or none by default. |
 
 ### `workspace`

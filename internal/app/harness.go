@@ -17,8 +17,9 @@ import (
 // files; Mode A registers context inject with the harness itself, as a session
 // hook, extension or plugin. harness_registry.go says how for each harness.
 
-// InjectCommand is what both modes run.
+// InjectCommand stays offline for manual use and instructions.
 const InjectCommand = "ctxferry context inject"
+const hookInjectCommand = InjectCommand + " --auto-sync"
 
 const (
 	instructionsBegin = "<!-- ctxferry:begin -->"
@@ -212,7 +213,7 @@ func onlyManagedHook(text string) bool {
 // managedCommand reports a command CtxFerry registered, in any version.
 func managedCommand(command string) bool {
 	command = strings.TrimSpace(command)
-	return command == InjectCommand || strings.HasPrefix(command, InjectCommand+" --format ")
+	return command == hookInjectCommand || strings.HasPrefix(command, hookInjectCommand+" --format ") || command == InjectCommand || strings.HasPrefix(command, InjectCommand+" --format ")
 }
 
 // planEntry plans the entry in a hooks file shared with other hooks.

@@ -71,11 +71,6 @@ func (a App) ChangeDeviceTags(ctx context.Context, add, remove []string) (Device
 	if !validCapabilityTags(add) || !validCapabilityTags(remove) {
 		return out, Fail("invalid-tag", "tags must be lowercase slugs or os/arch pairs of at most 63 characters")
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err

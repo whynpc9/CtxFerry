@@ -46,7 +46,7 @@ func TestEveryHarnessHookRoundTrips(t *testing.T) {
 				t.Fatalf("install: %+v %v", plan, err)
 			}
 			b, _ := os.ReadFile(dry.Path)
-			if !strings.Contains(string(b), "ctxferry") || strings.HasSuffix(dry.Path, ".json") && !json.Valid(b) {
+			if !strings.Contains(string(b), "--auto-sync") || !strings.Contains(string(b), "ctxferry") || strings.HasSuffix(dry.Path, ".json") && !json.Valid(b) {
 				t.Fatalf("written file: %s", b)
 			}
 			if plan, err := a.InstallHook(h.name, "install", false); err != nil || plan.Status != "unchanged" {

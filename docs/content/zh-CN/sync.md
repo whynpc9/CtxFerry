@@ -120,6 +120,12 @@ ctxferry context show --sync --json
 
 同步还会在每轮之前把排队的 Artifact 上传到 Artifact 存储，并且只在字节存储完成后才发布其记录。参阅 [Skill 与 Artifact](skills-and-artifacts.md#上传离线工作和本地-artifact)。冲突解决、不确定推送结果和针对失败的恢复，请继续阅读[恢复](recovery.md)和[诊断](diagnostics.md)。
 
+## 按设备启用自动同步
+
+首次发布或加入后，运行 `ctxferry sync auto on`。此设置默认关闭，仅保存在本机。CLI 提交共享更改后会启动独立同步进程。进程合并连续修改，清空队列并空闲两秒后退出，离线时最多重试两分钟。网络拉取期间仍可写入本地 catalog。托管 hook 使用 `ctxferry context inject --auto-sync`，最近 30 秒同步成功过就直接读取，否则最多等待三秒。超时后后台同步继续，Agent 会看到一行过期提示。
+
+`ctxferry sync auto` 或 `ctxferry sync auto status` 显示设置、系统服务、上次同步时间、队列和冲突状态。可用 `ctxferry sync status` 和 `ctxferry doctor` 排查暂停原因。设置 `CTXFERRY_AUTO_SYNC=off` 可在当前进程禁用自动触发。运行 `ctxferry sync auto off` 关闭本机自动触发。系统服务独立管理，如需移除请运行 `ctxferry sync uninstall-service`。
+
 ## 可选后台同步
 
 没有服务时，`ctxferry sync` 执行一次性同步周期。要运行前台循环，请使用：

@@ -416,11 +416,6 @@ func (a App) BindProject(ctx context.Context, path, slug string) (BindResult, er
 // the checkout, and otherwise creates a Project from the checkout's Git
 // remotes and its subdirectory. A nonempty summary replaces the Project's.
 func (a App) BindProjectWith(ctx context.Context, path, slug, selector, summary string) (BindResult, error) {
-	release, lockErr := a.syncOwner(ctx)
-	if lockErr != nil {
-		return BindResult{}, lockErr
-	}
-	defer release()
 	var r BindResult
 	path, e := a.bindingPath(path)
 	if e != nil {
@@ -985,11 +980,6 @@ func (a App) ChangeProject(ctx context.Context, selector, cwd string, change Pro
 			return out, err
 		}
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
 		return out, err

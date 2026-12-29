@@ -7,7 +7,7 @@ import { execFile } from "node:child_process"
 
 const inject = (directory) =>
   new Promise((resolve) => {
-    execFile("ctxferry", ["context", "inject"], { cwd: directory, timeout: 10000, maxBuffer: 1 << 25 }, (error, stdout) => {
+    execFile("ctxferry", ["context", "inject", "--auto-sync"], { cwd: directory, timeout: 10000, maxBuffer: 1 << 25 }, (error, stdout) => {
       if (error) console.error("CtxFerry context was not loaded: " + error.message)
       resolve(error ? undefined : stdout.trim())
     })

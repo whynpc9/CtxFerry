@@ -88,7 +88,7 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 		}
 		for _, table := range []string{
 			"workspace", "projects", "devices",
-			"sync_config", "export_identities", "sync_baselines", "sync_outbox",
+			"export_identities", "sync_baselines", "sync_outbox",
 			"sync_conflicts", "sync_objects", "sync_tombstones", "sync_blocked", "providers", "skill_records",
 		} {
 			if _, err := conn.ExecContext(ctx, "INSERT INTO backup."+table+" SELECT * FROM main."+table); err != nil {
@@ -99,6 +99,8 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 			"INSERT INTO backup.sync_state(singleton,epoch,confirmed_head,history_bytes) SELECT singleton,epoch,confirmed_head,history_bytes FROM main.sync_state",
 			"INSERT INTO backup.device(singleton,id,name,os,arch,created_at,tags) SELECT singleton,id,'',os,arch,created_at,tags FROM main.device",
 			"INSERT INTO backup.records SELECT * FROM main.records WHERE json_extract(metadata,'$.policy.storage')='shared'",
+			// Recover the remote, but require opt-in again on the restored device.
+			"INSERT INTO backup.sync_config(singleton,remote,workspace_id,branch,identity) SELECT singleton,remote,workspace_id,branch,identity FROM main.sync_config",
 			"INSERT INTO backup.context_bodies SELECT b.* FROM main.context_bodies b JOIN backup.records r ON r.id=b.record_id",
 		}
 		if includeLocal {

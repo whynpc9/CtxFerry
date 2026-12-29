@@ -134,9 +134,17 @@ ctxferry trust enable --variant dameng --preview <preview>
 标记为 `--confirm-each-run` 的绑定从不仅凭信任就能交付。在交互式终端上，`exec` 打印命令、Resource 和定位符，并询问 `[y/N]`。没有终端时（例如 Agent），它以 `approval-required` 失败；`error.details.token` 标识该请求，由人来批准：
 
 ```sh
+ctxferry trust pending --json
+ctxferry trust grant                    # 在终端选择并确认
 ctxferry trust grant <token>             # 下一次相同的运行
-ctxferry trust grant <token> --ttl 30m   # 30 分钟内相同的运行（最多 1h）
+ctxferry trust grant <token> --ttl 30m   # 30 分钟内允许任何命令使用这组绑定（最多 1h）
 ```
+
+不带 token 时，`trust grant` 只在交互式终端列出最近 10 分钟内的请求。即使只有一条，也必须明确回答 `[y/N]`。单次授权绑定工作目录、程序和完整参数列表，在读取密钥和渲染环境变量成功后才扣减。指定 `--ttl` 会放宽命令和目录限制，授权范围仍限同一仓库、变体、执行定义和绑定。
+
+安装 `ctxferry hook install pi` 后，Pi 可在交互会话中显示最近两分钟内的本机请求。核对命令、目录、绑定和定位符后再选择单次、15 分钟或 1 小时。启用持久信任时请检查 env 模板和变更，定义发生变化时默认暂不启用。按 Esc 拒绝，自动提示暂停两分钟。使用 `/ctxferry-approve` 可随时查看待处理请求。
+
+Infisical 的 `exec` 先在本机检查令牌，再由实际读取验证权限。临时 GET 故障最多尝试三次。若 `secret-unavailable` 带有 `details.retryable: true`，等待约三秒后重试一次。仍失败时请让用户检查服务和访问权限。
 
 之后 Agent 重复相同的命令。授权只在本设备有效，从不同步。拒绝提示会报告 `approval-denied`。
 

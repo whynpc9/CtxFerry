@@ -75,7 +75,7 @@ export default function (pi: any) {
 	const load = async (ctx: any): Promise<string> => {
 		let problem = "";
 		try {
-			const result = await pi.exec("ctxferry", ["context", "inject"], { cwd: ctx.cwd, timeout: 10000 });
+			const result = await pi.exec("ctxferry", ["context", "inject", "--auto-sync"], { cwd: ctx.cwd, timeout: 10000 });
 			if (result.code === 0) return result.stdout.trim();
 			problem = result.stderr.trim() || `exit status ${result.code}`;
 		} catch (error) {

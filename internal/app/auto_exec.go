@@ -142,11 +142,6 @@ func (a App) ChangeAutoExec(ctx context.Context, selector, cwd string, words []s
 		return out, err
 	}
 	out.Rule = strings.Join(canonical, " ")
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
 		return out, err

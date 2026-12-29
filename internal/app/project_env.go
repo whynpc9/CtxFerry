@@ -347,11 +347,6 @@ func (a App) ChangeEnv(ctx context.Context, selector, cwd string, change EnvChan
 			return out, err
 		}
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
 		return out, err

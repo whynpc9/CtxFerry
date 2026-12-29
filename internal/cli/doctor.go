@@ -75,6 +75,9 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 			return err
 		}
 	}
+	if _, err := fmt.Fprintf(w, "Auto-sync: %s (paused: %t)\n", r.LastSync.Auto, r.LastSync.Paused); err != nil {
+		return err
+	}
 	if r.LastSync.LastSyncAt != nil {
 		if _, err := fmt.Fprintln(w, "Last successful sync at:", r.LastSync.LastSyncAt.Format(time.RFC3339)); err != nil {
 			return err

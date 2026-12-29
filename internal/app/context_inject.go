@@ -32,6 +32,10 @@ type ContextInjection struct {
 // global overlays, and before init it renders nothing, so a session hook can
 // run it from any directory.
 func (a App) InjectContext(ctx context.Context, cwd string) (ContextInjection, error) {
+	return a.injectContext(ctx, cwd, "")
+}
+
+func (a App) injectContext(ctx context.Context, cwd, warning string) (ContextInjection, error) {
 	out := ContextInjection{Overlays: []string{}}
 	db, err := store.OpenReadOnly(ctx, a.DataDir)
 	if errors.Is(err, store.ErrNotInitialized) {
@@ -53,7 +57,7 @@ func (a App) InjectContext(ctx context.Context, cwd string) (ContextInjection, e
 	case isStoreFailure(err):
 		return out, err
 	}
-	return renderInjection(ctx, db, project, cwd, a.ShimDir())
+	return renderInjection(ctx, db, project, cwd, a.ShimDir(), warning)
 }
 
 // isStoreFailure reports an error reading the catalog, as opposed to a
@@ -72,13 +76,13 @@ func (a App) RenderOverlay(ctx context.Context, projectID, cwd string) (ContextI
 	}
 	defer db.Close()
 	if projectID == "" {
-		return renderInjection(ctx, db, nil, cwd, a.ShimDir())
+		return renderInjection(ctx, db, nil, cwd, a.ShimDir(), "")
 	}
 	p, err := selectProject(ctx, db, projectID)
 	if err != nil {
 		return ContextInjection{}, err
 	}
-	return renderInjection(ctx, db, &p, cwd, a.ShimDir())
+	return renderInjection(ctx, db, &p, cwd, a.ShimDir(), "")
 }
 
 type overlayDoc struct {
@@ -86,7 +90,7 @@ type overlayDoc struct {
 	body string
 }
 
-func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shimDir string) (ContextInjection, error) {
+func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shimDir, warning string) (ContextInjection, error) {
 	out := ContextInjection{Overlays: []string{}}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -127,11 +131,13 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shi
 		fmt.Fprintf(&b, "<!-- ctxferry overlay: %s -->\n%s\n\n", ref, strings.TrimRight(d.body, "\n"))
 	}
 	if project != nil {
-		block, err := injectionFacts(ctx, tx, *project, cwd, shimDir)
+		block, err := injectionFacts(ctx, tx, *project, cwd, shimDir, warning)
 		if err != nil {
 			return out, err
 		}
 		b.WriteString(block)
+	} else if warning != "" {
+		b.WriteString("## CtxFerry\n\n" + warning + "\n")
 	}
 	if b.Len() > 0 {
 		subject := "outside any CtxFerry Project"
@@ -196,7 +202,7 @@ func overlayDocs(ctx context.Context, q projectReader, scopes []Scope) ([]overla
 // offer. List entries are dropped from the end until it fits InjectBudget.
 // injectionFacts renders the ## CtxFerry block. shimDir names the shim
 // directory, so rules PATH routes through a shim are listed.
-func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDir string) (string, error) {
+func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDir, warning string) (string, error) {
 	device, err := readDevice(ctx, q)
 	if err != nil {
 		return "", err
@@ -239,6 +245,9 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		more  string // what lists the rest
 	}
 	head := "- Project: `" + p.Slug + "`"
+	if warning != "" {
+		head = warning + "\n" + head
+	}
 	if p.Summary != "" {
 		head += " — " + oneLineText(p.Summary, 300)
 	}

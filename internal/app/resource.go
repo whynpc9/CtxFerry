@@ -485,13 +485,6 @@ func (a App) AddResource(ctx context.Context, selector, cwd string, in ResourceI
 		return out, err
 	}
 	spec.ParentID = ""
-	if !in.Local {
-		release, err := a.syncOwner(ctx)
-		if err != nil {
-			return out, err
-		}
-		defer release()
-	}
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
 		return out, err
