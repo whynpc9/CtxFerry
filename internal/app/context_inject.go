@@ -138,7 +138,7 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shi
 		if project != nil {
 			subject = "for Project " + project.Slug
 		}
-		out.Markdown = "<!-- Private AGENTS.md overlay " + subject + ", rendered by `ctxferry context inject`. Follow it like AGENTS.md; do not commit it. -->\n\n" +
+		out.Markdown = "<!-- Private AGENTS.md overlay " + subject + ". This is the output of `ctxferry context inject`, already loaded for this session. Follow it like AGENTS.md and do not commit it. Do not run `context inject`, `context show`, `env list`, or `secret list` again just to rediscover what is shown here. -->\n\n" +
 			strings.TrimRight(b.String(), "\n") + "\n"
 		out.Markdown = markLongContext(out.Markdown)
 	}
@@ -268,9 +268,9 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		exec += ". Variant `" + active.Name + "` applies on this branch"
 	}
 	if names := slices.Sorted(maps.Keys(p.Variants)); len(names) > 0 {
-		exec += ". Variants: " + strings.Join(names, ", ") + " (`ctxferry env list`)"
+		exec += ". Variants: " + strings.Join(names, ", ")
 	}
-	head += "\n" + exec + ". List secrets with `ctxferry secret list`; check readiness with `ctxferry secret status`."
+	head += "\n" + exec + ". Run `ctxferry secret status` only if exec reports authentication-required or secret-unavailable."
 	if routed := routedRules(shimDir, p); len(routed) > 0 {
 		head += "\n- These commands receive this env automatically through CtxFerry shims; run them without `ctxferry exec`: `" +
 			strings.Join(routed, "`, `") + "`"
@@ -279,6 +279,7 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		{head: "- Linked Projects:", more: "ctxferry project inspect"},
 		{head: "- Other devices:", more: "ctxferry device list"},
 		{head: "- Resources (`ctxferry exec --use <k>=<resource>[:<alias>]`):", more: "ctxferry resource list / ctxferry secret list"},
+		{head: "- Project secrets:", more: "ctxferry secret list"},
 		{head: "- Reference documents (`ctxferry context get <name>`):", more: "ctxferry context show"},
 		{head: "- Recent artifacts (`ctxferry artifact pull <name>` / `open <name>`):", more: "ctxferry artifact list"},
 	}
@@ -286,7 +287,7 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 	if err != nil {
 		return "", err
 	}
-	sections[4].items = recent.items
+	sections[5].items = recent.items
 	for _, l := range links {
 		where := l.Status
 		if len(l.Paths) > 0 {
@@ -298,14 +299,15 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		sections[1].items = append(sections[1].items, deviceLine(d.Name, d.OS, d.Arch, d.Tags))
 	}
 	for _, r := range resources {
-		item := "`" + r.Identity + "`"
+		v, err := viewResource(ctx, q, device.ID, resources, r)
+		if err != nil {
+			return "", err
+		}
+		item := "`" + r.Identity + "` → " + injectionEndpoint(v.endpoint)
 		if secrets := resourceSecrets(bindings, r); len(secrets) > 0 {
 			parts := make([]string, len(secrets))
 			for i, s := range secrets {
-				parts[i] = "`" + s.Alias + "`"
-				if s.ConfirmEachRun {
-					parts[i] += " [confirm-each-run]"
-				}
+				parts[i] = injectionAlias(s.Alias, s.ConfirmEachRun)
 			}
 			item += " (secrets: " + strings.Join(parts, ", ") + ")"
 		}
@@ -314,12 +316,17 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		}
 		sections[2].items = append(sections[2].items, item)
 	}
+	for _, b := range bindings {
+		if b.ResourceID == "" {
+			sections[3].items = append(sections[3].items, injectionAlias(b.Alias, b.TrustMode == trustConfirmEachRun))
+		}
+	}
 	for _, e := range entries {
 		item := "`" + e.Name + "` (" + e.Scope + ")"
 		if e.Title != "" && e.Title != e.Name {
 			item += " — " + oneLineText(e.Title, 160)
 		}
-		sections[3].items = append(sections[3].items, item)
+		sections[4].items = append(sections[4].items, item)
 	}
 	render := func(omitted []int) string {
 		var b strings.Builder
@@ -339,7 +346,7 @@ func injectionFacts(ctx context.Context, q projectReader, p Project, cwd, shimDi
 		return b.String()
 	}
 	omitted := make([]int, len(sections))
-	omitted[4] = recent.more
+	omitted[5] = recent.more
 	for {
 		text := render(omitted)
 		if len(text) <= InjectBudget {
@@ -426,4 +433,27 @@ func deviceLine(name, os, arch string, tags []string) string {
 // oneLineText folds whitespace and shortens text for a Markdown list item.
 func oneLineText(s string, n int) string {
 	return shortText(strings.Join(strings.Fields(s), " "), n)
+}
+
+func injectionAlias(alias string, confirm bool) string {
+	label := "`" + alias + "`"
+	if confirm {
+		label += " [confirm-each-run]"
+	}
+	return label
+}
+
+func injectionEndpoint(endpoint ResourceEndpoint) string {
+	switch endpoint.Status {
+	case "resolved":
+		uri := []rune(endpoint.URI)
+		if len(uri) > 200 {
+			uri = append(uri[:199], '…')
+		}
+		return "`" + string(uri) + "`"
+	case "missing":
+		return "(no endpoint on this device)"
+	default:
+		return "(endpoint invalid here)"
+	}
 }

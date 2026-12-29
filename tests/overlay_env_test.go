@@ -243,6 +243,8 @@ func TestContextInjectAndShowSurfaceResourceSecretsAndVariantEnv(t *testing.T) {
 	h.Run(t, "secret", "bind", "app", "--resource", "dameng-dev", "--from", "infisical://team/dameng#APP_PW", "--purpose", "App DB", "--json").Success(t)
 	h.Run(t, "secret", "bind", "admin", "--resource", "dameng-dev", "--from", "infisical://team/dameng#ADMIN_PW", "--confirm-each-run", "--purpose", "Admin DB", "--json").Success(t)
 
+	h.Run(t, "secret", "bind", "token", "--from", "infisical://team/dameng#PROJECT_KEY", "--confirm-each-run", "--json").Success(t)
+	addResource(t, h, "missing", "Local service", "local-only").Success(t)
 	// No base env; only the dameng variant sets ConnectionStrings__Biz.
 	h.Run(t, "env", "set", "--variant", "dameng", "--branch", "dameng/*",
 		"ConnectionStrings__Biz", "Server={{res.dameng-biz.host}};Database={{res.dameng-biz.path}};Password={{secret.dameng-biz:app}}", "--json").Success(t)
@@ -252,13 +254,21 @@ func TestContextInjectAndShowSurfaceResourceSecretsAndVariantEnv(t *testing.T) {
 	for _, want := range []string{
 		"it delivers ConnectionStrings__Biz",
 		"Variant `dameng` applies on this branch",
-		"`dameng-biz` (secrets: `admin` [confirm-each-run], `app`) — Business database",
-		"`sqlite-sample` — SQLite fixture",
-		"`ctxferry secret list`",
+		"`dameng-biz` → `dm://dmr_app@10.0.1.50:5236/DMR_BIZ` (secrets: `admin` [confirm-each-run], `app`) — Business database",
+		"`sqlite-sample` → `sqlite://fixtures/sample.db` — SQLite fixture",
+		"`missing` → (no endpoint on this device)",
+		"- Project secrets:\n  - `token` [confirm-each-run]",
+		"already loaded for this session", "Do not run `context inject`, `context show`, `env list`, or `secret list` again",
+		"Run `ctxferry secret status` only if exec reports authentication-required or secret-unavailable.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("context inject missing %q:\n%s", want, out)
 		}
+	}
+
+	h.Run(t, "resource", "override", "dameng-dev", "dm://app@localhost:15236", "--json").Success(t)
+	if got := inject(t, h); !strings.Contains(got, "dm://app@localhost:15236/DMR_BIZ") || strings.Contains(got, "10.0.1.50") || strings.Contains(got, "PROJECT_KEY") {
+		t.Fatalf("override or locator: %s", got)
 	}
 
 	show := h.Run(t, "context", "show", "--json").Success(t)
