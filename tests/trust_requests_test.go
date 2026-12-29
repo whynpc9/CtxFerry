@@ -247,3 +247,37 @@ func TestOldRequestsArePrunedAndActiveGrantsKept(t *testing.T) {
 	})
 	execReport(t, w.run(t, args...))
 }
+
+// A request denied near the end of its lifetime is pruned only once the
+// denial is over too.
+func TestPruningKeepsRecentDenials(t *testing.T) {
+	w, args := confirmedWorld(t)
+	other := append(slices.Clone(args), "LOG_LEVEL")
+	preview := execFailure(t, w.run(t, args...), "trust-required")["preview"].(string)
+	w.run(t, "trust", "deny", preview, "--json").Success(t)
+	w.age(t, "UPDATE pending_trust_reviews SET requested_at=?", 25*time.Hour)
+	// A review of another variant prunes old requests.
+	variant := []string{"exec", "--json", "--variant", "dev", "--", w.program, "credentials", "DATABASE_URL"}
+	execFailure(t, w.run(t, variant...), "trust-required")
+	execFailure(t, w.run(t, args...), "approval-denied")
+
+	w.enableTrust(t)
+	token := execFailure(t, w.run(t, args...), "approval-required")["token"].(string)
+	w.run(t, "trust", "deny", token, "--json").Success(t)
+	w.age(t, "UPDATE trust_leases SET requested_at=?", 25*time.Hour)
+	execFailure(t, w.run(t, other...), "approval-required")
+	execFailure(t, w.run(t, args...), "approval-denied")
+
+	w.age(t, "UPDATE trust_leases SET denied_at=? WHERE denied_at<>''", 25*time.Hour)
+	execFailure(t, w.run(t, append(other, "REGION")...), "approval-required")
+	w.catalog(t, func(db *sql.DB) error {
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM trust_leases WHERE token=?", token).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			t.Fatal("an old denial was kept")
+		}
+		return nil
+	})
+}

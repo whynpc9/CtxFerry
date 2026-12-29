@@ -357,13 +357,14 @@ func denialFailure(what, approve string) error {
 	return Fail("approval-denied", what+" was denied on this device; do not retry it. To approve it after all, a human can run: "+approve)
 }
 
-// pruneRequests drops requests nobody answered and grants long expired.
+// pruneRequests drops old requests, except those whose grant or denial is
+// recent enough to matter.
 func pruneRequests(ctx context.Context, c *sql.Conn, now time.Time) error {
 	cutoff := trustStamp(now.Add(-requestLifetime))
-	if _, err := c.ExecContext(ctx, "DELETE FROM trust_leases WHERE requested_at<? AND (granted_at='' OR expires_at<?)", cutoff, cutoff); err != nil {
+	if _, err := c.ExecContext(ctx, "DELETE FROM trust_leases WHERE requested_at<? AND denied_at<? AND (granted_at='' OR expires_at<?)", cutoff, cutoff, cutoff); err != nil {
 		return err
 	}
-	_, err := c.ExecContext(ctx, "DELETE FROM pending_trust_reviews WHERE requested_at<?", cutoff)
+	_, err := c.ExecContext(ctx, "DELETE FROM pending_trust_reviews WHERE requested_at<? AND denied_at<?", cutoff, cutoff)
 	return err
 }
 
