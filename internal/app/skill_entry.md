@@ -69,7 +69,7 @@ Stop on a handoff error. Report its code and message, and the variant when known
 | `approval-required` | approve this run: `ctxferry trust grant <token>` with `error.details.token`, then retry the same command once |
 | `human-required` | run the command you tried in their own terminal, outside this session. Do not work around the refusal |
 | `secret-detected` | check the files in `error.details.findings`. Remove a real secret; pass `--accept-file <path>` only for a file the human confirmed |
-| `approval-denied` | nothing; the human declined this run |
+| `approval-denied` | nothing; the human declined it. Do not retry unless they ask |
 | `endpoint-missing` | give the Resource an endpoint, `ctxferry resource add <name> --endpoint <uri>`, or set this device's with `ctxferry resource override <name> <uri>` |
 | `binding-missing` | bind the secret the env references: `ctxferry secret bind <alias> --from <uri>` |
 | `secret-unavailable` | if `details.retryable` is true, wait about 3 seconds and retry once. If it still fails or is not retryable, ask a human to check the provider entry and access permissions |

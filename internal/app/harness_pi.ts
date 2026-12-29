@@ -11,14 +11,13 @@ const execute = promisify(execFile);
 const timeout = 5 * 60_000;
 const fresh = 120_000;
 
-async function cli(cwd: string, args: string[], approval?: any) {
+async function cli(cwd: string, args: string[], decision = false) {
 	const env = { ...process.env };
-	if (approval) {
+	if (decision) {
 		for (const key of Object.keys(env)) {
 			if (AGENT_MARKERS.includes(key.toUpperCase())) delete env[key];
 		}
 		env.CTXFERRY_APPROVED_VIA = "pi-ui";
-		if (approval.token) env.CTXFERRY_APPROVED_REQUESTED_AT = approval.requestedAt;
 	}
 	const { stdout } = await execute("ctxferry", [...args, "--json"], { cwd, env, timeout: 10000, maxBuffer: 1 << 25 });
 	const result = JSON.parse(stdout);
@@ -100,7 +99,7 @@ export default function (pi: any) {
 	});
 
 	let queue = Promise.resolve<any>(undefined);
-	const denied = new Map<string, number>();
+	const unanswered = new Map<string, number>();
 	function enqueue(ctx: any, action: () => Promise<any>) {
 		queue = queue.then(action).catch(() => {
 			ctx.ui.notify("CtxFerry could not verify this request. Check ctxferry trust pending.", "warning");
@@ -124,22 +123,26 @@ export default function (pi: any) {
 		let scope: string;
 		if (r.token && [once, short, hour].includes(answer)) {
 			const ttl = answer === short ? "15m" : answer === hour ? "1h" : "";
-			const args = ["trust", "grant", r.token];
+			const args = ["trust", "grant", r.token, "--request", r.requestId];
 			if (ttl) args.push("--ttl", ttl);
-			const receipt = await cli(ctx.cwd, args, r);
+			const receipt = await cli(ctx.cwd, args, true);
 			if (receipt.token !== r.token) throw new Error("Wrong grant");
 			scope = ttl || "once";
 		} else if (!r.token && answer === enable) {
 			const args = ["--project", r.projectId, "trust", "enable"];
 			if (r.variant) args.push("--variant", r.variant);
-			const receipt = await cli(r.checkoutDir, [...args, "--preview", r.digest], r);
+			const receipt = await cli(r.checkoutDir, [...args, "--preview", r.digest], true);
 			if (receipt.state !== "enabled" || receipt.preview !== r.digest) throw new Error("Wrong preview");
 			scope = "persistent";
+		} else if (answer === undefined) {
+			// Dismissed or timed out: nobody decided, so nothing is recorded.
+			unanswered.set(key(r), Date.now() + fresh);
+			return "[CtxFerry: the user did not answer in Pi; do not retry.]";
 		} else {
-			denied.set(key(r), Date.now() + fresh);
+			await cli(ctx.cwd, ["trust", "deny", key(r), ...(r.token ? ["--request", r.requestId] : [])], true);
 			return "[CtxFerry: denied by the user in Pi; do not retry.]";
 		}
-		denied.delete(key(r));
+		unanswered.delete(key(r));
 		return "[CtxFerry: the user approved this in Pi (" + scope + "). Retry the exact command now.]";
 	}
 
@@ -148,8 +151,8 @@ export default function (pi: any) {
 		const id = lookup(event.content.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n"));
 		if (!id) return;
 		return enqueue(ctx, async () => {
-			for (const [k, until] of denied) if (until <= Date.now()) denied.delete(k);
-			if (denied.has(id)) return;
+			for (const [k, until] of unanswered) if (until <= Date.now()) unanswered.delete(k);
+			if (unanswered.has(id)) return;
 			const r = (await pending(ctx)).find((item) => key(item) === id);
 			if (!r || !(age(r) >= 0 && age(r) <= fresh)) return;
 			const text = await review(ctx, r);

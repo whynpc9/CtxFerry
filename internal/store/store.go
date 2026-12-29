@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 19
+const SchemaVersion = 20
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 18 {
+	if version < 1 || version > 19 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -76,6 +76,11 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 	}
 	if version >= 18 {
 		if _, err = db.ExecContext(ctx, artifactStoreSchema+artifactStoreCleanupSchema); err != nil {
+			return err
+		}
+	}
+	if version >= 19 {
+		if _, err = db.ExecContext(ctx, deviceApprovalSchema); err != nil {
 			return err
 		}
 	}
@@ -169,26 +174,36 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
-	if version < 19 {
-		err = Write(ctx, db, func(c *sql.Conn) error {
-			var v int
-			if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
-				return err
+	for _, step := range []struct {
+		version int
+		script  string
+	}{{19, deviceApprovalSchema}, {20, approvalRequestSchema}} {
+		if version < step.version {
+			if err = applySchema(ctx, db, step.version, step.script); err != nil {
+				return fail(err)
 			}
-			if v > schemaVersion {
-				return ErrUnsupportedSchema
-			}
-			if v >= 19 {
-				return nil
-			}
-			_, err := c.ExecContext(ctx, deviceApprovalSchema)
-			return err
-		})
-		if err != nil {
-			return fail(err)
 		}
 	}
 	return db, nil
+}
+
+// applySchema runs a script that needs no data conversion, unless another
+// process already brought the catalog to its version.
+func applySchema(ctx context.Context, db *sql.DB, version int, script string) error {
+	return Write(ctx, db, func(c *sql.Conn) error {
+		var v int
+		if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > schemaVersion {
+			return ErrUnsupportedSchema
+		}
+		if v >= version {
+			return nil
+		}
+		_, err := c.ExecContext(ctx, script)
+		return err
+	})
 }
 
 // These approvals and sync preferences belong exclusively to this device.
@@ -210,6 +225,29 @@ CREATE TABLE pending_trust_reviews (
 ALTER TABLE sync_config ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sync_progress ADD COLUMN last_success_at TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=19;`
+
+// approvalRequestSchema adds ADR 0007: a request keeps its ID until someone
+// answers it, denials last a while, and answers are logged with the surface
+// they came from. All of it stays on this device.
+const approvalRequestSchema = `
+ALTER TABLE trust_leases ADD COLUMN request_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE trust_leases ADD COLUMN denied_at TEXT NOT NULL DEFAULT '';
+UPDATE trust_leases SET request_id=lower(hex(randomblob(16)));
+ALTER TABLE pending_trust_reviews ADD COLUMN denied_at TEXT NOT NULL DEFAULT '';
+CREATE TABLE trust_decisions (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ device_id TEXT NOT NULL,
+ project_id TEXT NOT NULL,
+ variant TEXT NOT NULL,
+ repo_scope TEXT NOT NULL,
+ subject TEXT NOT NULL,
+ decision TEXT NOT NULL,
+ via TEXT NOT NULL,
+ expires_at TEXT NOT NULL DEFAULT '',
+ request TEXT NOT NULL DEFAULT '',
+ decided_at TEXT NOT NULL
+);
+PRAGMA user_version=20;`
 
 // migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
 func migrateV17(ctx context.Context, db *sql.DB) error {

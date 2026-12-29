@@ -459,7 +459,11 @@ func (a App) authorize(ctx context.Context, plan ExecPlan, confirm func(ExecConf
 		return nil
 	}
 	if confirm != nil {
-		if !confirm(*plan.Confirmation()) {
+		approved := confirm(*plan.Confirmation())
+		if err := recordPrompt(ctx, db, plan, approved); err != nil {
+			return err
+		}
+		if !approved {
 			return Fail("approval-denied", "the confirm-each-run execution was not approved")
 		}
 		return nil

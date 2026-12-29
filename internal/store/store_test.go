@@ -160,12 +160,32 @@ func TestV19DeviceApprovalsAndSyncDefaults(t *testing.T) {
 	}
 	defer db.Close()
 	var v, n int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 19 {
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != SchemaVersion {
 		t.Fatal(v, err)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM trust_leases,sync_config,sync_progress
  WHERE command_digest='' AND scope_token='' AND remaining=1 AND auto=0 AND requested=7 AND last_success_at=''
  AND NOT EXISTS (SELECT 1 FROM pending_trust_reviews)`).Scan(&n); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}
+
+// Requests an earlier build left pending can be answered after the upgrade,
+// so each needs an ID of its own.
+func TestV20IdentifiesExistingRequests(t *testing.T) {
+	root := legacyCatalog(t, 19, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,scope_token)
+ VALUES('a','device','project','','repo','{}','time','scope'),('b','device','project','','repo','{}','time','scope');
+ INSERT INTO pending_trust_reviews VALUES('digest','device','project','','repo','path','trust-required','{}','[]','time');`)
+	db, err := Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow("SELECT count(DISTINCT request_id) FROM trust_leases WHERE length(request_id)=32 AND denied_at=''").Scan(&n); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM pending_trust_reviews WHERE denied_at=''").Scan(&n); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
 }

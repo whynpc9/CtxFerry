@@ -213,20 +213,28 @@ ctxferry trust pending --json
 ctxferry trust grant                    # select and confirm in a terminal
 ctxferry trust grant <token>             # the next identical run
 ctxferry trust grant <token> --ttl 30m   # any command using these bindings for 30 min (max 1h)
+ctxferry trust deny <token>              # refuse it; also takes a preview token
+ctxferry trust log                       # recent decisions on this device
 ```
 
 Without a token, `trust grant` requires an interactive terminal. It lists requests from the last ten minutes and always asks for confirmation, even for a single request. A one-run grant matches the directory, program and exact argument list. Missing programs, failed secret reads and rendering errors leave it unspent. A TTL permits different commands and directories within the same repository scope, variant, definition and binding set.
 
-Install the Pi extension with `ctxferry hook install pi`. In an interactive session, Pi checks local requests from the last two minutes. Review the directory, command, bindings and locators before approving once, for 15 minutes or for an hour. For persistent trust, review the env templates and changes. Changed definitions default to **Not now**. Escape denies and suppresses automatic prompts for that request for two minutes. Open `/ctxferry-approve` to inspect outstanding requests at any time.
+`trust pending` lists requests from the last day that nobody answered. A request keeps its `requestId` while the agent retries, so you can still approve the one you are reading. Scripts can pass `--request <requestId>` to `trust grant` or `trust deny`; if that request was already answered, the command fails with `approval-stale`.
+
+After `trust deny`, the same command fails with `approval-denied` for two minutes instead of asking again. If you change your mind, `trust grant <token>` or `trust enable` still works.
+
+`trust log` lists the decisions of the last 30 days, including the command line and where each came from: `cli`, `exec-prompt` for the prompt of `exec`, or `pi-ui` for Pi. A tool that runs these commands for you can name itself in `CTXFERRY_APPROVED_VIA`. The log stays on this device.
+
+Install the Pi extension with `ctxferry hook install pi`. In an interactive session, Pi checks local requests from the last two minutes. Review the directory, command, bindings and locators before approving once, for 15 minutes or for an hour. For persistent trust, review the env templates and changes. Changed definitions default to **Not now**. **Deny** and **Not now** work like `trust deny`. Escape records no decision, but Pi does not prompt for that request again for two minutes. Open `/ctxferry-approve` to inspect outstanding requests at any time.
 
 For Infisical, `exec` checks the token locally and the actual read verifies access. Transient GET failures receive up to three attempts. If `secret-unavailable` includes `details.retryable: true`, wait about three seconds and retry once. If it still fails, ask the user to check the provider and access permissions.
 
 The agent then repeats the same command. Grants are device-local and never
 sync. A declined prompt reports `approval-denied`.
 
-`trust enable` and `trust grant` are for a human. In a coding agent's session,
+`trust enable`, `trust grant` and `trust deny` are for a human. In a coding agent's session,
 recognized by the variables agents set such as `CLAUDECODE` and
-`CODEX_THREAD_ID`, both fail with `human-required`, and `exec` never prompts;
+`CODEX_THREAD_ID`, they fail with `human-required`, and `exec` never prompts;
 run them in your own terminal. This stops an agent from approving itself by
 mistake, also through `ctxferry exec`. It is not a security boundary, because an agent runs as your user and
 can unset those variables.

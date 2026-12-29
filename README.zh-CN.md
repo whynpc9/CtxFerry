@@ -184,6 +184,8 @@ ctxferry trust pending --json
 ctxferry trust grant                    # 在终端选择并确认
 ctxferry trust grant <token>            # 单次运行
 ctxferry trust grant <token> --ttl 30m  # 30 分钟内允许任何命令使用这组绑定（最长 1h）
+ctxferry trust deny <token>             # 拒绝请求，相同命令 2 分钟内不再询问
+ctxferry trust log                      # 最近的审批决定及其来源
 ```
 
 信任记录和授权只保留在此设备上，从不同步或备份。

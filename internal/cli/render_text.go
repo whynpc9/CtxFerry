@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 	"unicode"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -77,6 +78,14 @@ func flag(v *bool) string {
 }
 
 var safeToken = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+func shellWords(command []string) string {
+	words := make([]string, len(command))
+	for i, w := range command {
+		words[i] = shellWord(w)
+	}
+	return strings.Join(words, " ")
+}
 
 // shellWord shows one program or argument unambiguously: anything but a plain
 // token is quoted with every control character escaped, so a reviewed command
@@ -548,6 +557,50 @@ func renderLease(w io.Writer, r app.LeaseReceipt) error {
 	}
 	p.line("Granted %s until %s", uses, r.ExpiresAt)
 	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Variant: r.Request.Variant, Dir: r.Request.Dir, Bindings: r.Request.Bindings})
+	return p.flush(w)
+}
+
+func renderDenial(w io.Writer, r app.DenialReceipt) error {
+	var p textPage
+	if r.Request == nil {
+		p.line("Denied enabling definition %s until %s", r.Preview, r.Until)
+	} else {
+		p.line("Denied until %s", r.Until)
+		renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Variant: r.Request.Variant, Dir: r.Request.Dir, Bindings: r.Request.Bindings})
+	}
+	return p.flush(w)
+}
+
+func renderTrustLog(w io.Writer, r app.TrustLog) error {
+	var p textPage
+	if len(r.Decisions) == 0 {
+		p.line("No approval decisions in the last 30 days.")
+		return p.flush(w)
+	}
+	seconds := func(stamp string) string {
+		at, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			return stamp
+		}
+		return at.UTC().Format(time.RFC3339)
+	}
+	rows := [][]string{}
+	for _, d := range r.Decisions {
+		decision := map[string]string{"once": "approved once", "ttl": "approved until " + seconds(d.ExpiresAt), "enable": "enabled", "deny": "denied"}[d.Decision]
+		project := d.ProjectSlug
+		if project == "" {
+			project = d.ProjectID
+		}
+		if d.Variant != "" {
+			project += ":" + d.Variant
+		}
+		subject := fmt.Sprintf("definition %.12s", d.Preview)
+		if d.Request != nil {
+			subject = shellWords(d.Request.Command)
+		}
+		rows = append(rows, []string{seconds(d.DecidedAt), decision, "via " + oneLine(d.Via), oneLine(project), subject})
+	}
+	p.grid("", rows)
 	return p.flush(w)
 }
 

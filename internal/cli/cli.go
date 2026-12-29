@@ -275,6 +275,10 @@ func render(w io.Writer, result any) error {
 		return renderExecutionReview(w, r)
 	case app.LeaseReceipt:
 		return renderLease(w, r)
+	case app.DenialReceipt:
+		return renderDenial(w, r)
+	case app.TrustLog:
+		return renderTrustLog(w, r)
 	case app.DeviceList:
 		return renderDevices(w, r)
 	case app.EnvList:

@@ -138,17 +138,25 @@ ctxferry trust pending --json
 ctxferry trust grant                    # 在终端选择并确认
 ctxferry trust grant <token>             # 下一次相同的运行
 ctxferry trust grant <token> --ttl 30m   # 30 分钟内允许任何命令使用这组绑定（最多 1h）
+ctxferry trust deny <token>              # 拒绝请求，也可传入预览 token
+ctxferry trust log                       # 本设备最近的审批记录
 ```
 
 不带 token 时，`trust grant` 只在交互式终端列出最近 10 分钟内的请求。即使只有一条，也必须明确回答 `[y/N]`。单次授权绑定工作目录、程序和完整参数列表，在读取密钥和渲染环境变量成功后才扣减。指定 `--ttl` 会放宽命令和目录限制，授权范围仍限同一仓库、变体、执行定义和绑定。
 
-安装 `ctxferry hook install pi` 后，Pi 可在交互会话中显示最近两分钟内的本机请求。核对命令、目录、绑定和定位符后再选择单次、15 分钟或 1 小时。启用持久信任时请检查 env 模板和变更，定义发生变化时默认暂不启用。按 Esc 拒绝，自动提示暂停两分钟。使用 `/ctxferry-approve` 可随时查看待处理请求。
+`trust pending` 列出最近一天内尚未答复的请求。Agent 重试时 `requestId` 保持不变，因此你仍可批准正在查看的请求。脚本可向 `trust grant` 或 `trust deny` 传入 `--request <requestId>`；如果该请求已有答复，命令会以 `approval-stale` 失败。
+
+执行 `trust deny` 后的两分钟内，相同命令会以 `approval-denied` 失败，不再重复询问。如果改变主意，仍可运行 `trust grant <token>` 或 `trust enable`。
+
+`trust log` 列出最近 30 天的审批决定，包括完整命令行和来源：`cli`、`exec-prompt`（`exec` 自身的提示）或 `pi-ui`（Pi）。代你运行这些命令的工具可通过 `CTXFERRY_APPROVED_VIA` 标明自己的名称。记录只保留在本设备上。
+
+安装 `ctxferry hook install pi` 后，Pi 可在交互会话中显示最近两分钟内的本机请求。核对命令、目录、绑定和定位符后再选择单次、15 分钟或 1 小时。启用持久信任时请检查 env 模板和变更，定义发生变化时默认暂不启用。选择 **Deny** 或 **Not now** 等同于 `trust deny`。按 Esc 不记录任何决定，但 Pi 在两分钟内不再为该请求弹出提示。使用 `/ctxferry-approve` 可随时查看待处理请求。
 
 Infisical 的 `exec` 先在本机检查令牌，再由实际读取验证权限。临时 GET 故障最多尝试三次。若 `secret-unavailable` 带有 `details.retryable: true`，等待约三秒后重试一次。仍失败时请让用户检查服务和访问权限。
 
 之后 Agent 重复相同的命令。授权只在本设备有效，从不同步。拒绝提示会报告 `approval-denied`。
 
-`trust enable` 和 `trust grant` 由人来执行。在编码 Agent 的会话中（通过 Agent 设置的变量识别，例如 `CLAUDECODE` 和 `CODEX_THREAD_ID`），两者都会以 `human-required` 失败，`exec` 也不会提示；请在你自己的终端中运行。这可以防止 Agent 误批准自己的请求（包括通过 `ctxferry exec`），但不是安全边界：Agent 以你的用户身份运行，可以取消设置这些变量。
+`trust enable`、`trust grant` 和 `trust deny` 由人来执行。在编码 Agent 的会话中（通过 Agent 设置的变量识别，例如 `CLAUDECODE` 和 `CODEX_THREAD_ID`），它们都会以 `human-required` 失败，`exec` 也不会提示；请在你自己的终端中运行。这可以防止 Agent 误批准自己的请求（包括通过 `ctxferry exec`），但不是安全边界：Agent 以你的用户身份运行，可以取消设置这些变量。
 
 ## 子进程收到什么
 

@@ -126,8 +126,10 @@ not synchronized.
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`, `--use <k>=<resource>[:<binding>]` (repeatable), `--run`, `--label <name>`, `--capture-output`, `--collect <glob>` (repeatable), `--artifact <k>=<ref>` (repeatable) | Run a program in the current checkout with the Project's env and the variant that applies. Put CtxFerry flags before the program. All arguments after the program go to the child. `--run` records the run; `--capture-output` and `--collect` store its redacted output and matching files as artifacts; `--artifact` exports a pulled artifact's directory as `CTXFERRY_ARTIFACT_<K>`. |
 | `ctxferry trust preview` | `--variant <name>` | Show the reviewed definition and what changed since it was enabled on this Device. |
 | `ctxferry trust enable` | `--variant <name>`, `--preview <token>` | Enable the exact previewed definition on this Device. Refused inside a coding agent's session. |
-| `ctxferry trust pending` | — | List pending commands and trust reviews on this device without granting access. |
-| `ctxferry trust grant [token]` | `--ttl <duration>` | Human approval for one exact command and directory. A TTL covers any command using the bindings for up to 1h. Omit the token to select and confirm on a terminal. |
+| `ctxferry trust pending` | — | List the last day's unanswered commands and trust reviews on this device without granting access. |
+| `ctxferry trust grant [token]` | `--ttl <duration>`, `--request <id>` | Human approval for one exact command and directory. A TTL covers any command using the bindings for up to 1h. Omit the token to select and confirm on a terminal. `--request` accepts only the request with that `requestId`. |
+| `ctxferry trust deny <token\|preview>` | `--request <id>` | Refuse a pending command or trust review. The same command fails with `approval-denied` for two minutes. |
+| `ctxferry trust log` | — | List this device's approval decisions of the last 30 days and where each came from. |
 | `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
 | `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |
 | `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |

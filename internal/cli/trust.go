@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,11 +26,44 @@ and enabled again. Trust records and grants stay on this device.
 
 Confirm-each-run bindings also need approval for each run: exec prompts on a
 terminal, and otherwise fails with approval-required and a token for
-ctxferry trust grant.
+ctxferry trust grant. pending lists the requests of the last day that nobody
+answered. deny refuses one: for two minutes the same command then fails with
+approval-denied instead of asking again.
 
-enable and grant are a human's decision: inside a coding agent's session they
-fail with human-required, and exec does not prompt there. This guards against
-an agent approving itself by mistake; it is not a security boundary.`
+enable, grant and deny are a human's decision: inside a coding agent's session
+they fail with human-required, and exec does not prompt there. This guards
+against an agent approving itself by mistake; it is not a security boundary.
+
+log lists this device's decisions of the last 30 days and where each came from.`
+
+// approvalSurface names where a decision was made, for the trust log. Tools
+// that ask on CtxFerry's behalf set the variable; it is not authenticated.
+func approvalSurface() (string, error) {
+	const variable = "CTXFERRY_APPROVED_VIA"
+	via := os.Getenv(variable)
+	if via == "" {
+		return "cli", nil
+	}
+	if !surfaceName.MatchString(via) {
+		return "", app.Fail("usage", variable+" must be a short lowercase name, such as pi-ui")
+	}
+	return via, nil
+}
+
+var surfaceName = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,63}$`)
+
+// decide runs a decision that only a human may take.
+func decide(command string, a app.App, action func(app.App) (any, error)) (any, error) {
+	if err := requireHuman(command); err != nil {
+		return nil, err
+	}
+	via, err := approvalSurface()
+	if err != nil {
+		return nil, err
+	}
+	a.Surface = via
+	return action(a)
+}
 
 func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.Command {
 	group := &cobra.Command{Use: "trust", Short: "Review, enable and grant secret delivery on this device", Long: trustHelp}
@@ -44,10 +78,9 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 		cmd.Flags().StringVar(&variant, "variant", "", "Variant (default: the one matching this branch, else none)")
 		cmd.RunE = withCWD(invoke, func(a app.App, cwd string) (any, error) {
 			if action == "enable" {
-				if err := requireHuman("trust enable"); err != nil {
-					return nil, err
-				}
-				return a.EnableTrust(ctx, *project, cwd, variant, preview)
+				return decide("trust enable", a, func(a app.App) (any, error) {
+					return a.EnableTrust(ctx, *project, cwd, variant, preview)
+				})
 			}
 			return a.PreviewTrust(ctx, *project, cwd, variant)
 		})
@@ -57,29 +90,44 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 	var ttl time.Duration
 	grant := &cobra.Command{Use: "grant [token]", Short: "Approve the confirm-each-run request named by an approval-required token", Args: cobra.MaximumNArgs(1)}
 	grant.Flags().DurationVar(&ttl, "ttl", 0, "Approve these bindings for any command (at most 1h), default this exact command once")
+	var grantRequest, denyRequest string
+	const requestHelp = "Answer only the request with this ID (requestId in trust pending), else fail with approval-stale"
+	grant.Flags().StringVar(&grantRequest, "request", "", requestHelp)
 	grant.RunE = func(cmd *cobra.Command, args []string) error {
 		return invoke(func(a app.App) (any, error) {
-			if err := requireHuman("trust grant"); err != nil {
-				return nil, err
-			}
-			if len(args) == 1 {
-				return a.GrantPendingLease(ctx, args[0], ttl, os.Getenv("CTXFERRY_APPROVED_REQUESTED_AT"))
-			}
-			if !interactive(cmd) {
-				return nil, app.Fail("usage", "trust grant without a token requires an interactive terminal")
-			}
-			pending, err := a.PendingTrust(ctx)
-			if err != nil {
-				return nil, err
-			}
-			selected, err := selectLease(cmd.InOrStdin(), cmd.ErrOrStderr(), pending.Leases, ttl)
-			if err != nil {
-				return nil, err
-			}
-			return a.GrantPendingLease(ctx, selected.Token, ttl, selected.RequestedAt)
+			return decide("trust grant", a, func(a app.App) (any, error) {
+				if len(args) == 1 {
+					return a.GrantPendingLease(ctx, args[0], ttl, grantRequest)
+				}
+				if grantRequest != "" {
+					return nil, app.Fail("usage", "--request needs the token it belongs to")
+				}
+				if !interactive(cmd) {
+					return nil, app.Fail("usage", "trust grant without a token requires an interactive terminal")
+				}
+				pending, err := a.PendingTrust(ctx)
+				if err != nil {
+					return nil, err
+				}
+				selected, err := selectLease(cmd.InOrStdin(), cmd.ErrOrStderr(), pending.Leases, ttl)
+				if err != nil {
+					return nil, err
+				}
+				return a.GrantPendingLease(ctx, selected.Token, ttl, selected.RequestID)
+			})
 		})(cmd, args)
 	}
-	group.AddCommand(grant)
+	deny := &cobra.Command{Use: "deny <token|preview>", Short: "Deny a pending request by its grant or preview token", Args: cobra.ExactArgs(1),
+		Long: "Deny a pending request. For two minutes the same command fails with approval-denied\ninstead of asking again. trust grant and trust enable still work and override it."}
+	deny.Flags().StringVar(&denyRequest, "request", "", requestHelp)
+	deny.RunE = func(cmd *cobra.Command, args []string) error {
+		return invoke(func(a app.App) (any, error) {
+			return decide("trust deny", a, func(a app.App) (any, error) { return a.DenyTrust(ctx, args[0], denyRequest) })
+		})(cmd, args)
+	}
+	log := &cobra.Command{Use: "log", Short: "List this device's recent approval decisions", Args: cobra.NoArgs,
+		RunE: invoke(func(a app.App) (any, error) { return a.TrustLog(ctx) })}
+	group.AddCommand(grant, deny, log)
 	return group
 }
 
