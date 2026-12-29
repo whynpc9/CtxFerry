@@ -206,6 +206,7 @@ ctxferry trust pending --json
 ctxferry trust grant                    # select and confirm in a terminal
 ctxferry trust grant <token>            # one run
 ctxferry trust grant <token> --ttl 30m  # any command using these bindings for 30 min (max 1h)
+ctxferry trust watch                    # keep open next to the agent and answer with one key
 ctxferry trust deny <token>             # refuse it; the same command stops asking for 2 min
 ctxferry trust log                      # recent decisions and where each came from
 ```

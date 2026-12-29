@@ -97,9 +97,16 @@ func shellWord(s string) string {
 	return strconv.Quote(s)
 }
 
+// misleading reports characters that break a line, redraw it or change how it
+// reads: controls, line separators, and invisible format characters such as
+// the ones that reverse text. The joiners of emoji and some scripts are fine.
+func misleading(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d'
+}
+
 // oneLine quotes a value that would otherwise break or redraw its line.
 func oneLine(s string) string {
-	if strings.ContainsFunc(s, unicode.IsControl) {
+	if strings.ContainsFunc(s, misleading) {
 		return strconv.Quote(s)
 	}
 	return s
@@ -507,30 +514,10 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 	var p textPage
 	p.line("Variant %s in %s: %s", dashless(r.Variant), oneLine(r.RepoScope), r.State)
 	p.field("Enabled at", r.EnabledAt)
-	if d := r.Definition; d != nil {
-		p.field("Project UUID", d.ProjectID)
-		p.field("Subdirectory", oneLine(d.Subdir))
-		keys := make([]string, 0, len(d.Env))
-		for k := range d.Env {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			p.line("Env %s = %s", k, oneLine(d.Env[k]))
-		}
-		// Every reviewed field of each binding, so a first approval shows the
-		// whole delivery before an enable token is used.
-		for _, b := range d.Bindings {
-			p.line("\nSecret %s (%s, %s)", b.Ref, b.ID, b.TrustMode)
-			p.field("  Resource", b.ResourceID)
-			p.line("  Via %s, %s", providerLabel(b.ProviderProfile), locatorLabel(b.Locator))
-		}
+	if r.Definition != nil {
+		renderDefinition(&p, *r.Definition)
 	}
-	changes := [][]string{}
-	for _, c := range r.Changes {
-		changes = append(changes, []string{c.Field, oneLine(string(c.Enabled)), "->", oneLine(string(c.Current))})
-	}
-	p.table("Changed since enabled", changes)
+	renderChanges(&p, r.Changes)
 	if r.Preview != "" && r.State != "enabled" && r.State != "not-required" {
 		p.line("\nPreview token: %s", r.Preview)
 		enable := "ctxferry trust enable --preview " + r.Preview
@@ -540,6 +527,35 @@ func renderExecutionReview(w io.Writer, r app.ExecutionReview) error {
 		p.line("Enable with %s", enable)
 	}
 	return p.flush(w)
+}
+
+// renderDefinition shows every reviewed field, so a first approval shows the
+// whole delivery before it is enabled.
+func renderDefinition(p *textPage, d app.ReviewedDefinition) {
+	p.field("Project UUID", d.ProjectID)
+	p.field("Subdirectory", oneLine(d.Subdir))
+	keys := make([]string, 0, len(d.Env))
+	for k := range d.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		p.line("Env %s = %s", k, oneLine(d.Env[k]))
+	}
+	p.field("Auto-exec", oneLine(strings.Join(d.AutoExec, ", ")))
+	for _, b := range d.Bindings {
+		p.line("\nSecret %s (%s, %s)", b.Ref, b.ID, b.TrustMode)
+		p.field("  Resource", b.ResourceID)
+		p.line("  Via %s, %s", oneLine(providerLabel(b.ProviderProfile)), oneLine(locatorLabel(b.Locator)))
+	}
+}
+
+func renderChanges(p *textPage, changed []app.ExecutionChange) {
+	rows := [][]string{}
+	for _, c := range changed {
+		rows = append(rows, []string{c.Field, oneLine(string(c.Enabled)), "->", oneLine(string(c.Current))})
+	}
+	p.table("Changed since enabled", rows)
 }
 
 func dashless(s string) string {
@@ -571,6 +587,21 @@ func renderDenial(w io.Writer, r app.DenialReceipt) error {
 	return p.flush(w)
 }
 
+// decisionLabel names a logged decision. until follows a time-limited grant.
+func decisionLabel(decision, until string) string {
+	switch decision {
+	case "once":
+		return "approved once"
+	case "ttl":
+		return "approved" + until
+	case "enable":
+		return "enabled"
+	case "deny":
+		return "denied"
+	}
+	return decision
+}
+
 func renderTrustLog(w io.Writer, r app.TrustLog) error {
 	var p textPage
 	if len(r.Decisions) == 0 {
@@ -586,7 +617,7 @@ func renderTrustLog(w io.Writer, r app.TrustLog) error {
 	}
 	rows := [][]string{}
 	for _, d := range r.Decisions {
-		decision := map[string]string{"once": "approved once", "ttl": "approved until " + seconds(d.ExpiresAt), "enable": "enabled", "deny": "denied"}[d.Decision]
+		decision := decisionLabel(d.Decision, " until "+seconds(d.ExpiresAt))
 		project := d.ProjectSlug
 		if project == "" {
 			project = d.ProjectID

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -40,8 +41,20 @@ type Services struct {
 	// Arg0 is the name a shim was started under, which locates its data
 	// root when it is a Unix symlink.
 	Arg0 string
+	// ApprovalWait replaces how long exec waits for a person while trust
+	// watch runs. Zero means a minute.
+	ApprovalWait time.Duration
 	// parseOnly checks arguments and flags without running the command.
 	parseOnly bool
+}
+
+// approvalWait stays below the two minutes after which common agent shells
+// give up on a command.
+func (s Services) approvalWait() time.Duration {
+	if s.ApprovalWait != 0 {
+		return s.ApprovalWait
+	}
+	return time.Minute
 }
 
 // Validate checks args against the CLI grammar, including flag names, argument
@@ -75,7 +88,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	root.SetErr(stderr)
 	root.SetArgs(args)
 	root.PersistentFlags().StringVar(&projectSelector, "project", "", "Explicit Project UUID or slug")
-	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Machine-readable output: a JSON envelope, or a JSONL stream for exec")
+	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Machine-readable output: a JSON envelope, or a JSONL stream for exec and trust watch")
 	root.PersistentFlags().StringVar(&dataDir, "data-dir", "", "Application data root (defaults to CTXFERRY_DATA_DIR)")
 	_ = root.PersistentFlags().MarkHidden("data-dir")
 	invoke := func(fn func(app.App) (any, error)) func(*cobra.Command, []string) error {
@@ -94,7 +107,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 				}
 				dir = "" // Doctor can still report checks unrelated to the catalog.
 			}
-			a := app.App{DataDir: dir, Providers: services.Providers}
+			a := app.App{DataDir: dir, Providers: services.Providers, ApprovalWait: services.approvalWait()}
 			if os.Getenv("CTXFERRY_AUTO_SYNC") != "off" {
 				a.OnSharedChange = func() { a.KickAutoSync(ctx, func() error { return startDetachedSync(dir) }) }
 			}
@@ -106,10 +119,11 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	secrets, providerCommands := secretCommands(ctx, invoke, &projectSelector)
 	var execExit int
 	execRan := false
+	streaming := false // The command writes its own JSON lines.
 	onExit := func(code int) { execExit, execRan = code, true }
 	execute := execCommand(ctx, invoke, &projectSelector, &jsonOutput, services.Confirm, onExit)
 	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
-		execute, trustCommand(ctx, invoke, &projectSelector), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
+		execute, trustCommand(ctx, invoke, &projectSelector, &jsonOutput, func() { streaming = true }), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
 		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
 		runCommand(ctx, invoke, &projectSelector), syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 
@@ -181,7 +195,11 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 			fmt.Fprintln(stderr, failure.Message)
 		}
 	}
-	if asJSON {
+	if streaming {
+		if failure != nil {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{"type": "error", "error": failure})
+		}
+	} else if asJSON {
 		if err != nil {
 			result = nil
 		}

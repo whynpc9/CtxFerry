@@ -28,9 +28,10 @@ Confirm-each-run bindings also need approval for each run: exec prompts on a
 terminal, and otherwise fails with approval-required and a token for
 ctxferry trust grant. pending lists the requests of the last day that nobody
 answered. deny refuses one: for two minutes the same command then fails with
-approval-denied instead of asking again.
+approval-denied instead of asking again. watch shows requests as they arrive
+and answers them with one key; while it runs, exec waits for the answer.
 
-enable, grant and deny are a human's decision: inside a coding agent's session
+enable, grant, deny and watch are a human's decision: inside a coding agent's session
 they fail with human-required, and exec does not prompt there. This guards
 against an agent approving itself by mistake; it is not a security boundary.
 
@@ -65,7 +66,7 @@ func decide(command string, a app.App, action func(app.App) (any, error)) (any, 
 	return action(a)
 }
 
-func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.Command {
+func trustCommand(ctx context.Context, invoke invoker, project *string, jsonOutput *bool, streamed func()) *cobra.Command {
 	group := &cobra.Command{Use: "trust", Short: "Review, enable and grant secret delivery on this device", Long: trustHelp}
 	for _, action := range []string{"preview", "enable"} {
 		var variant, preview string
@@ -127,7 +128,7 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 	}
 	log := &cobra.Command{Use: "log", Short: "List this device's recent approval decisions", Args: cobra.NoArgs,
 		RunE: invoke(func(a app.App) (any, error) { return a.TrustLog(ctx) })}
-	group.AddCommand(grant, deny, log)
+	group.AddCommand(grant, deny, log, trustWatchCommand(ctx, invoke, jsonOutput, streamed))
 	return group
 }
 

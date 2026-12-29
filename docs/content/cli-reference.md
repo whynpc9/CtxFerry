@@ -21,7 +21,7 @@ values by repeating the flag. Every command also accepts these global flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--json` | Machine-readable output: one JSON envelope, or a JSONL event stream for `exec`. |
+| `--json` | Machine-readable output: one JSON envelope, or a JSONL event stream for `exec` and `trust watch`. |
 | `--project <slug-or-uuid>` | Explicitly select a Project. This does not bind the current directory to that Project. |
 | `-h`, `--help` | Print help for the selected command. |
 
@@ -35,8 +35,8 @@ including for help and failures:
 
 A failure has `ok: false`, `data: null`, and an `error` containing a stable
 `code`, a human-readable `message`, and optional structured `details`; the
-message also goes to standard error. `exec --json` writes execution events
-instead of this envelope.
+message also goes to standard error. `exec --json` and `trust watch --json` write
+events instead of this envelope.
 
 The general exit codes are 0 for success, 1 for an application, storage, or
 execution control-plane error, and 2 for a usage error. After the program
@@ -129,6 +129,7 @@ not synchronized.
 | `ctxferry trust pending` | — | List the last day's unanswered commands and trust reviews on this device without granting access. |
 | `ctxferry trust grant [token]` | `--ttl <duration>`, `--request <id>` | Human approval for one exact command and directory. A TTL covers any command using the bindings for up to 1h. Omit the token to select and confirm on a terminal. `--request` accepts only the request with that `requestId`. |
 | `ctxferry trust deny <token\|preview>` | `--request <id>` | Refuse a pending command or trust review. The same command fails with `approval-denied` for two minutes. |
+| `ctxferry trust watch` | `--on-request <command>` | Answer requests with one key as they arrive. While it runs, `exec` and shims wait up to 60 seconds for the answer. With `--json`, stream the requests to another tool. |
 | `ctxferry trust log` | — | List this device's approval decisions of the last 30 days and where each came from. |
 | `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
 | `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |

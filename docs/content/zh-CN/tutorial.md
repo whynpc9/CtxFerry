@@ -198,7 +198,7 @@ ctxferry secret bind demo-token --from 'infisical://default#DEMO_API_TOKEN' --co
 让代理再次运行 demo API 检查。`ctxferry exec` 会在访问保管库之前拦截并返回 `approval-required`：
 
 - **在交互式 Pi 中（已安装 `--hook`）：**CtxFerry 扩展会通过 `ctxferry trust pending --json` 核验待审请求，并在 Pi 内直接弹出原生选择框，列出 Project、仓库、目录、密钥定位符和完整 `argv`。选择 **Approve this command once**（严格绑定该目录与 `argv`）、**15 min**、**1 hour** 或 **Deny**；批准后代理会在同一轮自动重试，无需切换终端。你也可以随时在 Pi 中运行 `/ctxferry-approve` 查看待审请求。
-- **在其他 Harness 中：**在自己的终端运行 `ctxferry trust grant`（或 `ctxferry trust grant --ttl 15m`），交互式查看最近的待审请求并按 `y` 确认，无需手动复制 24 位 token。
+- **在其他 Harness 中：**在自己的终端运行 `ctxferry trust grant`（或 `ctxferry trust grant --ttl 15m`），交互式查看最近的待审请求并按 `y` 确认，无需手动复制 24 位 token。也可以在代理旁边保持 `ctxferry trust watch` 运行：请求出现时按 `1`，等待中的命令会自动继续。
 
 如果希望后续步骤恢复持久信任，重新去掉 `--confirm-each-run` 并启用信任即可：
 

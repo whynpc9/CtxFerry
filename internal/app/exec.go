@@ -448,11 +448,14 @@ func (a App) authorize(ctx context.Context, plan ExecPlan, confirm func(ExecConf
 		return err
 	}
 	defer db.Close()
+	deadline := time.Now().Add(a.ApprovalWait)
 	// Without trust applying, every delivered binding is a confirm-each-run
 	// --use attachment, approved per run below.
 	if plan.trustApplies {
 		if err := requireTrust(ctx, db, plan); err != nil {
-			return err
+			if err = a.awaitAnswer(ctx, err, deadline, func() (bool, error) { return reviewAnswered(ctx, db, plan) }); err != nil {
+				return err
+			}
 		}
 	}
 	if len(plan.confirm) == 0 {
@@ -468,7 +471,15 @@ func (a App) authorize(ctx context.Context, plan ExecPlan, confirm func(ExecConf
 		}
 		return nil
 	}
-	return checkLease(ctx, db, plan, false)
+	for {
+		err := checkLease(ctx, db, plan, false)
+		if err == nil {
+			return nil
+		}
+		if err = a.awaitAnswer(ctx, err, deadline, func() (bool, error) { return leaseAnswered(ctx, db, plan) }); err != nil {
+			return err
+		}
+	}
 }
 
 // resolveSecrets reads each delivered binding once from its provider.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -40,12 +41,16 @@ type PendingReview struct {
 // PendingTrust reads only this device's unanswered requests from the last day,
 // newest first.
 func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
-	out := PendingTrust{Leases: []PendingLease{}, Reviews: []PendingReview{}}
 	db, err := store.OpenReadOnly(ctx, a.DataDir)
 	if err != nil {
-		return out, err
+		return PendingTrust{}, err
 	}
 	defer db.Close()
+	return pendingTrust(ctx, db)
+}
+
+func pendingTrust(ctx context.Context, db *sql.DB) (PendingTrust, error) {
+	out := PendingTrust{Leases: []PendingLease{}, Reviews: []PendingReview{}}
 	since := trustStamp(time.Now().Add(-requestLifetime))
 	rows, err := db.QueryContext(ctx, `SELECT l.token,p.id,p.slug,l.request,l.request_id,l.requested_at FROM trust_leases l
  JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' AND l.denied_at='' AND l.scope_token<>'' AND l.requested_at>=? ORDER BY l.requested_at DESC`, since)

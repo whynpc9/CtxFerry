@@ -42,12 +42,20 @@ This replaces the constraint in #98 that an agent can never approve itself silen
 
 ### Decisions are logged by surface
 
-`trust log` lists this device's decisions of the last 30 days: what was decided, for which command or definition, and through which surface, such as `cli`, `pi-ui` or `exec-prompt`. A tool that asks on CtxFerry's behalf names itself in `CTXFERRY_APPROVED_VIA`. The log names the surface and not the user, because CtxFerry cannot tell a person's answer from the host's. It holds the command line, which `trust_leases` already stored, and like all trust records it is never synced or backed up.
+`trust log` lists this device's decisions of the last 30 days: what was decided, for which command or definition, and through which surface, such as `cli`, `watch`, `pi-ui` or `exec-prompt`. A tool that asks on CtxFerry's behalf names itself in `CTXFERRY_APPROVED_VIA`. The log names the surface and not the user, because CtxFerry cannot tell a person's answer from the host's. It holds the command line, which `trust_leases` already stored, and like all trust records it is never synced or backed up.
+
+### A watcher answers without a retry
+
+- `trust watch` shows one request at a time in a terminal and answers it with a key. `trust watch --json` streams the same requests to a tool that shows them itself and answers through `trust grant`, `deny` or `enable`.
+- While a watcher runs, `exec` and the shims wait up to 60 seconds for the answer. Without one they fail at once, as before. The limit stays below the two minutes after which common agent shells stop a command.
+- A watcher holds an exclusive lock on `trust-watch.sqlite`, which a crash releases. `exec` tests it by reading, so waiting commands do not take each other for a watcher. Several watchers can run; one holds the lock and another takes over when it ends.
+- A command that waited checks again before it runs. If its definition was replaced meanwhile, it fails with `execution-definition-changed` and does not ask about the old one.
+- A key counts only when it arrives alone and after the request has been on screen for a moment. Typing meant for another pane, pasted text and arrow keys do not answer. Enabling persistent trust takes two different keys.
 
 ### Delivery
 
 1. The request record above (schema v20).
-2. `trust watch`, a terminal view for a pane next to the agent, and a short wait in `exec` while one is running.
+2. `trust watch`, and the wait in `exec`.
 3. `ctxferry mcp`, one tool that asks through the harness's own dialog, for clients tested live.
 
 ## Alternatives rejected

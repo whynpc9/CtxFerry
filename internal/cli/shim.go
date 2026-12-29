@@ -131,7 +131,7 @@ func RunShim(ctx context.Context, name string, args []string, stdin io.Reader, s
 		}
 		return 1
 	}
-	a := app.App{DataDir: shimDataDir(services.Arg0, name), Providers: services.Providers}
+	a := app.App{DataDir: shimDataDir(services.Arg0, name), Providers: services.Providers, ApprovalWait: services.approvalWait()}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fail(err)
@@ -163,6 +163,7 @@ func RunShim(ctx context.Context, name string, args []string, stdin io.Reader, s
 	confirm := services.Confirm
 	if confirm == nil && app.AgentSession() == "" && stdin == os.Stdin && stderr == os.Stderr && terminals(os.Stdin, os.Stderr) {
 		confirm = terminalConfirm(stderr)
+		a.OnApprovalWait = waitNotice(stderr)
 	}
 	code, err := a.Execute(ctx, decision.Plan, confirm, stdin, stdout, stderr, func() {})
 	if err != nil {
