@@ -510,6 +510,9 @@ func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Durat
 		if requestedAt != "" && (requestedAt != stamp || previous != "") {
 			return Fail("approval-stale", "the pending request changed; review it again")
 		}
+		if scope == "" {
+			return Fail("lease-not-found", "this pending approval predates command-bound grants; run the command again to get a current one")
+		}
 		if err := json.Unmarshal([]byte(raw), &out.Request); err != nil {
 			return err
 		}

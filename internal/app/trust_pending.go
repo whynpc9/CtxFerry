@@ -42,7 +42,7 @@ func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 	}
 	defer db.Close()
 	rows, err := db.QueryContext(ctx, `SELECT l.token,p.id,p.slug,l.request,l.requested_at FROM trust_leases l
- JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' ORDER BY l.requested_at DESC`)
+ JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' AND l.scope_token<>'' ORDER BY l.requested_at DESC`)
 	if err != nil {
 		return out, err
 	}
