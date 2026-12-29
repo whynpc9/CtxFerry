@@ -84,3 +84,46 @@ func TestAutoRefreshRendersAfterReceiptAndWarnsOnFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleDriverShutdownPublishesConcurrentEdit(t *testing.T) {
+	remote := newMemoryRemote()
+	a, b := publishWorkspace(t, remote), joinWorkspace(t, remote)
+	ctx := t.Context()
+	if _, err := a.SyncAuto(ctx, "on"); err != nil {
+		t.Fatal(err)
+	}
+	replacements := 0
+	a.OnSharedChange = func() {
+		a.KickAutoSync(ctx, func() error {
+			replacements++
+			return nil
+		})
+	}
+	injected := false
+	prev := beforeIdleExit
+	beforeIdleExit = func() {
+		if injected {
+			return
+		}
+		injected = true
+		putShared(t, a, "late-edit", "", "arrived during idle shutdown")
+	}
+	t.Cleanup(func() { beforeIdleExit = prev })
+
+	if err := a.SyncUntilIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !injected {
+		t.Fatal("beforeIdleExit did not run")
+	}
+	if replacements != 0 {
+		t.Fatalf("replacement drivers=%d, want 0 while departing driver held lock", replacements)
+	}
+	if _, err := b.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := b.GetContext(ctx, "shared", "", "late-edit", "project")
+	if err != nil || doc.Document == nil || doc.Document.Body == nil || *doc.Document.Body != "arrived during idle shutdown" {
+		t.Fatalf("peer missed concurrent edit: %+v %v", doc, err)
+	}
+}

@@ -146,6 +146,11 @@ func (a App) SyncUntilIdle(ctx context.Context) error {
 	return a.serveSync(ctx, true)
 }
 
+// Test seam: runs after the idle driver observes an empty queue and before it
+// releases the driver lock, matching the race window where a concurrent edit
+// sees sync-busy and relies on the departing driver to publish it.
+var beforeIdleExit = func() {}
+
 func (a App) serveSync(ctx context.Context, untilIdle bool) error {
 	release, err := a.syncDriver(ctx)
 	if err != nil {
@@ -154,7 +159,11 @@ func (a App) serveSync(ctx context.Context, untilIdle bool) error {
 		}
 		return err
 	}
-	defer release()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
@@ -167,6 +176,38 @@ func (a App) serveSync(ctx context.Context, untilIdle bool) error {
 	var previous string
 	var backoff time.Duration
 	paused := false
+	// Release the driver lock before the final queue check so any concurrent
+	// writer or refresh that observed sync-busy has already committed its
+	// outbox/request row before we re-read, and any later caller can acquire
+	// the lock and start a replacement driver.
+	tryIdleExit := func(onlyReady bool) (syncWork, bool, error) {
+		beforeIdleExit()
+		release()
+		release = nil
+		finalWork, err := pendingSyncWork(ctx, db)
+		if err != nil {
+			if ctx.Err() != nil {
+				return syncWork{}, true, nil
+			}
+			return syncWork{}, false, err
+		}
+		hasWork := finalWork.outbox != "" || finalWork.requested
+		if onlyReady {
+			hasWork = finalWork.ready || finalWork.requested
+		}
+		if !hasWork {
+			return syncWork{}, true, nil
+		}
+		reclaimed, err := a.syncDriver(ctx)
+		if err != nil {
+			if Classify(err).Code == "sync-busy" {
+				return syncWork{}, true, nil
+			}
+			return syncWork{}, false, err
+		}
+		release = reclaimed
+		return finalWork, false, nil
+	}
 	for ctx.Err() == nil {
 		work, err := pendingSyncWork(ctx, db)
 		if err != nil {
@@ -178,13 +219,22 @@ func (a App) serveSync(ctx context.Context, untilIdle bool) error {
 		now := time.Now()
 		if untilIdle {
 			if !work.ready && !work.requested {
-				return nil
+				nextWork, exit, err := tryIdleExit(true)
+				if err != nil || exit {
+					return err
+				}
+				work = nextWork
 			}
 			if work.outbox != "" || work.requested {
 				quietSince = time.Time{}
 			}
 			if !quietSince.IsZero() && now.Sub(quietSince) >= 2*time.Second {
-				return nil
+				nextWork, exit, err := tryIdleExit(false)
+				if err != nil || exit {
+					return err
+				}
+				work = nextWork
+				quietSince = time.Time{}
 			}
 		}
 		if work.outbox == "" {
