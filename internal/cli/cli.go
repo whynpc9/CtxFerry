@@ -240,7 +240,7 @@ func render(w io.Writer, result any) error {
 		return renderJSON(w, r)
 	case platform.SyncService:
 		_, err = fmt.Fprintln(w, r.Message)
-	case app.SyncResult, app.WorkspaceBackupResult, app.WorkspaceRestoreResult:
+	case app.PendingTrust, app.SyncResult, app.WorkspaceBackupResult, app.WorkspaceRestoreResult:
 		return renderJSON(w, r)
 	case app.ContextResult:
 		return renderContext(w, r)

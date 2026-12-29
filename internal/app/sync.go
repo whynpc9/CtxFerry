@@ -380,7 +380,7 @@ func (a App) EnableSync(ctx context.Context, remote, branch string) (SyncResult,
 		if n > 0 {
 			return Fail("sync-already-enabled", "sync is already configured; destination cannot be silently replaced")
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO sync_config VALUES(1,?,?,?,?)", c.Remote, c.WorkspaceID, c.Branch, c.Identity); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES(1,?,?,?,?)", c.Remote, c.WorkspaceID, c.Branch, c.Identity); err != nil {
 			return err
 		}
 		_, err := conn.ExecContext(ctx, "INSERT INTO sync_state(singleton,epoch) VALUES(1,?)", uuid.NewString())

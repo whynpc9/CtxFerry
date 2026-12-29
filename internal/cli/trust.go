@@ -1,7 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -47,15 +53,30 @@ func trustCommand(ctx context.Context, invoke invoker, project *string) *cobra.C
 		})
 		group.AddCommand(cmd)
 	}
+	group.AddCommand(&cobra.Command{Use: "pending", Short: "List this device's outstanding approval requests", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) { return a.PendingTrust(ctx) })})
 	var ttl time.Duration
-	grant := &cobra.Command{Use: "grant <token>", Short: "Approve the confirm-each-run request named by an approval-required token", Args: cobra.ExactArgs(1)}
-	grant.Flags().DurationVar(&ttl, "ttl", 0, "Approve every identical run until this long from now (at most 1h); default one run")
+	grant := &cobra.Command{Use: "grant [token]", Short: "Approve the confirm-each-run request named by an approval-required token", Args: cobra.MaximumNArgs(1)}
+	grant.Flags().DurationVar(&ttl, "ttl", 0, "Approve these bindings for any command (at most 1h), default this exact command once")
 	grant.RunE = func(cmd *cobra.Command, args []string) error {
 		return invoke(func(a app.App) (any, error) {
 			if err := requireHuman("trust grant"); err != nil {
 				return nil, err
 			}
-			return a.GrantLease(ctx, args[0], ttl)
+			if len(args) == 1 {
+				return a.GrantPendingLease(ctx, args[0], ttl, os.Getenv("CTXFERRY_APPROVED_REQUESTED_AT"))
+			}
+			if !interactive(cmd) {
+				return nil, app.Fail("usage", "trust grant without a token requires an interactive terminal")
+			}
+			pending, err := a.PendingTrust(ctx)
+			if err != nil {
+				return nil, err
+			}
+			selected, err := selectLease(cmd.InOrStdin(), cmd.ErrOrStderr(), pending.Leases, ttl)
+			if err != nil {
+				return nil, err
+			}
+			return a.GrantPendingLease(ctx, selected.Token, ttl, selected.RequestedAt)
 		})(cmd, args)
 	}
 	group.AddCommand(grant)
@@ -86,4 +107,48 @@ func deviceCommand(ctx context.Context, invoke invoker) *cobra.Command {
 	}
 	group.AddCommand(list, tag)
 	return group
+}
+
+func selectLease(in io.Reader, w io.Writer, leases []app.PendingLease, ttl time.Duration) (app.PendingLease, error) {
+	var empty app.PendingLease
+	var recent []app.PendingLease
+	now := time.Now()
+	for _, l := range leases {
+		at, err := time.Parse(time.RFC3339Nano, l.RequestedAt)
+		if err != nil || at.After(now) || now.Sub(at) > 10*time.Minute {
+			continue
+		}
+		recent = append(recent, l)
+		fmt.Fprintf(w, "[%d] ", len(recent))
+		if err := renderJSON(w, l); err != nil {
+			return empty, err
+		}
+	}
+	if len(recent) == 0 {
+		return empty, app.Fail("lease-not-found", "no pending request in the last 10 minutes")
+	}
+	reader := bufio.NewReader(in)
+	index := 1
+	if len(recent) > 1 {
+		fmt.Fprint(w, "Select a request number: ")
+		line, err := reader.ReadString('\n')
+		n, parseErr := strconv.Atoi(strings.TrimSpace(line))
+		if err != nil || parseErr != nil || n < 1 || n > len(recent) {
+			return empty, app.Fail("usage", "select a listed request number")
+		}
+		index = n
+	}
+	scope := "this command once"
+	if ttl > 0 {
+		scope = "these bindings for any command for " + ttl.String()
+	}
+	if _, err := fmt.Fprintf(w, "Approve request %d for %s? [y/N] ", index, scope); err != nil {
+		return empty, err
+	}
+	line, err := reader.ReadString('\n')
+	reply := strings.ToLower(strings.TrimSpace(line))
+	if err != nil || (reply != "y" && reply != "yes") {
+		return empty, app.Fail("approval-denied", "request was not approved")
+	}
+	return recent[index-1], nil
 }

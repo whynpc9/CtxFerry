@@ -78,7 +78,7 @@ var harnesses = []harness{
 	{name: "pi", label: "Pi", markers: []string{"PI_CODING_AGENT", "PI_SESSION_ID"},
 		home:         homeDir("PI_CODING_AGENT_DIR", filepath.Join(".pi", "agent")),
 		instructions: firstExisting("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"),
-		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), content: piExtension, owned: hasManagedMarker,
+		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), owned: hasManagedMarker,
 			next: "Run /reload in an open Pi session, or start a new one"}},
 	{name: "opencode", label: "OpenCode", markers: []string{"OPENCODE_SESSION_ID", "OPENCODE"},
 		home: openCodeHome, instructions: openCodeInstructions,

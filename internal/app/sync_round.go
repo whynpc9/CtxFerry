@@ -645,7 +645,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		if _, err := c.ExecContext(ctx, "INSERT INTO sync_state(singleton,epoch) VALUES(1,?)", w.Epoch); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, "INSERT INTO sync_config VALUES(1,?,?,?,?)", remote, w.WorkspaceID, branch, conf.Identity); err != nil {
+		if _, err := c.ExecContext(ctx, "INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES(1,?,?,?,?)", remote, w.WorkspaceID, branch, conf.Identity); err != nil {
 			return err
 		}
 		if err := installSnapshot(ctx, c, files, records); err != nil {

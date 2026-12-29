@@ -547,7 +547,7 @@ func renderLease(w io.Writer, r app.LeaseReceipt) error {
 		uses = fmt.Sprintf("%d run(s)", r.Uses)
 	}
 	p.line("Granted %s until %s", uses, r.ExpiresAt)
-	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Variant: r.Request.Variant, Dir: r.Request.RepoScope, Bindings: r.Request.Bindings})
+	renderConfirmation(&p, app.ExecConfirmation{Command: r.Request.Command, Variant: r.Request.Variant, Dir: r.Request.Dir, Bindings: r.Request.Bindings})
 	return p.flush(w)
 }
 

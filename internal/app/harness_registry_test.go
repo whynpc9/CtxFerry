@@ -387,3 +387,23 @@ func TestOpenCodeFilesFollowItsConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPiApprovalExtensionMatchesAgentVariables(t *testing.T) {
+	harnessHome(t)
+	plan, err := (App{}).InstallHook("pi", "install", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	markers, _ := json.Marshal(AgentVariables())
+	for _, want := range []string{managedFileMarker, "AGENT_MARKERS: string[] = " + string(markers), `pi.on("tool_result"`, `pi.registerCommand("ctxferry-approve"`, `["trust", "pending"]`, "CTXFERRY_APPROVED_VIA", "CTXFERRY_APPROVED_REQUESTED_AT"} {
+		if !strings.Contains(plan.Content, want) {
+			t.Fatalf("extension missing %s", want)
+		}
+	}
+	if err := os.WriteFile(plan.Path, []byte(strings.Replace(plan.Content, string(markers), "[]", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := (App{}).ReadAgentDelivery(); err != nil || hookState(d, "pi") != "stale" {
+		t.Fatal(d, err)
+	}
+}

@@ -36,9 +36,21 @@ var embeddedOpenCodePlugin string
 
 // A Windows checkout may embed them with CRLF.
 var (
-	piExtension    = strings.ReplaceAll(embeddedPiExtension, "\r\n", "\n")
+	piExtension    string
 	openCodePlugin = strings.ReplaceAll(embeddedOpenCodePlugin, "\r\n", "\n")
 )
+
+// Render after the registry has initialized, so staleness checks compare
+// the installed file with the exact marker list used by AgentSession.
+func init() {
+	markers, _ := json.Marshal(AgentVariables())
+	piExtension = strings.Replace(strings.ReplaceAll(embeddedPiExtension, "\r\n", "\n"), "__CTXFERRY_AGENT_MARKERS__", string(markers), 1)
+	for _, h := range harnesses {
+		if h.name == "pi" {
+			h.hook.content = piExtension
+		}
+	}
+}
 
 // InstructionSnippet is the managed block bootstrap suggests for user-level
 // AGENTS.md and CLAUDE.md files.

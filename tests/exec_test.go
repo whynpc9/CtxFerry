@@ -780,3 +780,59 @@ func TestGrantSurvivesLookupFailureAndOnlyOneLaunchWins(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingTrustAndCommandBoundGrant(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
+	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
+	details := execFailure(t, w.run(t, args...), "trust-required")
+	pending := func() app.PendingTrust {
+		t.Helper()
+		r := w.run(t, "trust", "pending", "--json").Success(t)
+		var out app.PendingTrust
+		if json.Unmarshal(r.Data["leases"], &out.Leases) != nil || json.Unmarshal(r.Data["reviews"], &out.Reviews) != nil {
+			t.Fatal(r.Data)
+		}
+		return out
+	}
+	t.Setenv("PI_SESSION_ID", "fixture")
+	if p := pending(); len(p.Reviews) != 1 || p.Reviews[0].Digest != details["preview"] || p.Reviews[0].ProjectSlug != "app" || p.Reviews[0].Definition.Env["API_KEY"] != "{{secret.api}}" || p.Reviews[0].CheckoutDir == "" {
+		t.Fatal(p)
+	}
+	failure(t, w.run(t, "trust", "grant", "--json"), "human-required")
+	os.Unsetenv("PI_SESSION_ID")
+	failure(t, w.run(t, "trust", "grant", "--json"), "usage")
+	w.enableTrust(t)
+	token := execFailure(t, w.run(t, args...), "approval-required")["token"].(string)
+	p := pending()
+	if len(p.Reviews) != 0 || len(p.Leases) != 1 || p.Leases[0].Dir == "" || !slices.Equal(p.Leases[0].Command, args[3:]) || p.Leases[0].Bindings[0].Ref != "api" {
+		t.Fatal(p)
+	}
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	if len(pending().Leases) != 0 {
+		t.Fatal("active grant still pending")
+	}
+	other := append(slices.Clone(args), "LOG_LEVEL")
+	execFailure(t, w.run(t, other...), "approval-required")
+	t.Setenv("CTXFERRY_APPROVED_REQUESTED_AT", p.Leases[0].RequestedAt)
+	failure(t, w.run(t, "trust", "grant", token, "--json"), "approval-stale")
+	os.Unsetenv("CTXFERRY_APPROVED_REQUESTED_AT")
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	execFailure(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), other...), "approval-required")
+	if len(w.fake.Lookups()) != 0 {
+		t.Fatal("unapproved command accessed vault")
+	}
+	w.run(t, "trust", "grant", token, "--ttl", "15m", "--json").Success(t)
+	execReport(t, w.run(t, args...))
+	execReport(t, w.run(t, other...))
+	w.run(t, "env", "set", "LOG_LEVEL", "warn", "--json").Success(t)
+	execFailure(t, w.run(t, args...), "execution-definition-changed")
+	if p := pending(); len(p.Reviews) != 1 || p.Reviews[0].State != "execution-definition-changed" || len(p.Reviews[0].Changes) != 1 || p.Reviews[0].Changes[0].Field != "env.LOG_LEVEL" {
+		t.Fatal(p)
+	}
+	w.enableTrust(t)
+	if len(pending().Reviews) != 0 {
+		t.Fatal("review not cleared")
+	}
+}

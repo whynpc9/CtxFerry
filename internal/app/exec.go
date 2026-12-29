@@ -340,7 +340,7 @@ func envFold(name string) string {
 }
 
 func (p ExecPlan) leaseRequest() LeaseRequest {
-	r := LeaseRequest{Variant: p.reviewed.Variant, RepoScope: p.reviewed.RepoScope, Command: append([]string{p.request.Program}, p.request.Argv...), Bindings: []ReviewedBinding{}}
+	r := LeaseRequest{Dir: p.Dir, Variant: p.reviewed.Variant, RepoScope: p.reviewed.RepoScope, Command: append([]string{p.request.Program}, p.request.Argv...), Bindings: []ReviewedBinding{}}
 	for _, b := range p.confirm {
 		r.Bindings = append(r.Bindings, reviewedBinding(b))
 	}
