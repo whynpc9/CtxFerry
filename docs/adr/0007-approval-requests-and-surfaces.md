@@ -23,12 +23,12 @@ Harness dialogs also turned out to be less than they seem. Claude Code, Codex an
 
 - Each confirm-each-run request has an ID, `requestId` in `trust pending`. It stays the same while the command asks again and changes once the request is granted or denied. `requestedAt` is when it was last asked.
 - `trust grant <token> --request <id>` and `trust deny <token> --request <id>` answer only the request that was shown, and otherwise fail with `approval-stale`. Without `--request` the token alone decides.
-- A persistent-trust request is identified by its preview token, which already covers the whole definition. A request for a newer definition replaces the older one.
+- A persistent-trust request is identified by its preview token, which already covers the whole definition. A request for a newer definition replaces the older one, but not a denial of it.
 - Unanswered requests are listed for a day and then dropped.
 
 ### A denial holds for two minutes
 
-`trust deny <token|preview>` refuses a request. For two minutes the same execution fails with `approval-denied`, without a new request and without reading a secret. After that it may ask again. `trust grant` without `--request`, and `trust enable`, override a denial.
+`trust deny <token|preview>` refuses a request. For two minutes the same execution fails with `approval-denied`, without a new request and without reading a secret. After that it may ask again. `trust grant` without `--request`, and `trust enable`, override the denial of what they approve.
 
 Dismissing a dialog, or letting it time out, is not a denial and is not stored as one. Neither is an answer the host gave by itself.
 

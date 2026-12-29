@@ -276,7 +276,8 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, variant, preview st
 			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest, string(raw), stamp); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=?`, plan.device, current.ProjectID, current.Variant, current.RepoScope); err != nil {
+		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=? AND (digest=? OR denied_at='')`,
+			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest); err != nil {
 			return err
 		}
 		if err := recordDecision(ctx, c, plan.device, TrustDecision{Decision: decisionEnable, Via: a.Surface, ProjectID: current.ProjectID,
@@ -321,8 +322,8 @@ func requireTrust(ctx context.Context, db *sql.DB, plan ExecPlan) error {
 			return err
 		}
 		// Only the current definition can be enabled, so it replaces the
-		// request for an earlier one.
-		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=? AND digest<>?`,
+		// request for an earlier one. A denial stays in force.
+		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=? AND digest<>? AND denied_at=''`,
 			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest); err != nil {
 			return err
 		}

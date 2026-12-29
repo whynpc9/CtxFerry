@@ -147,12 +147,23 @@ func TestDeniedAndSupersededTrustReviews(t *testing.T) {
 	w.run(t, "trust", "deny", preview, "--json").Success(t)
 	w.run(t, "env", "set", "LOG_LEVEL", "warn", "--json").Success(t)
 	execFailure(t, w.run(t, args...), "trust-required")
+	// Going back to the denied definition does not ask again.
+	w.run(t, "env", "set", "LOG_LEVEL", "debug", "--json").Success(t)
+	execFailure(t, w.run(t, args...), "approval-denied")
+	if p := w.pendingTrust(t); len(p.Reviews) != 1 || p.Reviews[0].Digest == preview {
+		t.Fatalf("denied review listed again: %+v", p.Reviews)
+	}
 	w.run(t, "env", "set", "LOG_LEVEL", "info", "--json").Success(t)
 	current := execFailure(t, w.run(t, args...), "trust-required")["preview"].(string)
 	if p := w.pendingTrust(t); len(p.Reviews) != 1 || p.Reviews[0].Digest != current {
 		t.Fatalf("superseded reviews still pending: %+v", p.Reviews)
 	}
 	w.run(t, "trust", "deny", current, "--json").Success(t)
+	w.enableTrust(t)
+	execFailure(t, w.run(t, args...), "approval-required")
+	// Enabling overrides the denial of that definition, not of another one.
+	w.run(t, "env", "set", "LOG_LEVEL", "debug", "--json").Success(t)
+	execFailure(t, w.run(t, args...), "approval-denied")
 	w.enableTrust(t)
 	execFailure(t, w.run(t, args...), "approval-required")
 }
