@@ -172,7 +172,7 @@ func (a App) checkSecretAvailability(ctx context.Context, key provider.SessionKe
 	retrievable := err == nil
 	out.EntryRetrievable = &retrievable
 	if !retrievable {
-		return Fail("secret-unavailable", "provider could not retrieve the referenced entry")
+		return providerFailure(err, "could not read the provider entry")
 	}
 	return nil
 }

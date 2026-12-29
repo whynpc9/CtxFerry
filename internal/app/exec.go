@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"maps"
@@ -382,7 +381,17 @@ func (a App) Execute(ctx context.Context, plan ExecPlan, confirm func(ExecConfir
 		if err := a.authorize(ctx, plan, confirm); err != nil {
 			return 0, err
 		}
-		var err error
+	}
+	launch := taskLaunch{program: plan.request.Program, argv: plan.request.Argv, dir: plan.Dir}
+	path, err := exec.LookPath(launchProgram(launch))
+	if err != nil {
+		return 0, Fail("launch-failed", err.Error())
+	}
+	if !filepath.IsAbs(path) {
+		return 0, Fail("launch-failed", "program must resolve to an absolute executable path")
+	}
+	launch.program = path
+	if plan.delivers {
 		if values, err = a.resolveSecrets(ctx, plan); err != nil {
 			return 0, err
 		}
@@ -406,7 +415,11 @@ func (a App) Execute(ctx context.Context, plan ExecPlan, confirm func(ExecConfir
 	if plan.request.Inherit {
 		env = inheritedEnvironment(delivered)
 	}
-	launch := taskLaunch{program: plan.request.Program, argv: plan.request.Argv, dir: plan.Dir, custom: true}
+	if plan.delivers && len(plan.confirm) > 0 && confirm == nil {
+		if err := a.spendLease(ctx, plan); err != nil {
+			return 0, err
+		}
+	}
 	if len(secret) == 0 {
 		return runChild(ctx, launch, env, stdin, stdout, stderr, started)
 	}
@@ -451,21 +464,7 @@ func (a App) authorize(ctx context.Context, plan ExecPlan, confirm func(ExecConf
 		}
 		return nil
 	}
-	// Commit the recorded request even when it still awaits approval, so a
-	// human can grant its token.
-	var pending error
-	err = store.Write(ctx, db, func(c *sql.Conn) error {
-		err := consumeLease(ctx, c, plan)
-		if e, ok := err.(*Error); ok && e.Code == "approval-required" {
-			pending = err
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return pending
+	return checkLease(ctx, db, plan, false)
 }
 
 // resolveSecrets reads each delivered binding once from its provider.
@@ -500,7 +499,7 @@ func (a App) resolveSecrets(ctx context.Context, plan ExecPlan) (map[string][]by
 		session, ok := sessions[b.ProviderProfile]
 		if !ok {
 			key := provider.SessionKey{WorkspaceID: plan.workspace, DeviceID: plan.device, Profile: b.ProviderProfile}
-			if session, err = a.deviceSession(ctx, adapter, key); err != nil {
+			if session, err = a.deviceSession(ctx, adapter, key, true); err != nil {
 				return fail(err, b)
 			}
 			sessions[b.ProviderProfile] = session
@@ -511,7 +510,7 @@ func (a App) resolveSecrets(ctx context.Context, plan ExecPlan) (map[string][]by
 			if errors.Is(err, provider.ErrAuthenticationRequired) {
 				return fail(Fail("authentication-required", "provider session is no longer usable"), b)
 			}
-			return fail(Fail("secret-unavailable", "provider could not retrieve the referenced entry"), b)
+			return fail(providerFailure(err, "could not read the provider entry"), b)
 		}
 		if !deliverableValue(value) {
 			clear(value)
@@ -522,9 +521,19 @@ func (a App) resolveSecrets(ctx context.Context, plan ExecPlan) (map[string][]by
 	return values, nil
 }
 
-func (a App) deviceSession(ctx context.Context, adapter provider.Adapter, key provider.SessionKey) ([]byte, error) {
+func (a App) deviceSession(ctx context.Context, adapter provider.Adapter, key provider.SessionKey, forExec bool) ([]byte, error) {
 	session, loadErr := a.loadProviderSession(ctx, key)
-	auth, err := sessionAuthentication(ctx, adapter, key.Profile, session, loadErr)
+	var auth provider.Authentication
+	var err error
+	if local, ok := adapter.(provider.LocalAuthenticator); forExec && ok {
+		if loadErr != nil && !errors.Is(loadErr, provider.ErrNoSession) {
+			err = loadErr
+		} else {
+			auth = local.LocalAuthentication(key.Profile, session)
+		}
+	} else {
+		auth, err = sessionAuthentication(ctx, adapter, key.Profile, session, loadErr)
+	}
 	if err == nil && auth.State != provider.Authenticated {
 		err = authenticationFailure(auth)
 	}
@@ -635,15 +644,10 @@ type taskLaunch struct {
 	program string
 	argv    []string
 	dir     string
-	custom  bool
 }
 
 func runChild(ctx context.Context, launch taskLaunch, env []string, stdin io.Reader, stdout, stderr io.Writer, started func()) (int, error) {
-	program := launchProgram(launch)
-	cmd := exec.CommandContext(ctx, program, launch.argv...)
-	if cmd.Err == nil && !filepath.IsAbs(cmd.Path) {
-		return 0, Fail("launch-failed", "program must resolve to an absolute executable path")
-	}
+	cmd := exec.CommandContext(ctx, launch.program, launch.argv...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = launch.dir, stdin, stdout, stderr
 	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second

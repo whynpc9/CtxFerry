@@ -67,13 +67,22 @@ func (a App) loadProviderSession(ctx context.Context, key provider.SessionKey) (
 	return session, nil
 }
 
+func providerFailure(err error, message string) *Error {
+	var unreachable *provider.ErrProviderUnreachable
+	if errors.As(err, &unreachable) {
+		return &Error{Code: "secret-unavailable", Message: message + " (" + unreachable.Error() + "; retrying may succeed)",
+			Details: map[string]any{"cause": unreachable.Cause, "attempts": unreachable.Attempts, "retryable": true}}
+	}
+	return &Error{Code: "secret-unavailable", Message: message + "; check the provider configuration and access permissions"}
+}
+
 func providerAuthentication(ctx context.Context, adapter provider.Adapter, p provider.Profile, session []byte) (provider.Authentication, error) {
 	auth, err := adapter.Authentication(ctx, p, session)
 	if errors.Is(err, provider.ErrAuthenticationRequired) {
 		return provider.Authentication{State: provider.SignedOut}, nil
 	}
 	if err != nil {
-		return provider.Authentication{}, Fail("secret-unavailable", "provider authentication state could not be checked")
+		return provider.Authentication{}, providerFailure(err, "could not verify the session with "+p.Provider)
 	}
 	switch auth.State {
 	case provider.Authenticated:

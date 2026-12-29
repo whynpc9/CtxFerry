@@ -5,6 +5,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -66,6 +67,24 @@ var (
 	ErrSecretUnavailable      = errors.New("provider entry unavailable")
 	ErrNoSession              = errors.New("no device session")
 )
+
+// LocalAuthenticator can reject invalid sessions before Resolve, which
+// performs the authoritative online check as part of the same request.
+type LocalAuthenticator interface {
+	LocalAuthentication(Profile, []byte) Authentication
+}
+
+// ErrProviderUnreachable contains only a fixed category, never a request URL.
+type ErrProviderUnreachable struct {
+	Cause    string
+	Attempts int
+}
+
+func (e *ErrProviderUnreachable) Error() string {
+	return fmt.Sprintf("%s after %d attempts", e.Cause, e.Attempts)
+}
+
+func (e *ErrProviderUnreachable) Unwrap() error { return ErrSecretUnavailable }
 
 // Adapter keeps authentication material and values inside the provider boundary.
 // Login returns an opaque session for CredentialStore. Adapters must not persist

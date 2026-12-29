@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/cli"
@@ -703,4 +705,78 @@ func TestAgentSessionsCannotApproveThemselves(t *testing.T) {
 	w.run(t, "trust", "grant", grant, "--json").Success(t)
 	t.Setenv("CLAUDECODE", "1")
 	execReport(t, w.run(t, args...))
+}
+
+type racingVault struct {
+	provider.Adapter
+	resolved chan []byte
+	release  chan struct{}
+}
+
+func (v racingVault) Resolve(ctx context.Context, p provider.Profile, session []byte, l provider.Locator) ([]byte, error) {
+	value, err := v.Adapter.Resolve(ctx, p, session, l)
+	v.resolved <- value
+	<-v.release
+	return value, err
+}
+
+func TestGrantSurvivesLookupFailureAndOnlyOneLaunchWins(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
+	w.enableTrust(t)
+	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
+	token := execFailure(t, w.run(t, args...), "approval-required")["token"].(string)
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	path := filepath.Join(w.h.Dir, w.program)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	execFailure(t, w.run(t, args...), "launch-failed")
+	if len(w.fake.Lookups()) != 0 {
+		t.Fatal("missing executable reached vault")
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	entries := w.fake.Entries
+	w.fake.Entries = nil
+	execFailure(t, w.run(t, args...), "secret-unavailable")
+	w.fake.Entries = entries
+	v := racingVault{w.fake, make(chan []byte, 2), make(chan struct{})}
+	a := app.App{DataDir: w.h.DataDir, Providers: w.services.Providers}
+	a.Providers.Adapters["fake"] = v
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	plan, err := a.PrepareExec(ctx, app.ExecRequest{CWD: w.h.Dir, Program: w.program, Argv: args[4:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := a.Execute(ctx, plan, nil, nil, io.Discard, io.Discard, func() {}); done <- err }()
+	}
+	var values [][]byte
+	for range 2 {
+		select {
+		case b := <-v.resolved:
+			values = append(values, b)
+		case <-ctx.Done():
+			close(v.release)
+			t.Fatal("both launches must reach Resolve")
+		}
+	}
+	close(v.release)
+	first, second := <-done, <-done
+	if first == nil {
+		first, second = second, first
+	}
+	if first == nil || app.Classify(first).Code != "approval-required" || second != nil {
+		t.Fatalf("expected one winner: %v, %v", first, second)
+	}
+	for _, b := range values {
+		if len(b) == 0 || !bytes.Equal(b, make([]byte, len(b))) {
+			t.Fatal("secret not cleared")
+		}
+	}
 }

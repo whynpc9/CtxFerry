@@ -329,10 +329,37 @@ func leaseToken(device string, plan ExecPlan) string {
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
-// consumeLease spends one use of an active grant for the plan's
+func (a App) spendLease(ctx context.Context, plan ExecPlan) error {
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return checkLease(ctx, db, plan, true)
+}
+
+func checkLease(ctx context.Context, db *sql.DB, plan ExecPlan, spend bool) error {
+	// Commit the recorded request even when it still awaits approval, so a
+	// human can grant its token.
+	var pending error
+	err := store.Write(ctx, db, func(c *sql.Conn) error {
+		err := validateLease(ctx, c, plan, spend)
+		if e, ok := err.(*Error); ok && e.Code == "approval-required" {
+			pending = err
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return pending
+}
+
+// validateLease checks or spends one use of an active grant for the plan's
 // confirm-each-run bindings. Without one it records the request and fails
 // with approval-required, naming the token a human grants.
-func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
+func validateLease(ctx context.Context, c *sql.Conn, plan ExecPlan, spend bool) error {
 	token := leaseToken(plan.device, plan)
 	var grantedAt, expiresAt string
 	var remaining int
@@ -342,7 +369,7 @@ func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
 	}
 	if err == nil && grantedAt != "" && remaining != 0 {
 		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && time.Now().Before(expiry) {
-			if remaining > 0 {
+			if spend && remaining > 0 {
 				_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", token)
 				return err
 			}

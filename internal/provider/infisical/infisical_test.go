@@ -243,3 +243,9 @@ func TestMachineCredentialsProfilePin(t *testing.T) {
 		t.Fatal("credentials pinned to another profile were used")
 	}
 }
+
+func ExecFixture(base string) (provider.Adapter, []byte, provider.Locator, http.HandlerFunc) {
+	return newAdapter(base), signedFixture(personal, time.Now().Add(time.Hour)), namedEntry, func(w http.ResponseWriter, r *http.Request) {
+		writeSecret(w, namedEntry, fixtureID, fixtureValue, false)
+	}
+}
