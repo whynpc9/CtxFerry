@@ -150,11 +150,7 @@ func terminalConfirm(w io.Writer) func(app.ExecConfirmation) bool {
 }
 
 func renderConfirmation(p *textPage, c app.ExecConfirmation) {
-	words := make([]string, len(c.Command))
-	for i, w := range c.Command {
-		words[i] = shellWord(w)
-	}
-	p.line("  Command: %s", strings.Join(words, " "))
+	p.line("  Command: %s", shellWords(c.Command))
 	p.line("  Directory: %s", oneLine(c.Dir))
 	p.field("  Variant", c.Variant)
 	for _, b := range c.Bindings {

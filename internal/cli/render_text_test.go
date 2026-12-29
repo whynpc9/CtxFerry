@@ -14,6 +14,8 @@ func TestTextRenderingIsReadable(t *testing.T) {
 		app.ResourceDetail{Endpoint: app.ResourceEndpoint{Status: "resolved", Source: "override", URI: "mysql://root@127.0.0.1:3306"}},
 		app.HookPlan{Target: "claude-code", Action: "install", Status: "planned", DryRun: true, Entry: []byte(`{}`)},
 		app.DeviceList{Tags: []string{"linux"}},
+		app.DenialReceipt{Preview: "digest"},
+		app.TrustLog{},
 		app.LeaseReceipt{Uses: -1, Request: app.LeaseRequest{Command: []string{"make", "two words"}}},
 	} {
 		var out strings.Builder

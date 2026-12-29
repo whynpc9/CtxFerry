@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
@@ -25,8 +26,8 @@ func TestLegacyPendingLeaseRequiresFreshRequest(t *testing.T) {
 	defer db.Close()
 	if _, err := db.ExecContext(ctx,
 		`INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,granted_at,expires_at,remaining,command_digest,scope_token)
-		 VALUES('legacy000000000000000001',?,?,?,'repo','{"command":["echo","hi"],"bindings":[]}','2026-01-01T00:00:00Z','','',0,'','')`,
-		initRes.Device.ID, proj.Project.ID, ""); err != nil {
+		 VALUES('legacy000000000000000001',?,?,?,'repo','{"command":["echo","hi"],"bindings":[]}',?,'','',0,'','')`,
+		initRes.Device.ID, proj.Project.ID, "", trustStamp(time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := a.PendingTrust(ctx)

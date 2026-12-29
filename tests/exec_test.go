@@ -822,9 +822,7 @@ func TestPendingTrustAndCommandBoundGrant(t *testing.T) {
 	if len(w.fake.Lookups()) != 0 {
 		t.Fatal("unapproved command accessed vault")
 	}
-	t.Setenv("CTXFERRY_APPROVED_REQUESTED_AT", p.Leases[0].RequestedAt)
-	failure(t, w.run(t, "trust", "grant", token, "--json"), "approval-stale")
-	os.Unsetenv("CTXFERRY_APPROVED_REQUESTED_AT")
+	failure(t, w.run(t, "trust", "grant", token, "--request", p.Leases[0].RequestID, "--json"), "approval-stale")
 	execReport(t, w.run(t, args...))
 	// Granting other once does not authorize running it from another directory,
 	// nor does that failed run revoke other's unused grant in its original dir.

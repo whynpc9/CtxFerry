@@ -161,6 +161,8 @@ type App struct {
 	// process's executable, which is right only for the CLI: the desktop
 	// sets it so that a rule saved there never points shims at the desktop.
 	ShimTarget string
+	// Surface names where approval decisions come from, for the trust log.
+	Surface string
 	// backend replaces the Git sync remote in tests. Nil uses managed Git.
 	backend syncBackend
 }

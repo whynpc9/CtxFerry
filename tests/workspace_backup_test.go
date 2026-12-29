@@ -42,7 +42,10 @@ func TestWorkspaceBackupContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE sync_config SET auto=1;
- INSERT INTO pending_trust_reviews VALUES('digest','device','project','','repo','path','trust-required','pending-trust-sentinel','[]','time')`); err != nil {
+ INSERT INTO pending_trust_reviews(digest,device_id,project_id,variant,repo_scope,checkout_dir,state,definition,changes,requested_at)
+ VALUES('digest','device','project','','repo','path','trust-required','pending-trust-sentinel','[]','time');
+ INSERT INTO trust_decisions(device_id,project_id,variant,repo_scope,subject,decision,via,request,decided_at)
+ VALUES('device','project','','repo','token','once','cli','logged-trust-sentinel','time')`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

@@ -279,6 +279,10 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, variant, preview st
 		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=?`, plan.device, current.ProjectID, current.Variant, current.RepoScope); err != nil {
 			return err
 		}
+		if err := recordDecision(ctx, c, plan.device, TrustDecision{Decision: decisionEnable, Via: a.Surface, ProjectID: current.ProjectID,
+			Variant: current.Variant, RepoScope: current.RepoScope, Preview: digest}); err != nil {
+			return err
+		}
 		out = ExecutionReview{Variant: current.Variant, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
 			Definition: &current, EnabledAt: stamp, Changes: []ExecutionChange{}}
 		return nil
@@ -305,18 +309,61 @@ func requireTrust(ctx context.Context, db *sql.DB, plan ExecPlan) error {
 			state = "execution-definition-changed"
 			changes = executionChanges(record.definition, current)
 		}
+		now := time.Now()
+		var denied string
+		if err := c.QueryRowContext(ctx, "SELECT denied_at FROM pending_trust_reviews WHERE digest=?", digest).Scan(&denied); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if deniedRecently(denied, now) {
+			return denialFailure("enabling secret delivery", "ctxferry trust enable"+variantFlag(current.Variant)+" --preview "+digest)
+		}
+		if err := pruneRequests(ctx, c, now); err != nil {
+			return err
+		}
+		// Only the current definition can be enabled, so it replaces the
+		// request for an earlier one.
+		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=? AND digest<>?`,
+			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest); err != nil {
+			return err
+		}
 		definition, _ := json.Marshal(current)
 		diff, _ := json.Marshal(changes)
 		pending = trustFailure(current, record)
 		_, err = c.ExecContext(ctx, `INSERT OR REPLACE INTO pending_trust_reviews
  (digest,device_id,project_id,variant,repo_scope,checkout_dir,state,definition,changes,requested_at)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, digest, plan.device, current.ProjectID, current.Variant, current.RepoScope, plan.Checkout.Root, state, string(definition), string(diff), trustStamp(time.Now()))
+ VALUES(?,?,?,?,?,?,?,?,?,?)`, digest, plan.device, current.ProjectID, current.Variant, current.RepoScope, plan.Checkout.Root, state, string(definition), string(diff), trustStamp(now))
 		return err
 	})
 	if err != nil {
 		return err
 	}
 	return pending
+}
+
+const (
+	// denialPeriod is how long a denied request is refused before asking again.
+	denialPeriod = 2 * time.Minute
+	// requestLifetime is how long an unanswered request stays listed.
+	requestLifetime = 24 * time.Hour
+)
+
+func deniedRecently(stamp string, now time.Time) bool {
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	return err == nil && !at.After(now) && now.Sub(at) < denialPeriod
+}
+
+func denialFailure(what, approve string) error {
+	return Fail("approval-denied", what+" was denied on this device; do not retry it. To approve it after all, a human can run: "+approve)
+}
+
+// pruneRequests drops requests nobody answered and grants long expired.
+func pruneRequests(ctx context.Context, c *sql.Conn, now time.Time) error {
+	cutoff := trustStamp(now.Add(-requestLifetime))
+	if _, err := c.ExecContext(ctx, "DELETE FROM trust_leases WHERE requested_at<? AND (granted_at='' OR expires_at<?)", cutoff, cutoff); err != nil {
+		return err
+	}
+	_, err := c.ExecContext(ctx, "DELETE FROM pending_trust_reviews WHERE requested_at<?", cutoff)
+	return err
 }
 
 func commandDigest(dir string, command []string) string {
@@ -345,8 +392,6 @@ type LeaseReceipt struct {
 	Uses int `json:"uses"`
 }
 
-// leaseToken identifies the approval a confirm-each-run execution needs. It
-// covers the definition and the bindings, not the command.
 // leaseScopeToken identifies the confirm-each-run bindings and execution
 // definition for TTL grants (which cover any command until expiry).
 func leaseScopeToken(device string, plan ExecPlan) string {
@@ -399,7 +444,8 @@ func checkLease(ctx context.Context, db *sql.DB, plan ExecPlan, spend bool) erro
 
 // validateLease checks or spends one use of an active grant for the plan's
 // confirm-each-run bindings. Without one it records the request and fails
-// with approval-required, naming the token a human grants.
+// with approval-required, naming the token a human grants. A request denied
+// moments ago is not recorded again and fails with approval-denied.
 func validateLease(ctx context.Context, c *sql.Conn, plan ExecPlan, spend bool) error {
 	scope := leaseScopeToken(plan.device, plan)
 	token := leaseToken(plan.device, plan)
@@ -463,11 +509,23 @@ func validateLease(ctx context.Context, c *sql.Conn, plan ExecPlan, spend bool) 
 	}
 
 	// 3. Record this command's own pending request without disturbing other
-	// commands' unused one-run grants.
+	// commands' unused one-run grants. Asking again keeps an unanswered
+	// request's ID, so a person can still answer the one they are reading.
+	var denied string
+	if err := c.QueryRowContext(ctx, "SELECT denied_at FROM trust_leases WHERE token=?", token).Scan(&denied); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if deniedRecently(denied, nowTime) {
+		return denialFailure("this confirm-each-run command", "ctxferry trust grant "+token)
+	}
+	if err := pruneRequests(ctx, c, nowTime); err != nil {
+		return err
+	}
 	request := plan.leaseRequest()
 	raw, _ := json.Marshal(request)
-	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,scope_token) VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0,command_digest='',scope_token=excluded.scope_token`,
+	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,scope_token,request_id) VALUES(?,?,?,?,?,?,?,?,lower(hex(randomblob(16))))
+		ON CONFLICT(token) DO UPDATE SET request_id=CASE WHEN granted_at='' AND denied_at='' THEN request_id ELSE excluded.request_id END,
+		request=excluded.request,requested_at=excluded.requested_at,granted_at='',denied_at='',expires_at='',remaining=0,command_digest='',scope_token=excluded.scope_token`,
 		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), trustStamp(nowTime), scope); err != nil {
 		return err
 	}
@@ -486,9 +544,10 @@ func (a App) GrantLease(ctx context.Context, token string, ttl time.Duration) (L
 	return a.GrantPendingLease(ctx, token, ttl, "")
 }
 
-// GrantPendingLease optionally pins the request shown by a selection dialog.
-// A different command can request the same bindings while the dialog is open.
-func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Duration, requestedAt string) (LeaseReceipt, error) {
+// GrantPendingLease grants a request the user was shown. With its ID, a
+// request answered in the meantime fails with approval-stale. Without one the
+// token alone decides, which also overrides a denial.
+func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Duration, requestID string) (LeaseReceipt, error) {
 	out := LeaseReceipt{Token: token}
 	if ttl < 0 || ttl > MaxLeaseTTL {
 		return out, Fail("usage", "--ttl must be positive and at most 1h")
@@ -499,23 +558,11 @@ func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Durat
 	}
 	defer db.Close()
 	err = store.Write(ctx, db, func(c *sql.Conn) error {
-		var raw, stamp, previous, scope string
-		err := c.QueryRowContext(ctx, "SELECT request,requested_at,granted_at,scope_token FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw, &stamp, &previous, &scope)
-		if errors.Is(err, sql.ErrNoRows) {
-			return Fail("lease-not-found", "no pending approval has this token; run the command again to get a current one")
-		}
+		row, err := loadLease(ctx, c, token, requestID)
 		if err != nil {
 			return err
 		}
-		if requestedAt != "" && (requestedAt != stamp || previous != "") {
-			return Fail("approval-stale", "the pending request changed; review it again")
-		}
-		if scope == "" {
-			return Fail("lease-not-found", "this pending approval predates command-bound grants; run the command again to get a current one")
-		}
-		if err := json.Unmarshal([]byte(raw), &out.Request); err != nil {
-			return err
-		}
+		out.Request = row.request
 		command := commandDigest(out.Request.Dir, out.Request.Command)
 		granted := time.Now()
 		expiry, uses := granted.Add(MaxLeaseTTL), 1
@@ -524,13 +571,108 @@ func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Durat
 			command = ""
 		}
 		out.GrantedAt, out.ExpiresAt, out.Uses = granted.UTC().Format(time.RFC3339Nano), expiry.UTC().Format(time.RFC3339Nano), uses
-		if _, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=?,command_digest=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, command, token); err != nil {
+		if _, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,denied_at='',expires_at=?,remaining=?,command_digest=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, command, token); err != nil {
 			return err
 		}
-		if ttl > 0 && scope != "" {
-			_, err = c.ExecContext(ctx, "DELETE FROM trust_leases WHERE scope_token=? AND granted_at='' AND token<>?", scope, token)
+		decision := decisionOnce
+		if ttl > 0 {
+			decision = decisionTTL
+			if _, err = c.ExecContext(ctx, "DELETE FROM trust_leases WHERE scope_token=? AND granted_at='' AND token<>?", row.scope, token); err != nil {
+				return err
+			}
 		}
-		return err
+		return recordDecision(ctx, c, row.device, row.decision(decision, a.Surface, token, out.ExpiresAt))
+	})
+	return out, err
+}
+
+// leaseRow is a recorded confirm-each-run request.
+type leaseRow struct {
+	device, project, scope string
+	answered               bool
+	request                LeaseRequest
+}
+
+func (r leaseRow) decision(decision, via, token, expiresAt string) TrustDecision {
+	return TrustDecision{Decision: decision, Via: via, ProjectID: r.project, Variant: r.request.Variant, RepoScope: r.request.RepoScope,
+		Token: token, Request: &r.request, ExpiresAt: expiresAt}
+}
+
+// loadLease reads this device's request by token. A request ID pins the one
+// the user was shown.
+func loadLease(ctx context.Context, c *sql.Conn, token, requestID string) (leaseRow, error) {
+	var r leaseRow
+	var raw, id string
+	err := c.QueryRowContext(ctx, `SELECT device_id,project_id,scope_token,request,request_id,granted_at<>'' OR denied_at<>''
+ FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)`, token).Scan(&r.device, &r.project, &r.scope, &raw, &id, &r.answered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, Fail("lease-not-found", "no pending approval has this token; run the command again to get a current one")
+	}
+	if err != nil {
+		return r, err
+	}
+	if requestID != "" && (requestID != id || r.answered) {
+		return r, Fail("approval-stale", "this request was already answered; review the pending one with ctxferry trust pending")
+	}
+	if r.scope == "" {
+		return r, Fail("lease-not-found", "this pending approval predates command-bound grants; run the command again to get a current one")
+	}
+	return r, json.Unmarshal([]byte(raw), &r.request)
+}
+
+// DenialReceipt reports a denied request: a confirm-each-run command with its
+// token, or persistent trust with its preview token.
+type DenialReceipt struct {
+	Token    string        `json:"token,omitempty"`
+	Preview  string        `json:"preview,omitempty"`
+	Request  *LeaseRequest `json:"request,omitempty"`
+	DeniedAt string        `json:"deniedAt"`
+	// Until is when the same execution may ask again.
+	Until string `json:"until"`
+}
+
+// DenyTrust refuses a pending request, named by its grant or preview token.
+// The same execution then fails with approval-denied for a while instead of
+// asking again. A request ID pins a grant token as in GrantPendingLease.
+func (a App) DenyTrust(ctx context.Context, key, requestID string) (DenialReceipt, error) {
+	at := time.Now()
+	out := DenialReceipt{DeniedAt: trustStamp(at), Until: trustStamp(at.Add(denialPeriod))}
+	preview := len(key) == hex.EncodedLen(sha256.Size)
+	if preview && requestID != "" {
+		return out, Fail("usage", "--request applies to a grant token; a preview token already names one definition")
+	}
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	err = store.Write(ctx, db, func(c *sql.Conn) error {
+		if preview {
+			out.Preview = key
+			var device string
+			d := TrustDecision{Decision: decisionDeny, Via: a.Surface, Preview: key}
+			err := c.QueryRowContext(ctx, `UPDATE pending_trust_reviews SET denied_at=? WHERE digest=? AND denied_at='' AND device_id=(SELECT id FROM device)
+ RETURNING device_id,project_id,variant,repo_scope`, out.DeniedAt, key).Scan(&device, &d.ProjectID, &d.Variant, &d.RepoScope)
+			if errors.Is(err, sql.ErrNoRows) {
+				return Fail("lease-not-found", "no pending trust review has this preview token")
+			}
+			if err != nil {
+				return err
+			}
+			return recordDecision(ctx, c, device, d)
+		}
+		row, err := loadLease(ctx, c, key, requestID)
+		if err != nil {
+			return err
+		}
+		if row.answered {
+			return Fail("lease-not-found", "the request with this token was already answered")
+		}
+		out.Token, out.Request = key, &row.request
+		if _, err := c.ExecContext(ctx, "UPDATE trust_leases SET denied_at=? WHERE token=?", out.DeniedAt, key); err != nil {
+			return err
+		}
+		return recordDecision(ctx, c, row.device, row.decision(decisionDeny, a.Surface, key, ""))
 	})
 	return out, err
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
@@ -17,6 +18,9 @@ type PendingLease struct {
 	ProjectID   string `json:"projectId"`
 	ProjectSlug string `json:"projectSlug"`
 	LeaseRequest
+	// RequestID stays the same while the command asks again and changes once
+	// the request is answered. RequestedAt is when it was last asked.
+	RequestID   string `json:"requestId"`
 	RequestedAt string `json:"requestedAt"`
 }
 
@@ -33,7 +37,8 @@ type PendingReview struct {
 	RequestedAt string             `json:"requestedAt"`
 }
 
-// PendingTrust reads only this device's ungranted requests, newest first.
+// PendingTrust reads only this device's unanswered requests from the last day,
+// newest first.
 func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 	out := PendingTrust{Leases: []PendingLease{}, Reviews: []PendingReview{}}
 	db, err := store.OpenReadOnly(ctx, a.DataDir)
@@ -41,8 +46,9 @@ func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 		return out, err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, `SELECT l.token,p.id,p.slug,l.request,l.requested_at FROM trust_leases l
- JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' AND l.scope_token<>'' ORDER BY l.requested_at DESC`)
+	since := trustStamp(time.Now().Add(-requestLifetime))
+	rows, err := db.QueryContext(ctx, `SELECT l.token,p.id,p.slug,l.request,l.request_id,l.requested_at FROM trust_leases l
+ JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' AND l.denied_at='' AND l.scope_token<>'' AND l.requested_at>=? ORDER BY l.requested_at DESC`, since)
 	if err != nil {
 		return out, err
 	}
@@ -50,7 +56,7 @@ func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 	for rows.Next() {
 		var r PendingLease
 		var raw string
-		if err := rows.Scan(&r.Token, &r.ProjectID, &r.ProjectSlug, &raw, &r.RequestedAt); err != nil {
+		if err := rows.Scan(&r.Token, &r.ProjectID, &r.ProjectSlug, &raw, &r.RequestID, &r.RequestedAt); err != nil {
 			return out, err
 		}
 		if err := json.Unmarshal([]byte(raw), &r.LeaseRequest); err != nil {
@@ -62,7 +68,8 @@ func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 		return out, err
 	}
 	rows, err = db.QueryContext(ctx, `SELECT r.digest,p.id,p.slug,r.variant,r.repo_scope,r.checkout_dir,r.state,r.definition,r.changes,r.requested_at
- FROM pending_trust_reviews r JOIN projects p ON p.id=r.project_id JOIN device d ON d.id=r.device_id ORDER BY r.requested_at DESC`)
+ FROM pending_trust_reviews r JOIN projects p ON p.id=r.project_id JOIN device d ON d.id=r.device_id
+ WHERE r.denied_at='' AND r.requested_at>=? ORDER BY r.requested_at DESC`, since)
 	if err != nil {
 		return out, err
 	}

@@ -44,7 +44,13 @@ A `Project.env` or variant env value with `{{res.…}}`, `{{secret.…}}` and `{
 The repository part of an execution trust key: `git-common-dir:<path>` for Git checkouts, so every worktree of one clone shares trust, or `path:<root>` otherwise.
 
 **Trust lease**
-A device-local approval, made with `trust grant`, for one `confirm-each-run` request: a single run, or identical runs until its TTL (at most one hour) ends.
+A device-local approval, made with `trust grant`, for one `confirm-each-run` request: a single run of that command in that directory, or any command using the same bindings until its TTL (at most one hour) ends.
+
+**Approval request**
+What `exec` records when it needs a person: a `confirm-each-run` command, or a definition to enable. It keeps its ID while the command asks again, until someone grants or denies it. See [ADR 0007](docs/adr/0007-approval-requests-and-surfaces.md).
+
+**Approval surface**
+Where an approval request was answered, such as `cli`, `pi-ui` or `exec-prompt`. The trust log names the surface, not the user: a host can answer on the user's behalf.
 
 **Device tag**
 A descriptive capability token on a Device, such as `macos-gui`. OS and `<os>/<arch>` tags are implicit; others are added with `device tag add`. Tags appear in device summaries for agents and never gate execution.

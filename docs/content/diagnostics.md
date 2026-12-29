@@ -125,7 +125,9 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `endpoint-missing` | A rendered Resource has no endpoint on this device | Give it one with `resource add <name> --endpoint <uri>`, or set this device's with `resource override <name> <uri>` |
 | `execution-definition-changed` | A reviewed field of the env changed, or the trust format changed in an upgrade | Run `trust preview`, compare the named changes, and enable the exact new preview on this device |
 | `approval-required` | The command uses a confirm-each-run secret and no terminal can ask | A human runs `trust grant <token>`; then repeat the same command |
-| `human-required` | `trust enable` or `trust grant` ran inside a coding agent's session | Run it in your own terminal, outside the agent |
+| `approval-denied` | Someone declined this command or trust review, at the prompt of `exec` or with `trust deny` in the last two minutes | Do not retry it. To approve it after all, a human runs `trust grant <token>` or `trust enable` |
+| `approval-stale` | The request passed with `--request` was already granted or denied | Review the current one with `trust pending` |
+| `human-required` | `trust enable`, `trust grant` or `trust deny` ran inside a coding agent's session | Run it in your own terminal, outside the agent |
 | `secret-detected` from `artifact add` | A file holds a token, a private key, or an env file's credential fields | Remove the secret, or pass `--accept-file <path>` for a file you checked |
 | `conflict` | One or more records have preserved base/local/remote versions | Follow [Resolve a record conflict](recovery.md#resolve-a-record-conflict) |
 | `branch-exists` | First initialization found an existing sync branch | Inspect and validate that Workspace; to join it, use a fresh data root rather than overwriting the branch |

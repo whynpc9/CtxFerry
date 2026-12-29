@@ -109,8 +109,10 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复）、`--run`、`--label <name>`、`--capture-output`、`--collect <glob>`（可重复）、`--artifact <k>=<ref>`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。`--run` 记录运行；`--capture-output` 和 `--collect` 把已脱敏的输出和匹配的文件存为 Artifact；`--artifact` 以 `CTXFERRY_ARTIFACT_<K>` 导出拉取的 Artifact 目录。 |
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
 | `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。在编码 Agent 的会话中会被拒绝。 |
-| `ctxferry trust pending` | — | 只读列出本机待授权的命令和持久信任请求。 |
-| `ctxferry trust grant [token]` | `--ttl <duration>` | 仅限人工授权。默认绑定一次命令及目录。设定时限后，任何命令均可使用该组绑定，最长 1 小时。不带 token 时在终端选择并确认。 |
+| `ctxferry trust pending` | — | 只读列出本机最近一天内尚未答复的命令和持久信任请求。 |
+| `ctxferry trust grant [token]` | `--ttl <duration>`、`--request <id>` | 仅限人工授权。默认绑定一次命令及目录。设定时限后，任何命令均可使用该组绑定，最长 1 小时。不带 token 时在终端选择并确认。`--request` 只接受具有该 `requestId` 的请求。 |
+| `ctxferry trust deny <token\|preview>` | `--request <id>` | 拒绝待授权的命令或持久信任请求。两分钟内相同命令会以 `approval-denied` 失败。 |
+| `ctxferry trust log` | — | 列出本设备最近 30 天的审批决定及其来源。 |
 | `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
 | `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |
 | `ctxferry shim status` | | 显示 shim 目录、PATH 是否经 shim 解析各程序，以及各 shim 服务的规则。 |
