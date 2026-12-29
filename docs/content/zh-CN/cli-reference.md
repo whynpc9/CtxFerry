@@ -57,7 +57,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global\|device>`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。device 作用域的文档只保留在本机。`--overlay` 将文档加入私有 AGENTS.md 叠加层。 |
-| `ctxferry context inject` | `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`、`--dir <path>` | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。`--format` 针对 Agent 指明的工作区，打印该 Agent 的 hook 所需的 JSON。只读且离线。 |
+| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`、`--dir <path>` | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。`--format` 针对 Agent 指明的工作区，打印该 Agent 的 hook 所需的 JSON。默认离线只读。本机开启自动同步后，传入该选项可请求刷新，最多等待三秒。 |
 | `ctxferry context show` | `--variant <name>`、`--cursor <cursor>`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、执行信息、设备，以及 Resource 和文档索引。 |
 | `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 按 device、Project、标签、global 的顺序查找文档，也可显式指定作用域。 |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
@@ -109,7 +109,8 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry exec [--] <program> [args...]` | `--variant <name>`、`--use <k>=<resource>[:<binding>]`（可重复）、`--run`、`--label <name>`、`--capture-output`、`--collect <glob>`（可重复）、`--artifact <k>=<ref>`（可重复） | 在当前检出目录中使用 Project 的 env 和生效的变体运行程序。CtxFerry 选项放在程序名前，程序名后的参数全部传给子进程。`--run` 记录运行；`--capture-output` 和 `--collect` 把已脱敏的输出和匹配的文件存为 Artifact；`--artifact` 以 `CTXFERRY_ARTIFACT_<K>` 导出拉取的 Artifact 目录。 |
 | `ctxferry trust preview` | `--variant <name>` | 显示被审查的定义，以及自在此 Device 上启用以来的变化。 |
 | `ctxferry trust enable` | `--variant <name>`、`--preview <token>` | 在此 Device 上启用确切的预览定义。在编码 Agent 的会话中会被拒绝。 |
-| `ctxferry trust grant <token>` | `--ttl <duration>` | 批准每次运行确认的请求：一次运行，或最多 1h 内的相同运行。在编码 Agent 的会话中会被拒绝。 |
+| `ctxferry trust pending` | — | 只读列出本机待授权的命令和持久信任请求。 |
+| `ctxferry trust grant [token]` | `--ttl <duration>` | 仅限人工授权。默认绑定一次命令及目录。设定时限后，任何命令均可使用该组绑定，最长 1 小时。不带 token 时在终端选择并确认。 |
 | `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
 | `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |
 | `ctxferry shim status` | | 显示 shim 目录、PATH 是否经 shim 解析各程序，以及各 shim 服务的规则。 |
@@ -131,7 +132,7 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | `ctxferry skill rollback <name>` | `--target <agents\|claude-code>`、`--confirm <token>` | 预览或确认恢复先前安装的 Skill。 |
 | `ctxferry skill bootstrap install` | `--dry-run`、`--force`、`--instructions`、`--hook`、`--agent <name>`（可重复） | 在 `~/.agents/skills/ctxferry` 安装或刷新内置 CtxFerry Skill，从 `~/.claude/skills/ctxferry` 链接到它，并打印托管说明。`--instructions` 把说明写入各 Agent 的用户级指令文件；`--hook` 注册它们的会话 hook。两者都覆盖 Claude Code、Codex 和此处找到的其他受支持 Agent，或 `--agent` 指定的 Agent。`--force` 会替换非 bootstrap 安装的 `ctxferry` Skill。 |
 | `ctxferry skill bootstrap uninstall` | `--dry-run`、`--force` | 移除 Skill 入口、托管说明和 hook。`--force` 也会移除非 bootstrap 安装的 `ctxferry` Skill。 |
-| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | 为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 或 `cursor` 添加或移除在会话开始时运行 `ctxferry context inject` 的设置；在 `/hooks` 中信任后，Codex 才会运行该 hook。 |
+| `ctxferry hook install\|uninstall <agent>` | `--dry-run` | 为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 或 `cursor` 添加或移除在会话开始时运行 `ctxferry context inject --auto-sync` 的设置；在 `/hooks` 中信任后，Codex 才会运行该 hook。 |
 | `ctxferry skill group set <group> [name...]` | — | 替换 `global`、`project:<project>` 或 `capability:<name>` Skill 选择。 |
 
 `--local` 和 `--git` 表示可替代的包来源。Git 引用必须是完整 commit 哈希或 `refs/tags/<release>`。默认 Git 子目录是仓库根目录。投影和确认示例请参阅 [Skill 和 Artifact](skills-and-artifacts.md)。
@@ -174,8 +175,10 @@ Artifact 字节按原样存储：不要添加包含 Secret 的文件。
 | `ctxferry sync check` | — | 重新检查已配置的 Git 可达性和经过身份验证的 GitHub 私有性，不发布内容。 |
 | `ctxferry sync conflicts <record-uuid>` | — | 显示一条记录冲突的保留版本和详细信息。 |
 | `ctxferry sync resolve <record-uuid>` | `--if-conflict <id>`、`--take <local\|remote>`、`--file <path>` | 使用必需的冲突 ID，并选择显式一方或包含内联正文的严格替换 JSON 来解决冲突。 |
+| `ctxferry sync auto [on\|off\|status]` | — | 设置或查看本机自动同步、服务状态、上次同步时间和待处理数量。 |
 | `ctxferry sync serve` | — | 在前台运行同步服务。 |
 | `ctxferry sync install-service` | — | 为当前用户会话安装后台同步。 |
+| `ctxferry sync uninstall-service` | — | 移除当前用户在此数据目录的同步服务。 |
 | `ctxferry join <git-remote>` | `--branch <name>`、`--subscribe <slug-or-uuid>`（可重复）、`--all-projects` | 通过现有同步分支加入 Workspace，并创建新的本地 Device 身份。默认分支为 `ctxferry-v1`；可订阅所选 Project、全部 Project，或默认不订阅。 |
 
 ### `workspace`

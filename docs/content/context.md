@@ -149,6 +149,10 @@ Outside a bound Project it prints global and device overlays. With nothing to
 print its output is empty. It reads the local catalog, makes no network calls,
 and fails with `migration-required` when the catalog needs an upgrade.
 
+The 8 KiB facts block includes credential-free endpoints with inheritance and device overrides, standalone Project aliases and confirm-each-run markers. Agents can use these facts directly.
+
+Managed hooks pass `--auto-sync`. Only devices with `ctxferry sync auto on` request a refresh when the last success was at least 30 seconds ago. After three seconds, or when offline, paused or conflicted, the hook returns local context with a warning to check `ctxferry sync status`.
+
 ## Deliver the overlay to agents
 
 CtxFerry never installs a hook without being asked. Choose one of two modes:
@@ -160,7 +164,7 @@ CtxFerry never installs a hook without being asked. Choose one of two modes:
   file, between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers.
   Your other text is left as it is.
 - **Session hook.** `ctxferry hook install <agent>` has the agent itself run
-  `ctxferry context inject` for every session. `--dry-run` shows the exact entry
+  `ctxferry context inject --auto-sync` for every session. `--dry-run` shows the exact entry
   or file first, and `ctxferry hook uninstall <agent>` removes it. In a file
   shared with other settings, everything else keeps its value and order.
   `skill bootstrap install --hook` registers the hooks along with the Skill.
@@ -201,7 +205,7 @@ Some agents need more:
   `skill bootstrap install --hook` leaves it out unless you pass
   `--agent cursor`. Start a session and check that it sees the context.
 
-Both modes run the same command, so a new worktree of a bound clone gets the
+Both modes use the same local renderer, so a new worktree of a bound clone gets the
 overlay too, with no file written into the repository.
 `ctxferry skill bootstrap uninstall` removes the Skill, the managed blocks and
 the hooks. `ctxferry doctor` reports which of them this device has.

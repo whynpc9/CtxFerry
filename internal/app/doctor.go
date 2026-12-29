@@ -80,6 +80,8 @@ type DoctorProvider struct {
 }
 
 type DoctorSync struct {
+	Auto   string `json:"auto"`
+	Paused bool   `json:"paused"`
 	DoctorCheck
 	State             string     `json:"state"`
 	LastSyncAt        *time.Time `json:"lastSyncAt"`
@@ -120,7 +122,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 		PathResolution:   DoctorPaths{CheckoutResolution: unknown},
 		GitAuth:          DoctorGitAuth{DoctorCheck: DoctorCheck{"unknown", "Live Git authentication is unverified"}, Mechanisms: gitAuthMechanisms()},
 		ProviderAuth:     DoctorProviders{DoctorCheck: unknown, Profiles: []DoctorProvider{}},
-		LastSync:         DoctorSync{DoctorCheck: unknown, State: "unknown", StaleAfterSeconds: int(syncStaleAfter.Seconds())},
+		LastSync:         DoctorSync{Auto: "off", DoctorCheck: unknown, State: "unknown", StaleAfterSeconds: int(syncStaleAfter.Seconds())},
 		Dependencies: []DoctorDependency{
 			doctorDependency("git", "Git checkout discovery and sync"),
 			doctorDependency("gh", "Optional GitHub metadata authentication via GitHub CLI"),
@@ -222,6 +224,7 @@ func (r *DoctorReport) readSync(ctx context.Context, db *sql.DB) {
 		}
 		return
 	}
+	r.LastSync.Auto, r.LastSync.Paused = local.Auto, local.Paused
 	r.LastSync.State, r.LastSync.Pending = local.State, &local.Pending
 	r.GitAuth.LastSyncState = local.State
 	if r.GitAuth.Status == "unknown" {

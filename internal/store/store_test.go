@@ -149,3 +149,23 @@ func TestV17AddsAutoExecRules(t *testing.T) {
 		t.Fatal(rules, e)
 	}
 }
+
+func TestV19DeviceApprovalsAndSyncDefaults(t *testing.T) {
+	root := legacyCatalog(t, 18, `INSERT INTO sync_config VALUES(1,'remote','workspace','branch','id');
+ INSERT INTO trust_leases VALUES('token','device','project','','repo','{}','request','grant','expiry',1);
+ UPDATE sync_progress SET requested=7;`)
+	db, err := Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v, n int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 19 {
+		t.Fatal(v, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM trust_leases,sync_config,sync_progress
+ WHERE command_digest='' AND scope_token='' AND remaining=1 AND auto=0 AND requested=7 AND last_success_at=''
+ AND NOT EXISTS (SELECT 1 FROM pending_trust_reviews)`).Scan(&n); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}

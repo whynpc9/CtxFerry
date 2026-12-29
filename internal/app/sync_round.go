@@ -566,11 +566,11 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		return r, err
 	}
 	defer db.Close()
-	release, err := a.syncOwner(ctx)
+	finish, err := a.syncPublication(ctx)
 	if err != nil {
 		return r, err
 	}
-	defer release()
+	defer finish()
 	var count int
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM workspace").Scan(&count); err != nil {
 		return r, err
@@ -626,6 +626,11 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		return r, err
 	}
 	r.History = syncHistory(history)
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return r, err
+	}
+	defer release()
 	err = store.Write(ctx, db, func(c *sql.Conn) error {
 		var n int
 		if err := c.QueryRowContext(ctx, "SELECT count(*) FROM workspace").Scan(&n); err != nil {
@@ -645,7 +650,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		if _, err := c.ExecContext(ctx, "INSERT INTO sync_state(singleton,epoch) VALUES(1,?)", w.Epoch); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, "INSERT INTO sync_config VALUES(1,?,?,?,?)", remote, w.WorkspaceID, branch, conf.Identity); err != nil {
+		if _, err := c.ExecContext(ctx, "INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES(1,?,?,?,?)", remote, w.WorkspaceID, branch, conf.Identity); err != nil {
 			return err
 		}
 		if err := installSnapshot(ctx, c, files, records); err != nil {
@@ -667,6 +672,9 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		if err := saveBaseline(ctx, c, files, head, true); err != nil {
 			return err
 		}
+		if err := markSyncSuccess(ctx, c); err != nil {
+			return err
+		}
 		// Publish this device's summary with the next sync.
 		device, err := readDevice(ctx, c)
 		if err != nil {
@@ -678,6 +686,7 @@ func (a App) Join(ctx context.Context, remote, branch string, subscriptions []st
 		return queueChanges(ctx, c)
 	})
 	r.Config = &conf
+	r.Hint = autoSyncHint
 	r.Head = head
 	r.State = "synced"
 	return r, err
@@ -695,10 +704,30 @@ func fetchSnapshot(ctx context.Context, dir string, c SyncConfig) (string, map[s
 	return head, files, err
 }
 
-func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err error) {
+func (a App) syncRound(ctx context.Context, db *sql.DB, work syncWork, covered *int64) (result SyncResult, err error) {
 	result = SyncResult{Boundary: plaintextBoundary, State: "pending"}
 
+	finish, err := a.syncPublication(ctx)
+	for work.requested && err != nil && Classify(err).Code == "sync-busy" && ctx.Err() == nil {
+		finish, err = a.syncPublication(ctx)
+	}
+	if err != nil {
+		return result, err
+	}
+	defer finish()
+
+	// The driver serializes network rounds. Only take the catalog owner
+	// after fetching, then read the latest local state under that lock.
+	var release func()
 	defer func() {
+		if release != nil {
+			defer release()
+		}
+		// Include requests received during the fetch, but never a request made
+		// after a later local edit could have committed.
+		if e := db.QueryRowContext(ctx, "SELECT requested FROM sync_progress").Scan(covered); e != nil && err == nil {
+			err = e
+		}
 		if err != nil {
 			persistSyncFailure(db, err)
 		}
@@ -708,12 +737,6 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 		return result, err
 	}
 	result.Config = &conf
-	var epoch, confirmed, pending string
-	var previousHistory sql.NullInt64
-	if err = db.QueryRowContext(ctx, "SELECT epoch,confirmed_head,pending,history_bytes FROM sync_state").Scan(&epoch, &confirmed, &pending, &previousHistory); err != nil {
-		return result, err
-	}
-
 	backend, err := a.openSyncBackend(ctx)
 	if err != nil {
 		return result, err
@@ -731,6 +754,23 @@ func (a App) syncRound(ctx context.Context, db *sql.DB) (result SyncResult, err 
 	if err != nil {
 		return result, err
 	}
+	release, err = a.lockFetchedRound(ctx, db, work)
+	if err != nil {
+		return result, err
+	}
+	current, err := loadSync(ctx, db)
+	if err != nil {
+		return result, err
+	}
+	if current != conf {
+		return result, Fail("sync-busy", "sync configuration changed during fetch")
+	}
+	var epoch, confirmed, pending string
+	var previousHistory sql.NullInt64
+	if err = db.QueryRowContext(ctx, "SELECT epoch,confirmed_head,pending,history_bytes FROM sync_state").Scan(&epoch, &confirmed, &pending, &previousHistory); err != nil {
+		return result, err
+	}
+
 	// A snapshot from a client before ADR 0002 is republished without its
 	// retired records even when nothing else changed, so new devices can join.
 	retired := retiredRecords(remote)

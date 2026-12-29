@@ -243,11 +243,6 @@ func (a App) PutContext(ctx context.Context, selector, cwd string, in ContextInp
 	if len(in.Body) > BodyLimit {
 		return out, Fail("size-limit", fmt.Sprintf("Markdown body exceeds %d bytes", BodyLimit))
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return out, err
@@ -675,10 +670,6 @@ func (a App) DeleteContext(ctx context.Context, selector, cwd, name, scope, ifRe
 		// Sync cannot publish the document while this holds the sync lock, and
 		// the write transaction re-reads it, so a newer revision or a
 		// publication since the first read is never removed locally.
-		release, err := a.syncOwner(ctx)
-		if err != nil {
-			return out, err
-		}
 		err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
 			cur, _, err := findContext(ctx, c, s, name)
 			if err != nil {
@@ -698,7 +689,6 @@ func (a App) DeleteContext(ctx context.Context, selector, cwd, name, scope, ifRe
 			}
 			return false, nil
 		})
-		release()
 		if err != nil {
 			return out, err
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
 	"github.com/whynpc9/CtxFerry/internal/cli"
@@ -703,4 +705,151 @@ func TestAgentSessionsCannotApproveThemselves(t *testing.T) {
 	w.run(t, "trust", "grant", grant, "--json").Success(t)
 	t.Setenv("CLAUDECODE", "1")
 	execReport(t, w.run(t, args...))
+}
+
+type racingVault struct {
+	provider.Adapter
+	resolved chan []byte
+	release  chan struct{}
+}
+
+func (v racingVault) Resolve(ctx context.Context, p provider.Profile, session []byte, l provider.Locator) ([]byte, error) {
+	value, err := v.Adapter.Resolve(ctx, p, session, l)
+	v.resolved <- value
+	<-v.release
+	return value, err
+}
+
+func TestGrantSurvivesLookupFailureAndOnlyOneLaunchWins(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
+	w.enableTrust(t)
+	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
+	token := execFailure(t, w.run(t, args...), "approval-required")["token"].(string)
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	path := filepath.Join(w.h.Dir, w.program)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	execFailure(t, w.run(t, args...), "launch-failed")
+	if len(w.fake.Lookups()) != 0 {
+		t.Fatal("missing executable reached vault")
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	entries := w.fake.Entries
+	w.fake.Entries = nil
+	execFailure(t, w.run(t, args...), "secret-unavailable")
+	w.fake.Entries = entries
+	v := racingVault{w.fake, make(chan []byte, 2), make(chan struct{})}
+	a := app.App{DataDir: w.h.DataDir, Providers: w.services.Providers}
+	a.Providers.Adapters["fake"] = v
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	plan, err := a.PrepareExec(ctx, app.ExecRequest{CWD: w.h.Dir, Program: w.program, Argv: args[4:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := a.Execute(ctx, plan, nil, nil, io.Discard, io.Discard, func() {}); done <- err }()
+	}
+	var values [][]byte
+	for range 2 {
+		select {
+		case b := <-v.resolved:
+			values = append(values, b)
+		case <-ctx.Done():
+			close(v.release)
+			t.Fatal("both launches must reach Resolve")
+		}
+	}
+	close(v.release)
+	first, second := <-done, <-done
+	if first == nil {
+		first, second = second, first
+	}
+	if first == nil || app.Classify(first).Code != "approval-required" || second != nil {
+		t.Fatalf("expected one winner: %v, %v", first, second)
+	}
+	for _, b := range values {
+		if len(b) == 0 || !bytes.Equal(b, make([]byte, len(b))) {
+			t.Fatal("secret not cleared")
+		}
+	}
+}
+
+func TestPendingTrustAndCommandBoundGrant(t *testing.T) {
+	w := newExecWorld(t)
+	w.run(t, "secret", "bind", "api", "--from", "fake://team/apps#API_KEY", "--confirm-each-run", "--json").Success(t)
+	w.run(t, "env", "set", "API_KEY", "{{secret.api}}", "--json").Success(t)
+	args := []string{"exec", "--json", "--", w.program, "credentials", "API_KEY"}
+	details := execFailure(t, w.run(t, args...), "trust-required")
+	pending := func() app.PendingTrust {
+		t.Helper()
+		r := w.run(t, "trust", "pending", "--json").Success(t)
+		var out app.PendingTrust
+		if json.Unmarshal(r.Data["leases"], &out.Leases) != nil || json.Unmarshal(r.Data["reviews"], &out.Reviews) != nil {
+			t.Fatal(r.Data)
+		}
+		return out
+	}
+	t.Setenv("PI_SESSION_ID", "fixture")
+	if p := pending(); len(p.Reviews) != 1 || p.Reviews[0].Digest != details["preview"] || p.Reviews[0].ProjectSlug != "app" || p.Reviews[0].Definition.Env["API_KEY"] != "{{secret.api}}" || p.Reviews[0].CheckoutDir == "" {
+		t.Fatal(p)
+	}
+	failure(t, w.run(t, "trust", "grant", "--json"), "human-required")
+	os.Unsetenv("PI_SESSION_ID")
+	failure(t, w.run(t, "trust", "grant", "--json"), "usage")
+	w.enableTrust(t)
+	token := execFailure(t, w.run(t, args...), "approval-required")["token"].(string)
+	p := pending()
+	if len(p.Reviews) != 0 || len(p.Leases) != 1 || p.Leases[0].Dir == "" || !slices.Equal(p.Leases[0].Command, args[3:]) || p.Leases[0].Bindings[0].Ref != "api" {
+		t.Fatal(p)
+	}
+	w.run(t, "trust", "grant", token, "--json").Success(t)
+	if len(pending().Leases) != 0 {
+		t.Fatal("active grant still pending")
+	}
+	other := append(slices.Clone(args), "LOG_LEVEL")
+	otherToken := execFailure(t, w.run(t, other...), "approval-required")["token"].(string)
+	if otherToken == token {
+		t.Fatal("different command reused the same lease token")
+	}
+	// A mismatched command must not revoke the unused one-run grant for args.
+	if len(w.fake.Lookups()) != 0 {
+		t.Fatal("unapproved command accessed vault")
+	}
+	t.Setenv("CTXFERRY_APPROVED_REQUESTED_AT", p.Leases[0].RequestedAt)
+	failure(t, w.run(t, "trust", "grant", token, "--json"), "approval-stale")
+	os.Unsetenv("CTXFERRY_APPROVED_REQUESTED_AT")
+	execReport(t, w.run(t, args...))
+	// Granting other once does not authorize running it from another directory,
+	// nor does that failed run revoke other's unused grant in its original dir.
+	w.run(t, "trust", "grant", otherToken, "--json").Success(t)
+	toolsOther := []string{"exec", "--json", "--", filepath.Join(w.h.Dir, w.program), "credentials", "API_KEY", "LOG_LEVEL"}
+	toolsToken := execFailure(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), toolsOther...), "approval-required")["token"].(string)
+	if toolsToken == otherToken {
+		t.Fatal("different directory reused the same lease token")
+	}
+	execReport(t, w.run(t, other...))
+	// A TTL grant on one token covers all commands sharing those bindings.
+	w.run(t, "trust", "grant", toolsToken, "--ttl", "15m", "--json").Success(t)
+	if len(pending().Leases) != 0 {
+		t.Fatal("TTL grant left scope requests pending")
+	}
+	execReport(t, w.run(t, args...))
+	execReport(t, w.run(t, other...))
+	execReport(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), toolsOther...))
+	w.run(t, "env", "set", "LOG_LEVEL", "warn", "--json").Success(t)
+	execFailure(t, w.run(t, args...), "execution-definition-changed")
+	if p := pending(); len(p.Reviews) != 1 || p.Reviews[0].State != "execution-definition-changed" || len(p.Reviews[0].Changes) != 1 || p.Reviews[0].Changes[0].Field != "env.LOG_LEVEL" {
+		t.Fatal(p)
+	}
+	w.enableTrust(t)
+	if len(pending().Reviews) != 0 {
+		t.Fatal("review not cleared")
+	}
 }

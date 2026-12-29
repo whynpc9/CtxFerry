@@ -17,8 +17,9 @@ import (
 // files; Mode A registers context inject with the harness itself, as a session
 // hook, extension or plugin. harness_registry.go says how for each harness.
 
-// InjectCommand is what both modes run.
+// InjectCommand stays offline for manual use and instructions.
 const InjectCommand = "ctxferry context inject"
+const hookInjectCommand = InjectCommand + " --auto-sync"
 
 const (
 	instructionsBegin = "<!-- ctxferry:begin -->"
@@ -36,9 +37,21 @@ var embeddedOpenCodePlugin string
 
 // A Windows checkout may embed them with CRLF.
 var (
-	piExtension    = strings.ReplaceAll(embeddedPiExtension, "\r\n", "\n")
+	piExtension    string
 	openCodePlugin = strings.ReplaceAll(embeddedOpenCodePlugin, "\r\n", "\n")
 )
+
+// Render after the registry has initialized, so staleness checks compare
+// the installed file with the exact marker list used by AgentSession.
+func init() {
+	markers, _ := json.Marshal(AgentVariables())
+	piExtension = strings.Replace(strings.ReplaceAll(embeddedPiExtension, "\r\n", "\n"), "__CTXFERRY_AGENT_MARKERS__", string(markers), 1)
+	for _, h := range harnesses {
+		if h.name == "pi" {
+			h.hook.content = piExtension
+		}
+	}
+}
 
 // InstructionSnippet is the managed block bootstrap suggests for user-level
 // AGENTS.md and CLAUDE.md files.
@@ -200,7 +213,7 @@ func onlyManagedHook(text string) bool {
 // managedCommand reports a command CtxFerry registered, in any version.
 func managedCommand(command string) bool {
 	command = strings.TrimSpace(command)
-	return command == InjectCommand || strings.HasPrefix(command, InjectCommand+" --format ")
+	return command == hookInjectCommand || strings.HasPrefix(command, hookInjectCommand+" --format ") || command == InjectCommand || strings.HasPrefix(command, InjectCommand+" --format ")
 }
 
 // planEntry plans the entry in a hooks file shared with other hooks.

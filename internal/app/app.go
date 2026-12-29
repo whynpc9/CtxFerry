@@ -152,8 +152,11 @@ type InspectResult struct {
 	Resolution *Resolution  `json:"resolution"`
 }
 type App struct {
-	DataDir   string
-	Providers provider.Services
+	// OnSharedChange runs after a shared mutation commits and releases the
+	// catalog locks. Front ends may schedule a background sync here.
+	OnSharedChange func()
+	DataDir        string
+	Providers      provider.Services
 	// ShimTarget is the ctxferry executable shims link to. Empty means this
 	// process's executable, which is right only for the CLI: the desktop
 	// sets it so that a rule saved there never points shims at the desktop.

@@ -202,15 +202,21 @@ ctxferry trust enable --variant dameng --preview <token>
 A synchronized change to any reviewed field stops secret delivery with `execution-definition-changed` until this device previews and enables it again. A binding marked `--confirm-each-run` is never covered by trust alone. On an interactive terminal `exec` shows the command, Resource and locator and asks `[y/N]`. Elsewhere it fails with `approval-required` and a token for a human:
 
 ```sh
+ctxferry trust pending --json
+ctxferry trust grant                    # select and confirm in a terminal
 ctxferry trust grant <token>            # one run
-ctxferry trust grant <token> --ttl 30m  # identical runs for 30 minutes (at most 1h)
+ctxferry trust grant <token> --ttl 30m  # any command using these bindings for 30 min (max 1h)
 ```
 
 Trust records and grants stay on this device and are never synchronized or backed up.
 
+A one-run grant covers the same directory, program and arguments. In Pi, review pending commands and persistent trust requests in the dialog or with `/ctxferry-approve`.
+
 ## Sync
 
 `sync enable --remote <private-repo>`, `sync preview` and `sync init --preview <id>` publish the Workspace to a private Git repository; `join <remote>` adds another device. Shared records, document bodies, Project env and SecretBinding references sync in plaintext; checkouts, endpoint overrides, local documents, provider sessions and trust never leave the device. See the [private sync guide](docs/content/sync.md).
+
+After initial publication or join, opt in on this device with `ctxferry sync auto on`. Shared CLI edits trigger background sync. Managed hooks use `context inject --auto-sync` and wait up to three seconds for a refresh. Plain `context inject` stays offline. Use `ctxferry sync auto off` to opt out and `ctxferry sync uninstall-service` to remove a separately installed service.
 
 ## Artifacts and Skills
 

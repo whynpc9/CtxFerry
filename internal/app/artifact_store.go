@@ -254,7 +254,7 @@ func (a App) resolveSecretSource(ctx context.Context, q queryer, s SecretSource)
 	if err != nil {
 		return nil, Fail("secret-unavailable", Classify(err).Message)
 	}
-	session, err := a.deviceSession(ctx, adapter, provider.SessionKey{WorkspaceID: workspace, DeviceID: device, Profile: s.Provider})
+	session, err := a.deviceSession(ctx, adapter, provider.SessionKey{WorkspaceID: workspace, DeviceID: device, Profile: s.Provider}, false)
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const foregroundSync = "Sync runs only in the foreground (ctxferry sync serve) or on invocation (ctxferry sync)."
+const foregroundSync = "Use foreground sync (ctxferry sync serve), on-demand sync (ctxferry sync) or opt in with ctxferry sync auto on."
 
 type SyncService struct {
 	Manager   string `json:"manager,omitempty"`
@@ -235,4 +235,52 @@ func writeServiceFile(path, contents string) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// UninstallSyncService addresses only the current user's job for this data root.
+func UninstallSyncService(ctx context.Context, dataDir string) (SyncService, error) {
+	s := serviceFor(dataDir)
+	before := s.status(ctx)
+	if !before.Available {
+		return before, ctx.Err()
+	}
+	if err := s.uninstall(ctx, before); err != nil {
+		return before, err
+	}
+	return s.status(ctx), ctx.Err()
+}
+
+func (s userSyncService) uninstall(ctx context.Context, before SyncService) error {
+	failure := fmt.Errorf("could not remove the %s sync service", s.manager)
+	switch s.manager {
+	case "launchd":
+		target := s.target + "/" + s.id
+		if s.run(ctx, "print", target) && !s.run(ctx, "bootout", target) {
+			return failure
+		}
+	case "systemd":
+		if (before.Installed || before.Running) && !s.run(ctx, "--user", "disable", "--now", s.id) {
+			return failure
+		}
+	case "task-scheduler":
+		if before.Running && !s.run(ctx, "/End", "/TN", s.id) {
+			return failure
+		}
+		if s.run(ctx, "/Query", "/TN", s.id) && !s.run(ctx, "/Delete", "/TN", s.id, "/F") {
+			return failure
+		}
+		return ctx.Err()
+	default:
+		return failure
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if s.manager == "systemd" && !s.run(ctx, "--user", "daemon-reload") {
+		return failure
+	}
+	return nil
 }

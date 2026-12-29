@@ -41,7 +41,7 @@ func TestDesktopLocalSnapshot(t *testing.T) {
 	}
 	defer db.Close()
 	for _, query := range []string{
-		"INSERT INTO sync_config VALUES(1,'https://github.com/example/workspace.git','workspace','main','identity')",
+		"INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES(1,'https://github.com/example/workspace.git','workspace','main','identity')",
 		"INSERT INTO sync_state(singleton,epoch,confirmed_head,history_bytes,pending) VALUES(1,'test','head',4096,'{\"previewId\":\"original-preview\"}')",
 		"INSERT INTO sync_conflicts(token,id,local,remote,head,active) VALUES('conflict-id','record',X'00',X'00','head',1)",
 		"INSERT INTO sync_outbox(id,proposed,operation_id,epoch) VALUES('pending-record',X'00','operation','test')",
@@ -116,7 +116,7 @@ func TestDesktopQueueAndPartialSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A bad sync section cannot erase the established catalog or bindings.
-	if _, err := db.ExecContext(ctx, "INSERT INTO sync_config VALUES (1,'https://redacted@github.com/a/b.git',?,'main','identity')", init.Workspace.ID); err != nil {
+	if _, err := db.ExecContext(ctx, "INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES (1,'https://redacted@github.com/a/b.git',?,'main','identity')", init.Workspace.ID); err != nil {
 		t.Fatal(err)
 	}
 	s, err = a.ReadDesktopSnapshot(ctx)

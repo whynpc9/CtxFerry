@@ -163,7 +163,7 @@ func executionChanges(enabled, current ReviewedDefinition) []ExecutionChange {
 func trustFailure(current ReviewedDefinition, record *trustRecord) error {
 	details := map[string]any{"variant": current.Variant, "repoScope": current.RepoScope, "state": "not-enabled", "preview": current.Digest()}
 	if record == nil {
-		return &Error{Code: "trust-required", Message: "secret delivery for this Project" + variantPhrase(current.Variant) + " is not enabled in this repository on this device; review it with ctxferry trust preview" + variantFlag(current.Variant) + ", then ctxferry trust enable" + variantFlag(current.Variant), Details: details}
+		return &Error{Code: "trust-required", Message: "secret delivery for this Project" + variantPhrase(current.Variant) + " is not enabled in this repository on this device; review it with ctxferry trust preview" + variantFlag(current.Variant) + ", then ctxferry trust enable" + variantFlag(current.Variant) + " (preview " + current.Digest() + ")", Details: details}
 	}
 	details["state"] = "execution-definition-changed"
 	fields := []string{}
@@ -171,7 +171,7 @@ func trustFailure(current ReviewedDefinition, record *trustRecord) error {
 		fields = append(fields, change.Field)
 	}
 	details["changedFields"] = fields
-	return &Error{Code: "execution-definition-changed", Message: "the execution definition of this Project" + variantPhrase(current.Variant) + " changed since it was enabled on this device; review it with ctxferry trust preview" + variantFlag(current.Variant), Details: details}
+	return &Error{Code: "execution-definition-changed", Message: "the execution definition of this Project" + variantPhrase(current.Variant) + " changed since it was enabled on this device; review it with ctxferry trust preview" + variantFlag(current.Variant) + " (preview " + current.Digest() + ")", Details: details}
 }
 
 func variantPhrase(variant string) string {
@@ -276,6 +276,9 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, variant, preview st
 			plan.device, current.ProjectID, current.Variant, current.RepoScope, digest, string(raw), stamp); err != nil {
 			return err
 		}
+		if _, err := c.ExecContext(ctx, `DELETE FROM pending_trust_reviews WHERE device_id=? AND project_id=? AND variant=? AND repo_scope=?`, plan.device, current.ProjectID, current.Variant, current.RepoScope); err != nil {
+			return err
+		}
 		out = ExecutionReview{Variant: current.Variant, RepoScope: current.RepoScope, State: "enabled", Preview: digest,
 			Definition: &current, EnabledAt: stamp, Changes: []ExecutionChange{}}
 		return nil
@@ -284,15 +287,40 @@ func (a App) EnableTrust(ctx context.Context, selector, cwd, variant, preview st
 }
 
 // requireTrust checks the persistent approval of a plan that delivers secrets.
-func requireTrust(ctx context.Context, q rowQuerier, plan ExecPlan) error {
-	record, err := loadTrust(ctx, q, plan.device, plan.reviewed)
+func requireTrust(ctx context.Context, db *sql.DB, plan ExecPlan) error {
+	var pending error
+	err := store.Write(ctx, db, func(c *sql.Conn) error {
+		current := plan.reviewed
+		record, err := loadTrust(ctx, c, plan.device, current)
+		if err != nil {
+			return err
+		}
+		digest := current.Digest()
+		if record != nil && record.digest == digest {
+			return nil
+		}
+		state := "trust-required"
+		changes := []ExecutionChange{}
+		if record != nil {
+			state = "execution-definition-changed"
+			changes = executionChanges(record.definition, current)
+		}
+		definition, _ := json.Marshal(current)
+		diff, _ := json.Marshal(changes)
+		pending = trustFailure(current, record)
+		_, err = c.ExecContext(ctx, `INSERT OR REPLACE INTO pending_trust_reviews
+ (digest,device_id,project_id,variant,repo_scope,checkout_dir,state,definition,changes,requested_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`, digest, plan.device, current.ProjectID, current.Variant, current.RepoScope, plan.Checkout.Root, state, string(definition), string(diff), trustStamp(time.Now()))
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if record != nil && record.digest == plan.reviewed.Digest() {
-		return nil
-	}
-	return trustFailure(plan.reviewed, record)
+	return pending
+}
+
+func commandDigest(dir string, command []string) string {
+	return digest([]byte(dir + "\x00" + strings.Join(command, "\x00")))
 }
 
 // MaxLeaseTTL bounds a trust grant.
@@ -301,7 +329,8 @@ const MaxLeaseTTL = time.Hour
 // LeaseRequest is what a human approves with trust grant: the confirm-each-run
 // bindings an execution needs, in which repository and variant.
 type LeaseRequest struct {
-	Variant   string            `json:"variant,omitempty"`
+	Dir       string            `json:"dir"`
+	Variant   string            `json:"variant"`
 	RepoScope string            `json:"repoScope"`
 	Command   []string          `json:"command"`
 	Bindings  []ReviewedBinding `json:"bindings"`
@@ -318,7 +347,9 @@ type LeaseReceipt struct {
 
 // leaseToken identifies the approval a confirm-each-run execution needs. It
 // covers the definition and the bindings, not the command.
-func leaseToken(device string, plan ExecPlan) string {
+// leaseScopeToken identifies the confirm-each-run bindings and execution
+// definition for TTL grants (which cover any command until expiry).
+func leaseScopeToken(device string, plan ExecPlan) string {
 	h := sha256.New()
 	for _, part := range []string{trustFormat, device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, plan.reviewed.Digest()} {
 		h.Write([]byte(part + "\x00"))
@@ -329,31 +360,115 @@ func leaseToken(device string, plan ExecPlan) string {
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
-// consumeLease spends one use of an active grant for the plan's
-// confirm-each-run bindings. Without one it records the request and fails
-// with approval-required, naming the token a human grants.
-func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
-	token := leaseToken(plan.device, plan)
-	var grantedAt, expiresAt string
-	var remaining int
-	err := c.QueryRowContext(ctx, "SELECT granted_at,expires_at,remaining FROM trust_leases WHERE token=?", token).Scan(&grantedAt, &expiresAt, &remaining)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+// leaseToken identifies one pending or one-run approval for a specific
+// directory and argv so an unapproved command never overwrites another
+// command's unused one-run grant.
+func leaseToken(device string, plan ExecPlan) string {
+	h := sha256.New()
+	h.Write([]byte(leaseScopeToken(device, plan) + "\x00"))
+	h.Write([]byte(commandDigest(plan.Dir, plan.Command()) + "\x00"))
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+func (a App) spendLease(ctx context.Context, plan ExecPlan) error {
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
 		return err
 	}
-	if err == nil && grantedAt != "" && remaining != 0 {
-		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && time.Now().Before(expiry) {
-			if remaining > 0 {
-				_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", token)
-				return err
-			}
+	defer db.Close()
+	return checkLease(ctx, db, plan, true)
+}
+
+func checkLease(ctx context.Context, db *sql.DB, plan ExecPlan, spend bool) error {
+	// Commit the recorded request even when it still awaits approval, so a
+	// human can grant its token.
+	var pending error
+	err := store.Write(ctx, db, func(c *sql.Conn) error {
+		err := validateLease(ctx, c, plan, spend)
+		if e, ok := err.(*Error); ok && e.Code == "approval-required" {
+			pending = err
 			return nil
 		}
+		return err
+	})
+	if err != nil {
+		return err
 	}
+	return pending
+}
+
+// validateLease checks or spends one use of an active grant for the plan's
+// confirm-each-run bindings. Without one it records the request and fails
+// with approval-required, naming the token a human grants.
+func validateLease(ctx context.Context, c *sql.Conn, plan ExecPlan, spend bool) error {
+	scope := leaseScopeToken(plan.device, plan)
+	token := leaseToken(plan.device, plan)
+	wantCmd := commandDigest(plan.Dir, plan.Command())
+	nowTime := time.Now()
+
+	// 1. Check any active time-limited (TTL) grant covering this binding scope.
+	rows, err := c.QueryContext(ctx, "SELECT expires_at FROM trust_leases WHERE (token=? OR scope_token=?) AND granted_at<>'' AND remaining<0", scope, scope)
+	if err != nil {
+		return err
+	}
+	var ttlActive bool
+	for rows.Next() {
+		var expiresAt string
+		if err := rows.Scan(&expiresAt); err != nil {
+			rows.Close()
+			return err
+		}
+		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && nowTime.Before(expiry) {
+			ttlActive = true
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if ttlActive {
+		return nil
+	}
+
+	// 2. Check an active one-run grant for this exact command (or a migrated
+	// pre-v19 scope row with empty command_digest).
+	for _, candidate := range []struct {
+		key      string
+		allowAny bool
+	}{{token, false}, {scope, true}} {
+		var grantedAt, expiresAt, command string
+		var remaining int
+		err := c.QueryRowContext(ctx, "SELECT granted_at,expires_at,remaining,command_digest FROM trust_leases WHERE token=?", candidate.key).Scan(&grantedAt, &expiresAt, &remaining, &command)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		cmdOK := command == wantCmd || command == ""
+		if candidate.allowAny {
+			cmdOK = command == ""
+		}
+		if grantedAt != "" && remaining > 0 && cmdOK {
+			if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && nowTime.Before(expiry) {
+				if spend {
+					_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", candidate.key)
+					return err
+				}
+				return nil
+			}
+		}
+	}
+
+	// 3. Record this command's own pending request without disturbing other
+	// commands' unused one-run grants.
 	request := plan.leaseRequest()
 	raw, _ := json.Marshal(request)
-	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?,?)
-		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0`,
-		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), now()); err != nil {
+	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,scope_token) VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0,command_digest='',scope_token=excluded.scope_token`,
+		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), trustStamp(nowTime), scope); err != nil {
 		return err
 	}
 	refs := []string{}
@@ -368,6 +483,12 @@ func consumeLease(ctx context.Context, c *sql.Conn, plan ExecPlan) error {
 // GrantLease approves a recorded request for one execution or, with a TTL,
 // any number of executions until it expires (at most one hour).
 func (a App) GrantLease(ctx context.Context, token string, ttl time.Duration) (LeaseReceipt, error) {
+	return a.GrantPendingLease(ctx, token, ttl, "")
+}
+
+// GrantPendingLease optionally pins the request shown by a selection dialog.
+// A different command can request the same bindings while the dialog is open.
+func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Duration, requestedAt string) (LeaseReceipt, error) {
 	out := LeaseReceipt{Token: token}
 	if ttl < 0 || ttl > MaxLeaseTTL {
 		return out, Fail("usage", "--ttl must be positive and at most 1h")
@@ -378,22 +499,37 @@ func (a App) GrantLease(ctx context.Context, token string, ttl time.Duration) (L
 	}
 	defer db.Close()
 	err = store.Write(ctx, db, func(c *sql.Conn) error {
-		var raw string
-		err := c.QueryRowContext(ctx, "SELECT request FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw)
+		var raw, stamp, previous, scope string
+		err := c.QueryRowContext(ctx, "SELECT request,requested_at,granted_at,scope_token FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw, &stamp, &previous, &scope)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Fail("lease-not-found", "no pending approval has this token; run the command again to get a current one")
 		}
 		if err != nil {
 			return err
 		}
-		_ = json.Unmarshal([]byte(raw), &out.Request)
+		if requestedAt != "" && (requestedAt != stamp || previous != "") {
+			return Fail("approval-stale", "the pending request changed; review it again")
+		}
+		if scope == "" {
+			return Fail("lease-not-found", "this pending approval predates command-bound grants; run the command again to get a current one")
+		}
+		if err := json.Unmarshal([]byte(raw), &out.Request); err != nil {
+			return err
+		}
+		command := commandDigest(out.Request.Dir, out.Request.Command)
 		granted := time.Now()
 		expiry, uses := granted.Add(MaxLeaseTTL), 1
 		if ttl > 0 {
 			expiry, uses = granted.Add(ttl), -1
+			command = ""
 		}
 		out.GrantedAt, out.ExpiresAt, out.Uses = granted.UTC().Format(time.RFC3339Nano), expiry.UTC().Format(time.RFC3339Nano), uses
-		_, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, token)
+		if _, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=?,command_digest=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, command, token); err != nil {
+			return err
+		}
+		if ttl > 0 && scope != "" {
+			_, err = c.ExecContext(ctx, "DELETE FROM trust_leases WHERE scope_token=? AND granted_at='' AND token<>?", scope, token)
+		}
 		return err
 	})
 	return out, err

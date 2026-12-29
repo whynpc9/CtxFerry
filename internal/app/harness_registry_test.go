@@ -46,7 +46,7 @@ func TestEveryHarnessHookRoundTrips(t *testing.T) {
 				t.Fatalf("install: %+v %v", plan, err)
 			}
 			b, _ := os.ReadFile(dry.Path)
-			if !strings.Contains(string(b), "ctxferry") || strings.HasSuffix(dry.Path, ".json") && !json.Valid(b) {
+			if !strings.Contains(string(b), "--auto-sync") || !strings.Contains(string(b), "ctxferry") || strings.HasSuffix(dry.Path, ".json") && !json.Valid(b) {
 				t.Fatalf("written file: %s", b)
 			}
 			if plan, err := a.InstallHook(h.name, "install", false); err != nil || plan.Status != "unchanged" {
@@ -385,5 +385,25 @@ func TestOpenCodeFilesFollowItsConfiguration(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(profile, "plugins", "ctxferry.js")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPiApprovalExtensionMatchesAgentVariables(t *testing.T) {
+	harnessHome(t)
+	plan, err := (App{}).InstallHook("pi", "install", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	markers, _ := json.Marshal(AgentVariables())
+	for _, want := range []string{managedFileMarker, "AGENT_MARKERS: string[] = " + string(markers), `pi.on("tool_result"`, `pi.registerCommand("ctxferry-approve"`, `["trust", "pending"]`, "CTXFERRY_APPROVED_VIA", "CTXFERRY_APPROVED_REQUESTED_AT"} {
+		if !strings.Contains(plan.Content, want) {
+			t.Fatalf("extension missing %s", want)
+		}
+	}
+	if err := os.WriteFile(plan.Path, []byte(strings.Replace(plan.Content, string(markers), "[]", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := (App{}).ReadAgentDelivery(); err != nil || hookState(d, "pi") != "stale" {
+		t.Fatal(d, err)
 	}
 }

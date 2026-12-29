@@ -1,0 +1,85 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/whynpc9/CtxFerry/internal/store"
+)
+
+type PendingTrust struct {
+	Leases  []PendingLease  `json:"leases"`
+	Reviews []PendingReview `json:"reviews"`
+}
+
+type PendingLease struct {
+	Token       string `json:"token"`
+	ProjectID   string `json:"projectId"`
+	ProjectSlug string `json:"projectSlug"`
+	LeaseRequest
+	RequestedAt string `json:"requestedAt"`
+}
+
+type PendingReview struct {
+	Digest      string             `json:"digest"`
+	ProjectID   string             `json:"projectId"`
+	ProjectSlug string             `json:"projectSlug"`
+	Variant     string             `json:"variant"`
+	RepoScope   string             `json:"repoScope"`
+	CheckoutDir string             `json:"checkoutDir"`
+	State       string             `json:"state"`
+	Definition  ReviewedDefinition `json:"definition"`
+	Changes     []ExecutionChange  `json:"changes"`
+	RequestedAt string             `json:"requestedAt"`
+}
+
+// PendingTrust reads only this device's ungranted requests, newest first.
+func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
+	out := PendingTrust{Leases: []PendingLease{}, Reviews: []PendingReview{}}
+	db, err := store.OpenReadOnly(ctx, a.DataDir)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT l.token,p.id,p.slug,l.request,l.requested_at FROM trust_leases l
+ JOIN projects p ON p.id=l.project_id JOIN device d ON d.id=l.device_id WHERE l.granted_at='' AND l.scope_token<>'' ORDER BY l.requested_at DESC`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r PendingLease
+		var raw string
+		if err := rows.Scan(&r.Token, &r.ProjectID, &r.ProjectSlug, &raw, &r.RequestedAt); err != nil {
+			return out, err
+		}
+		if err := json.Unmarshal([]byte(raw), &r.LeaseRequest); err != nil {
+			return out, err
+		}
+		out.Leases = append(out.Leases, r)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = db.QueryContext(ctx, `SELECT r.digest,p.id,p.slug,r.variant,r.repo_scope,r.checkout_dir,r.state,r.definition,r.changes,r.requested_at
+ FROM pending_trust_reviews r JOIN projects p ON p.id=r.project_id JOIN device d ON d.id=r.device_id ORDER BY r.requested_at DESC`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r PendingReview
+		var def, diff string
+		if err := rows.Scan(&r.Digest, &r.ProjectID, &r.ProjectSlug, &r.Variant, &r.RepoScope, &r.CheckoutDir, &r.State, &def, &diff, &r.RequestedAt); err != nil {
+			return out, err
+		}
+		if err := json.Unmarshal([]byte(def), &r.Definition); err != nil {
+			return out, err
+		}
+		if err := json.Unmarshal([]byte(diff), &r.Changes); err != nil {
+			return out, err
+		}
+		out.Reviews = append(out.Reviews, r)
+	}
+	return out, rows.Err()
+}

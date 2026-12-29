@@ -166,11 +166,6 @@ func privateSkillData(pkg SkillPackage, object func(string) ([]byte, error)) (ma
 }
 
 func (a App) writeSkillCatalog(ctx context.Context, write func(*sql.Conn, string) error) error {
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return err

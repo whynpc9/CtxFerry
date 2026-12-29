@@ -67,18 +67,18 @@ var harnesses = []harness{
 	{name: "claude-code", label: "Claude Code", markers: []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID"},
 		home: homeDir("CLAUDE_CONFIG_DIR", ".claude"), always: true, instructions: firstOf("CLAUDE.md"),
 		// Claude Code replaces longer hook output with a short preview.
-		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(InjectCommand, ""), limit: 10000}},
+		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(hookInjectCommand, ""), limit: 10000}},
 	{name: "codex", label: "Codex", markers: []string{"CODEX_THREAD_ID"},
 		home: homeDir("CODEX_HOME", ".codex"), always: true, instructions: firstOf("AGENTS.override.md", "AGENTS.md"),
 		// Codex shortens hook output over 2500 tokens to a preview unless the
 		// limit is 0. The overlay must arrive whole, like an AGENTS.md.
-		hook: &harnessHook{file: "hooks.json", event: "SessionStart", entry: hookGroup(InjectCommand, `,"additionalContextLimit":0`),
+		hook: &harnessHook{file: "hooks.json", event: "SessionStart", entry: hookGroup(hookInjectCommand, `,"additionalContextLimit":0`),
 			next:   "Codex skips new hooks until you approve them: run /hooks in Codex and trust this one",
 			caveat: "Codex runs its hook only once trusted in /hooks, which is not checked"}},
 	{name: "pi", label: "Pi", markers: []string{"PI_CODING_AGENT", "PI_SESSION_ID"},
 		home:         homeDir("PI_CODING_AGENT_DIR", filepath.Join(".pi", "agent")),
 		instructions: firstExisting("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"),
-		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), content: piExtension, owned: hasManagedMarker,
+		hook: &harnessHook{file: filepath.Join("extensions", "ctxferry.ts"), owned: hasManagedMarker,
 			next: "Run /reload in an open Pi session, or start a new one"}},
 	{name: "opencode", label: "OpenCode", markers: []string{"OPENCODE_SESSION_ID", "OPENCODE"},
 		home: openCodeHome, instructions: openCodeInstructions,
@@ -86,7 +86,7 @@ var harnesses = []harness{
 			next: "Restart OpenCode to load the plugin"}},
 	{name: "gemini-cli", label: "Gemini CLI", markers: []string{"GEMINI_CLI"},
 		home: geminiHome, instructions: geminiInstructions,
-		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(InjectCommand+" --format gemini-cli", `,"name":"ctxferry"`)}},
+		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(hookInjectCommand+" --format gemini-cli", `,"name":"ctxferry"`)}},
 	{name: "copilot-cli", label: "Copilot CLI", markers: []string{"COPILOT_AGENT_SESSION_ID", "COPILOT_CLI"},
 		home: homeDir("COPILOT_HOME", ".copilot"), instructions: firstOf("copilot-instructions.md"),
 		hook: &harnessHook{file: filepath.Join("hooks", "ctxferry.json"), owned: onlyManagedHook,
@@ -96,7 +96,7 @@ var harnesses = []harness{
     "sessionStart": [
       {
         "type": "command",
-        "command": "` + InjectCommand + ` --format copilot-cli"
+        "command": "` + hookInjectCommand + ` --format copilot-cli"
       }
     ]
   }
@@ -105,7 +105,7 @@ var harnesses = []harness{
 	// Cursor keeps user rules in its settings, not in a file.
 	{name: "cursor", label: "Cursor", markers: []string{"CURSOR_AGENT"},
 		home: homeDir("", ".cursor"),
-		hook: &harnessHook{file: "hooks.json", event: "sessionStart", entry: json.RawMessage(`{"command":"` + InjectCommand + ` --format cursor"}`),
+		hook: &harnessHook{file: "hooks.json", event: "sessionStart", entry: json.RawMessage(`{"command":"` + hookInjectCommand + ` --format cursor"}`),
 			flat: true, version: 1, manual: true,
 			next:   "Some Cursor versions drop the context a sessionStart hook returns: start a session and ask whether it sees the CtxFerry context",
 			caveat: "some Cursor versions drop the context its hook returns, which is not checked"}},

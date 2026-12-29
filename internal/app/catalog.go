@@ -16,16 +16,33 @@ import (
 // fn returns false for local-only and no-op edits, which leave the outbox alone
 // and stay possible while a publication is pending.
 func (a App) mutateCatalog(ctx context.Context, db *sql.DB, fn func(c *sql.Conn) (shared bool, err error)) error {
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return err
+	}
+	var shared, committed bool
+	defer a.finishMutation(release, &committed)
 	if err := a.prepareBaseline(ctx, db); err != nil {
 		return err
 	}
-	return store.Write(ctx, db, func(c *sql.Conn) error {
-		shared, err := fn(c)
+	err = store.Write(ctx, db, func(c *sql.Conn) error {
+		var err error
+		shared, err = fn(c)
 		if err != nil || !shared {
 			return err
 		}
 		return queueChanges(ctx, c)
 	})
+	committed = shared && err == nil
+	return err
+}
+
+// Called by both catalog edits and explicit conflict or deletion choices.
+func (a App) finishMutation(release func(), committed *bool) {
+	release()
+	if *committed && a.OnSharedChange != nil {
+		a.OnSharedChange()
+	}
 }
 
 // live is the catalog visibility rule as a SQL predicate: a row is visible only

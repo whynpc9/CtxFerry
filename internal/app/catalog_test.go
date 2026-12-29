@@ -22,7 +22,7 @@ func TestMutateCatalogQueuesSharedChanges(t *testing.T) {
 	defer db.Close()
 	for _, stmt := range []string{
 		"INSERT INTO sync_state(singleton,epoch) VALUES(1,'00000000-0000-4000-8000-000000000000')",
-		"INSERT INTO sync_config VALUES (1,'https://github.com/a/b.git','" + init.Workspace.ID + "','main','identity')",
+		"INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES (1,'https://github.com/a/b.git','" + init.Workspace.ID + "','main','identity')",
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)

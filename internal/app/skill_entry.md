@@ -72,7 +72,7 @@ Stop on a handoff error. Report its code and message, and the variant when known
 | `approval-denied` | nothing; the human declined this run |
 | `endpoint-missing` | give the Resource an endpoint, `ctxferry resource add <name> --endpoint <uri>`, or set this device's with `ctxferry resource override <name> <uri>` |
 | `binding-missing` | bind the secret the env references: `ctxferry secret bind <alias> --from <uri>` |
-| `secret-unavailable` | check the provider entry and the account's access to it, then rerun `ctxferry secret status --json` |
+| `secret-unavailable` | if `details.retryable` is true, wait about 3 seconds and retry once. If it still fails or is not retryable, ask a human to check the provider entry and access permissions |
 | `credential-storage-unavailable` | restore access to this device's secure credential store |
 | `artifact-store-missing` | configure the object store: `ctxferry artifact store set` |
 | `artifact-store-denied`, `artifact-store-unreachable` | check the store with `ctxferry artifact store check` |

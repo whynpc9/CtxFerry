@@ -34,8 +34,8 @@ The output is Markdown for an agent harness to add at session start: the
 overlay documents of the global scope, the Project's tags, the Project and this
 device, then a short block of live facts (checkout, branch, devices, exec and
 reference documents). Outside a bound Project only global and device overlays
-are printed, and with nothing to print the output is empty. It reads the local
-catalog only: no network, no writes, no migration.
+are printed, and with nothing to print the output is empty. By default it only reads the local catalog.
+With --auto-sync and sync auto on, wait up to three seconds for a refresh.
 
 Deliver it with ctxferry hook install <agent> (a session hook, extension or
 plugin), or let the ctxferry Skill and user-level instructions run it
@@ -111,6 +111,8 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 	})
 	inject := &cobra.Command{Use: "inject", Short: "Print the private AGENTS.md overlay for this directory (for session hooks)", Long: injectHelp, Args: cobra.NoArgs}
 	var format, dir string
+	var auto bool
+	inject.Flags().BoolVar(&auto, "auto-sync", false, "Refresh stale context when sync auto is on")
 	inject.Flags().StringVar(&format, "format", "markdown", "Output format: "+strings.Join(app.InjectFormats, ", "))
 	inject.Flags().StringVar(&dir, "dir", "", "Render for this directory (default: the current one)")
 	inject.RunE = func(cmd *cobra.Command, args []string) error {
@@ -128,7 +130,13 @@ func contextCommand(ctx context.Context, invoke invoker, selector *string) *cobr
 			case hook:
 				cwd = hookDirectory(format, cmd.InOrStdin(), cwd)
 			}
-			out, err := a.InjectContext(ctx, cwd)
+			var out app.ContextInjection
+			var err error
+			if auto && os.Getenv("CTXFERRY_AUTO_SYNC") != "off" {
+				out, err = a.InjectContextAutoSync(ctx, cwd, func() error { return startDetachedSync(a.DataDir) })
+			} else {
+				out, err = a.InjectContext(ctx, cwd)
+			}
 			if err != nil || !hook {
 				return out, err
 			}

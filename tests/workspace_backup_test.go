@@ -41,6 +41,10 @@ func TestWorkspaceBackupContents(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO execution_trust VALUES ('device','project','','repo','digest','trust-sentinel','stamp')"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`UPDATE sync_config SET auto=1;
+ INSERT INTO pending_trust_reviews VALUES('digest','device','project','','repo','path','trust-required','pending-trust-sentinel','[]','time')`); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	failure(t, a.Run(t, "workspace", "backup", "--json"), "usage")
 
@@ -80,6 +84,10 @@ func TestWorkspaceBackupContents(t *testing.T) {
 		copyDB, err := store.OpenBackupCatalog(t.Context(), filepath.Join(dest, "catalog.sqlite"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		var enabled bool
+		if err := copyDB.QueryRow("SELECT auto FROM sync_config").Scan(&enabled); err != nil || enabled {
+			t.Fatalf("backup inherited automatic publishing: %t %v", enabled, err)
 		}
 		var body, base, proposed string
 		if err := copyDB.QueryRow("SELECT b.body, json_extract(o.base,'$.revision'), json_extract(o.proposed,'$.revision') FROM sync_outbox o JOIN context_bodies b ON b.record_id=o.id WHERE o.id=?", id).Scan(&body, &base, &proposed); err != nil {

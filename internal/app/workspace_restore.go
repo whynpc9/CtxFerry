@@ -180,11 +180,11 @@ func (a App) RestoreWorkspace(ctx context.Context, source, expected string, newE
 	if m.Head == "" {
 		return result, Fail("invalid-backup", "backup has no published history; use workspace recover-local")
 	}
-	release, err := a.syncOwner(ctx)
+	finish, err := a.syncPublication(ctx)
 	if err != nil {
 		return result, err
 	}
-	defer release()
+	defer finish()
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
 		return result, err
@@ -212,6 +212,11 @@ func (a App) RestoreWorkspace(ctx context.Context, source, expected string, newE
 	if err != nil {
 		return result, err
 	}
+	release, err := a.syncOwner(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer release()
 	var confirmed, pending string
 	if err = db.QueryRowContext(ctx, "SELECT confirmed_head,pending FROM sync_state").Scan(&confirmed, &pending); err != nil {
 		return result, err

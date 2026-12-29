@@ -61,7 +61,7 @@ func TestHookInstallKeepsOtherSettings(t *testing.T) {
 	}
 	b, _ := os.ReadFile(settings)
 	text := string(b)
-	for _, want := range []string{`"model": "opus"`, `"command": "audit"`, `"command": "echo hi"`, `"command": "ctxferry context inject"`, `"A": "1"`} {
+	for _, want := range []string{`"model": "opus"`, `"command": "audit"`, `"command": "echo hi"`, `"command": "ctxferry context inject --auto-sync"`, `"A": "1"`} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("settings lost %s:\n%s", want, text)
 		}
@@ -227,7 +227,7 @@ func TestCodexHookSharesItsFileAndAsksForTrust(t *testing.T) {
 		t.Fatalf("install: %+v %v", plan, err)
 	}
 	b, _ := os.ReadFile(hooks)
-	for _, want := range []string{`"command": "other"`, `"command": "ctxferry context inject"`, `"additionalContextLimit": 0`} {
+	for _, want := range []string{`"command": "other"`, `"command": "ctxferry context inject --auto-sync"`, `"additionalContextLimit": 0`} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("hooks.json lacks %s:\n%s", want, b)
 		}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/whynpc9/CtxFerry/internal/platform"
 	"github.com/whynpc9/CtxFerry/internal/store"
 )
 
@@ -41,19 +42,24 @@ type UploadFile struct {
 	SHA256 string `json:"sha256"`
 }
 type SyncResult struct {
-	History    *SyncHistory    `json:"history,omitempty"`
-	Conflicts  []ConflictInfo  `json:"conflicts,omitempty"`
-	Blocked    []BlockedRecord `json:"blocked,omitempty"`
-	Config     *SyncConfig     `json:"config,omitempty"`
-	Check      *SyncCheck      `json:"check,omitempty"`
-	PreviewID  string          `json:"previewId,omitempty"`
-	Files      []UploadFile    `json:"files,omitempty"`
-	Boundary   string          `json:"boundary"`
-	State      string          `json:"state"`
-	Head       string          `json:"head,omitempty"`
-	Epoch      string          `json:"epoch,omitempty"`
-	LastSyncAt *string         `json:"lastSyncAt"`
-	Pending    int             `json:"pending"`
+	Auto          string                `json:"auto,omitempty"`
+	Service       *platform.SyncService `json:"service,omitempty"`
+	LastSuccessAt string                `json:"lastSuccessAt,omitempty"`
+	Paused        bool                  `json:"paused"`
+	Hint          string                `json:"hint,omitempty"`
+	History       *SyncHistory          `json:"history,omitempty"`
+	Conflicts     []ConflictInfo        `json:"conflicts,omitempty"`
+	Blocked       []BlockedRecord       `json:"blocked,omitempty"`
+	Config        *SyncConfig           `json:"config,omitempty"`
+	Check         *SyncCheck            `json:"check,omitempty"`
+	PreviewID     string                `json:"previewId,omitempty"`
+	Files         []UploadFile          `json:"files,omitempty"`
+	Boundary      string                `json:"boundary"`
+	State         string                `json:"state"`
+	Head          string                `json:"head,omitempty"`
+	Epoch         string                `json:"epoch,omitempty"`
+	LastSyncAt    *string               `json:"lastSyncAt"`
+	Pending       int                   `json:"pending"`
 	// Uploads reports artifact uploads drained before the round (ADR 0005).
 	Uploads *ArtifactUploads `json:"uploads,omitempty"`
 
@@ -91,16 +97,24 @@ type pendingPush struct {
 
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
+// A restore can publish a new epoch even while a service owns sync-driver.
+// Serialize publishers before fetching, so no round can acknowledge a restore
+// ticket using a snapshot from before its push. Local edits never take this
+// lock. Always acquire it before syncOwner when both are needed.
+func (a App) syncPublication(ctx context.Context) (func(), error) {
+	return a.syncLock(ctx, "sync-publication.sqlite", "5000")
+}
+
 // This separate SQLite lock is crash-released and never holds the catalog transaction
 // across network IO. Shared record mutations take the same lock.
 func (a App) syncOwner(ctx context.Context) (func(), error) {
-	if _, err := os.Stat(store.Path(a.DataDir)); err != nil {
-		return nil, store.ErrNotInitialized
-	}
 	return a.syncLock(ctx, "sync-owner.sqlite", "5000")
 }
 
 func (a App) syncLock(ctx context.Context, name, timeout string) (func(), error) {
+	if _, err := os.Stat(store.Path(a.DataDir)); err != nil {
+		return nil, store.ErrNotInitialized
+	}
 	p := filepath.Join(filepath.Dir(store.Path(a.DataDir)), name)
 	db, err := sql.Open("sqlite", p)
 	if err != nil {
@@ -380,7 +394,7 @@ func (a App) EnableSync(ctx context.Context, remote, branch string) (SyncResult,
 		if n > 0 {
 			return Fail("sync-already-enabled", "sync is already configured; destination cannot be silently replaced")
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO sync_config VALUES(1,?,?,?,?)", c.Remote, c.WorkspaceID, c.Branch, c.Identity); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO sync_config(singleton,remote,workspace_id,branch,identity) VALUES(1,?,?,?,?)", c.Remote, c.WorkspaceID, c.Branch, c.Identity); err != nil {
 			return err
 		}
 		_, err := conn.ExecContext(ctx, "INSERT INTO sync_state(singleton,epoch) VALUES(1,?)", uuid.NewString())
@@ -677,6 +691,11 @@ func (a App) initSync(ctx context.Context, previewID string) (r SyncResult, err 
 	if previewID == "" {
 		return r, Fail("usage", "explicit sync init requires --preview <id>")
 	}
+	finish, err := a.syncPublication(ctx)
+	if err != nil {
+		return r, err
+	}
+	defer finish()
 	release, err := a.syncOwner(ctx)
 	if err != nil {
 		return r, err
@@ -785,11 +804,15 @@ func (a App) initSync(ctx context.Context, previewID string) (r SyncResult, err 
 		if err := saveSyncHistory(ctx, conn, history); err != nil {
 			return err
 		}
-		return saveBaseline(ctx, conn, files, pending.Candidate, true)
+		if err := saveBaseline(ctx, conn, files, pending.Candidate, true); err != nil {
+			return err
+		}
+		return markSyncSuccess(ctx, conn)
 	}); err != nil {
 		return r, err
 	}
 	r.State = "synced"
+	r.Hint = autoSyncHint
 	r.Head = pending.Candidate
 	r.History = syncHistory(history)
 	return r, nil
@@ -801,7 +824,12 @@ func (a App) SyncStatus(ctx context.Context) (SyncResult, error) {
 		return r, err
 	}
 	defer db.Close()
-	return readSyncStatus(ctx, db)
+	r, err = readSyncStatus(ctx, db)
+	if err == nil {
+		service := platform.SyncServiceStatus(ctx, a.DataDir)
+		r.Service = &service
+	}
+	return r, err
 }
 
 func readSyncStatus(ctx context.Context, db projectReader) (SyncResult, error) {
@@ -811,6 +839,9 @@ func readSyncStatus(ctx context.Context, db projectReader) (SyncResult, error) {
 		return r, err
 	}
 	r.Config = &c
+	if err := db.QueryRowContext(ctx, `SELECT CASE WHEN auto=1 THEN 'on' ELSE 'off' END,last_success_at FROM sync_config,sync_progress`).Scan(&r.Auto, &r.LastSuccessAt); err != nil {
+		return r, err
+	}
 	var pending, stamp, outcome string
 	var history sql.NullInt64
 	if err = db.QueryRowContext(ctx, "SELECT confirmed_head,epoch,pending,last_sync_at,outcome,history_bytes FROM sync_state WHERE singleton=1").Scan(&r.Head, &r.Epoch, &pending, &stamp, &outcome, &history); err != nil {
@@ -848,6 +879,7 @@ func readSyncStatus(ctx context.Context, db projectReader) (SyncResult, error) {
 			r.State = "conflict"
 		}
 	}
+	r.Paused = syncPaused(r.State)
 	return r, nil
 }
 func (a App) CheckSync(ctx context.Context) (SyncResult, error) {

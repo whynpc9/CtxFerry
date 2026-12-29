@@ -147,6 +147,6 @@ func (a App) ReadDesktopProjectEnv(ctx context.Context, projectID, checkout stri
 	if out.Links, err = projectTopology(ctx, db, loc.device.ID, loc.project); err != nil {
 		return out, err
 	}
-	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd, a.ShimDir())
+	out.Overlay, err = renderInjection(ctx, db, &loc.project, cwd, a.ShimDir(), "")
 	return out, err
 }

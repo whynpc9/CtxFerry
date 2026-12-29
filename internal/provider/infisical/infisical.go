@@ -179,14 +179,23 @@ func tokenExpiry(session []byte, method string) *time.Time {
 	return &expiry
 }
 
-func (a *adapter) Authentication(ctx context.Context, p provider.Profile, session []byte) (provider.Authentication, error) {
+func (a *adapter) LocalAuthentication(p provider.Profile, session []byte) provider.Authentication {
 	route, expiry := statusRoute(p), tokenExpiry(session, p.Method)
 	if route == "" || expiry == nil {
-		return provider.Authentication{State: provider.SignedOut}, nil
+		return provider.Authentication{State: provider.SignedOut}
 	}
 	if !expiry.After(a.now()) {
-		return provider.Authentication{State: provider.Expired, ExpiresAt: expiry}, nil
+		return provider.Authentication{State: provider.Expired, ExpiresAt: expiry}
 	}
+	return provider.Authentication{State: provider.Authenticated, ExpiresAt: expiry}
+}
+
+func (a *adapter) Authentication(ctx context.Context, p provider.Profile, session []byte) (provider.Authentication, error) {
+	auth := a.LocalAuthentication(p, session)
+	if auth.State != provider.Authenticated {
+		return auth, nil
+	}
+	route, expiry := statusRoute(p), auth.ExpiresAt
 	var result struct {
 		User struct {
 			ID string `json:"id"`
@@ -198,20 +207,21 @@ func (a *adapter) Authentication(ctx context.Context, p provider.Profile, sessio
 		} `json:"identityDetails"`
 	}
 	status, err := a.request(ctx, http.MethodGet, route, session, nil, &result)
-	if err == nil {
-		switch status {
-		case http.StatusOK:
-			if p.Method == personal && result.User.ID != "" ||
-				p.Method == universalAuth && result.Identity.Organization.ID != "" {
-				return provider.Authentication{State: provider.Authenticated, ExpiresAt: expiry}, nil
-			}
-		case http.StatusUnauthorized:
-			return provider.Authentication{State: provider.SignedOut}, nil
-		case http.StatusForbidden:
-			return provider.Authentication{State: provider.Locked, ExpiresAt: expiry}, nil
-		}
+	if err != nil {
+		return provider.Authentication{}, err
 	}
-	return provider.Authentication{}, errors.New("could not verify the Infisical session online")
+	switch status {
+	case http.StatusOK:
+		if p.Method == personal && result.User.ID != "" ||
+			p.Method == universalAuth && result.Identity.Organization.ID != "" {
+			return provider.Authentication{State: provider.Authenticated, ExpiresAt: expiry}, nil
+		}
+	case http.StatusUnauthorized:
+		return provider.Authentication{State: provider.SignedOut}, nil
+	case http.StatusForbidden:
+		return provider.Authentication{State: provider.Locked, ExpiresAt: expiry}, nil
+	}
+	return provider.Authentication{}, errors.New("Infisical did not confirm the expected user or machine identity")
 }
 
 func (a *adapter) Resolve(ctx context.Context, p provider.Profile, session []byte, locator provider.Locator) ([]byte, error) {
@@ -238,6 +248,9 @@ func (a *adapter) Resolve(ctx context.Context, p provider.Profile, session []byt
 	status, err := a.request(ctx, http.MethodGet, route, session, nil, &result)
 	if status == http.StatusUnauthorized {
 		return nil, provider.ErrAuthenticationRequired
+	}
+	if err != nil && !errors.Is(err, errResponse) {
+		return nil, err
 	}
 	s := result.Secret
 	if err != nil || status != http.StatusOK || s.Value == nil || s.Hidden == nil || *s.Hidden {
@@ -314,6 +327,9 @@ func (a *adapter) send(ctx context.Context, method, route string, session, paylo
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	if method == http.MethodGet {
+		return a.getWithRetry(req)
+	}
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return nil, errResponse

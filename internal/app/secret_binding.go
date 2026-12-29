@@ -189,11 +189,6 @@ func (a App) BindSecret(ctx context.Context, selector, cwd string, in SecretBind
 	if !resourceName.MatchString(in.Alias) {
 		return out, Fail("invalid-secret-binding", "alias must be a lowercase slug of at most 63 characters without dots")
 	}
-	release, err := a.syncOwner(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer release()
 	db, project, err := a.openSubscribedProject(ctx, selector, cwd)
 	if err != nil {
 		return out, err

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -93,7 +94,11 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 				}
 				dir = "" // Doctor can still report checks unrelated to the catalog.
 			}
-			result, e = fn(app.App{DataDir: dir, Providers: services.Providers})
+			a := app.App{DataDir: dir, Providers: services.Providers}
+			if os.Getenv("CTXFERRY_AUTO_SYNC") != "off" {
+				a.OnSharedChange = func() { a.KickAutoSync(ctx, func() error { return startDetachedSync(dir) }) }
+			}
+			result, e = fn(a)
 			return e
 		}
 	}
@@ -240,7 +245,7 @@ func render(w io.Writer, result any) error {
 		return renderJSON(w, r)
 	case platform.SyncService:
 		_, err = fmt.Fprintln(w, r.Message)
-	case app.SyncResult, app.WorkspaceBackupResult, app.WorkspaceRestoreResult:
+	case app.PendingTrust, app.SyncResult, app.WorkspaceBackupResult, app.WorkspaceRestoreResult:
 		return renderJSON(w, r)
 	case app.ContextResult:
 		return renderContext(w, r)

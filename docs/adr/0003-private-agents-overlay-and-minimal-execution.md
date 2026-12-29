@@ -98,14 +98,18 @@ Add a fast, read-only, pure-Markdown rendering command (`ctxferry context inject
    - **Execution & reference index:** brief hint of available `ctxferry exec` variants/resources and reference doc names (bounded within the 8192-byte budget).
 4. **Outside any bound Project:** emits only `global` overlays (or exits `0` with empty stdout if none exist), making it completely safe to run from any directory in a shell hook.
 
+The 8 KiB facts block includes effective credential-free endpoints, standalone secret aliases and approval requirements. Plain injection remains offline and read-only. The explicit `--auto-sync` option adds a separate pre-render step only after this device opts in with `sync auto on`. It requests a sync when the last success is at least 30 seconds old, waits at most three seconds and leaves the detached driver running. The same read-only renderer can include a stale-data warning. The preference and freshness timestamp stay on this device.
+
+The Pi extension offers human approval for local pending requests, matching fresh tokens and definition digests before presenting any automatic dialog. One-run grants bind the working directory and argument vector. Time-limited grants cover the binding set within the same trust scope. Both the pending reviews and grant records stay local.
+
 #### User-selected harness delivery: Mode A (opt-in hook) vs. Mode B (hook-free)
 
-Both modes invoke the exact same `ctxferry context inject` command. CtxFerry **never installs hooks silently**:
+Both modes use the same local renderer. CtxFerry **never installs hooks silently**:
 
 - **Mode B — Hook-free instructions & Skill (default):**
   - `ctxferry skill bootstrap` installs the updated `ctxferry` Skill (zero hooks modified) and prints (or updates with user confirmation) a minimal managed instruction snippet for user-level harness files (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, etc.) instructing the agent to run `ctxferry context inject` at the start of any repository session—not only when databases or credentials are mentioned.
 - **Mode A — Opt-in `SessionStart` hook:**
-  - Users who want guaranteed automatic injection run `ctxferry hook install <target>` (or `ctxferry skill bootstrap --hook`), which previews the exact hook entry before writing and registers `ctxferry context inject` as a `SessionStart` hook for hook-capable harnesses (such as Claude Code).
+  - Users who want guaranteed automatic injection run `ctxferry hook install <target>` (or `ctxferry skill bootstrap --hook`), which previews the exact hook entry before writing and registers `ctxferry context inject --auto-sync` as a `SessionStart` hook for hook-capable harnesses (such as Claude Code).
   - Automatic delivery works immediately inside newly spawned temporary worktrees (e.g., T3 Code / Astra worktree fan-out) with zero files written into the target Git repository.
   - `ctxferry hook uninstall <target>` cleanly removes the managed hook entry.
 
@@ -196,7 +200,7 @@ Remove `Profile` as a top-level concept (`profile create/select/clear/list/env/b
   3. Base `Project.env` only (no variant)
 - **`ctxferry-execution-trust-v3`:**
   - Primary key: `(device_id, project_id, variant, repo_scope)` (`variant = ""` for base Project execution).
-  - Keeps repository-scoped worktree sharing (`git-common-dir:<path>`), reviewed `persistent` bindings for `exec --use`, and `confirm-each-run` interactive TTY prompts / `ctxferry trust grant <token> [--ttl <duration>]` leases unchanged.
+  - Keeps repository-scoped worktree sharing (`git-common-dir:<path>`), reviewed `persistent` bindings for `exec --use`, and `confirm-each-run` interactive TTY prompts and device-local grants.
 
 ---
 
@@ -221,7 +225,7 @@ Remove `Profile` as a top-level concept (`profile create/select/clear/list/env/b
 | Harness integration | `skill bootstrap [--hook]` · `hook install\|uninstall <target>` | Silent/implicit hook installation (explicit opt-in only) |
 | Env & Variants | `env set [--variant <v>] [--branch <glob>]... <NAME> <template>` · `env unset [--variant <v>] <NAME...>` · `env list` | `profile *` (entire command group), `default` Profile convention |
 | Resource | `resource add <name> [--parent <p>] [--endpoint <uri>] [--purpose <t>] [--attr k=v]... [--local]` · `resource list` · `resource inspect <name>` · `resource override <name> [endpoint] [--clear]` | `resource check`, `resource route`, `--proxy`, `--tag`, `--requires-tag`, `list --tag` |
-| Trust | `trust preview [--variant <v>]` · `trust enable [--variant <v>] [--preview <tok>]` · `trust grant <token> [--ttl <d>]` | `--profile` (replaced by optional `--variant`) |
+| Trust | `trust preview [--variant <v>]` · `trust enable [--variant <v>] [--preview <tok>]` · `trust pending` · `trust grant [token] [--ttl <d>]` | `--profile` (replaced by optional `--variant`) |
 
 ---
 

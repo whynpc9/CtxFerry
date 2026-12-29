@@ -505,7 +505,8 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 	if e != nil {
 		return out, e
 	}
-	defer release()
+	committed := false
+	defer a.finishMutation(release, &committed)
 	db, e := store.Open(ctx, a.DataDir, false)
 	if e != nil {
 		return out, e
@@ -603,6 +604,7 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 	if e == nil {
 		out.ResolvedRevision = revision
 	}
+	committed = e == nil
 	return out, e
 }
 
@@ -678,7 +680,8 @@ func (a App) ChangeDeletion(ctx context.Context, id, revision, commit string) (S
 	if e != nil {
 		return out, e
 	}
-	defer release()
+	committed := false
+	defer a.finishMutation(release, &committed)
 	db, e := store.Open(ctx, a.DataDir, false)
 	if e != nil {
 		return out, e
@@ -764,6 +767,7 @@ func (a App) ChangeDeletion(ctx context.Context, id, revision, commit string) (S
 		}
 		return applyExplicit(ctx, c, f, r.publishedEnvelope, base[recordPath(id)], epoch)
 	})
+	committed = e == nil
 	return out, e
 }
 

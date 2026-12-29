@@ -46,9 +46,23 @@ func syncCommand(ctx context.Context, invoke func(func(app.App) (any, error)) fu
 	resolve.Flags().StringVar(&take, "take", "", "Explicit choice: local or remote")
 	resolve.Flags().StringVar(&token, "if-conflict", "", "Required conflict ID from sync status")
 	resolve.Flags().StringVar(&file, "file", "", "Strict context replacement JSON with inline body")
+	auto := &cobra.Command{Use: "auto [on|off|status]", Short: "Set or inspect automatic sync on this device", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		mode := "status"
+		if len(args) == 1 {
+			mode = args[0]
+		}
+		return invoke(func(a app.App) (any, error) { return a.SyncAuto(ctx, mode) })(cmd, args)
+	}}
+	uninstall := &cobra.Command{Use: "uninstall-service", Short: "Remove the user sync service for this data directory", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) { return platform.UninstallSyncService(ctx, a.DataDir) })}
+	var untilIdle bool
 	serve := &cobra.Command{Use: "serve", Short: "Run the sync service in the foreground", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) {
+		if untilIdle {
+			return nil, a.SyncUntilIdle(ctx)
+		}
 		return nil, a.ServeSync(ctx)
 	})}
+	serve.Flags().BoolVar(&untilIdle, "until-idle", false, "Exit after queued work settles")
+	_ = serve.Flags().MarkHidden("until-idle")
 	install := &cobra.Command{Use: "install-service", Short: "Start background sync with the user session", Args: cobra.NoArgs, RunE: invoke(func(a app.App) (any, error) {
 		if _, err := os.Stat(store.Path(a.DataDir)); err != nil {
 			if os.IsNotExist(err) {
@@ -58,7 +72,7 @@ func syncCommand(ctx context.Context, invoke func(func(app.App) (any, error)) fu
 		}
 		return platform.InstallSyncService(ctx, a.DataDir)
 	})}
-	group.AddCommand(serve, install, enable, plan, init, status, check, detail, resolve)
+	group.AddCommand(auto, uninstall, serve, install, enable, plan, init, status, check, detail, resolve)
 	return group
 }
 

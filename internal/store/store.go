@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 18
+const SchemaVersion = 19
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 17 {
+	if version < 1 || version > 18 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -71,6 +71,11 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 	if version >= 17 {
 		// overlaySchema already creates Projects as this build stores them.
 		if _, err = db.ExecContext(ctx, "PRAGMA user_version=17"); err != nil {
+			return err
+		}
+	}
+	if version >= 18 {
+		if _, err = db.ExecContext(ctx, artifactStoreSchema+artifactStoreCleanupSchema); err != nil {
 			return err
 		}
 	}
@@ -164,8 +169,47 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 			return fail(err)
 		}
 	}
+	if version < 19 {
+		err = Write(ctx, db, func(c *sql.Conn) error {
+			var v int
+			if err := c.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+				return err
+			}
+			if v > schemaVersion {
+				return ErrUnsupportedSchema
+			}
+			if v >= 19 {
+				return nil
+			}
+			_, err := c.ExecContext(ctx, deviceApprovalSchema)
+			return err
+		})
+		if err != nil {
+			return fail(err)
+		}
+	}
 	return db, nil
 }
+
+// These approvals and sync preferences belong exclusively to this device.
+const deviceApprovalSchema = `
+ALTER TABLE trust_leases ADD COLUMN command_digest TEXT NOT NULL DEFAULT '';
+ALTER TABLE trust_leases ADD COLUMN scope_token TEXT NOT NULL DEFAULT '';
+CREATE TABLE pending_trust_reviews (
+ digest TEXT PRIMARY KEY,
+ device_id TEXT NOT NULL,
+ project_id TEXT NOT NULL,
+ variant TEXT NOT NULL,
+ repo_scope TEXT NOT NULL,
+ checkout_dir TEXT NOT NULL,
+ state TEXT NOT NULL,
+ definition TEXT NOT NULL,
+ changes TEXT NOT NULL,
+ requested_at TEXT NOT NULL
+);
+ALTER TABLE sync_config ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_progress ADD COLUMN last_success_at TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=19;`
 
 // migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
 func migrateV17(ctx context.Context, db *sql.DB) error {

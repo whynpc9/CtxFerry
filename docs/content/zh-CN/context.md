@@ -103,12 +103,16 @@ ctxferry context put subscriptions --overlay --scope device \
 
 在已绑定 Project 之外，命令会打印 global 和 device 叠加层。没有可打印的内容时输出为空。命令只读取本地 catalog，不发起网络调用。catalog 需要升级时返回 `migration-required`。
 
+实时信息块最多 8 KiB，列出本机生效的无凭据端点（包括父级继承和本机覆盖）、独立的 Project 密钥别名及逐次确认标记。已载入这些信息后，无需重复查询。
+
+托管 hook 传入 `--auto-sync`。仅在本机启用 `ctxferry sync auto on` 后，才会在上次成功同步距今至少 30 秒时请求刷新。最多等待三秒，超时、离线、暂停或冲突时保留本地内容并提示检查 `ctxferry sync status`。
+
 ## 把叠加层交付给 Agent
 
 CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种：
 
 - **说明（默认）。** `ctxferry skill bootstrap install` 安装 `ctxferry` Skill，并打印一段简短的托管说明，告诉 Agent 在任何仓库中开始工作时运行 `ctxferry context inject`。添加 `--instructions` 会把这段说明写入各 Agent 的用户级指令文件，位于 `<!-- ctxferry:begin -->` 与 `<!-- ctxferry:end -->` 标记之间。文件中的其他内容保持不变。
-- **会话 hook。** `ctxferry hook install <agent>` 让 Agent 在每个会话中自行运行 `ctxferry context inject`。`--dry-run` 先展示确切的条目或文件，`ctxferry hook uninstall <agent>` 将其移除。在与其他设置共用的文件中，其余内容的值和顺序保持不变。`skill bootstrap install --hook` 会随 Skill 一起注册这些 hook。
+- **会话 hook。** `ctxferry hook install <agent>` 让 Agent 在每个会话中自行运行 `ctxferry context inject --auto-sync`。`--dry-run` 先展示确切的条目或文件，`ctxferry hook uninstall <agent>` 将其移除。在与其他设置共用的文件中，其余内容的值和顺序保持不变。`skill bootstrap install --hook` 会随 Skill 一起注册这些 hook。
 
 `skill bootstrap install` 覆盖 Claude Code、Codex，以及下表中配置目录已存在的其他 Agent。`--agent <name>`（可重复）改为指定 Agent。
 
@@ -132,7 +136,7 @@ CtxFerry 从不在未经请求时安装 hook。请在两种模式中选择一种
 - **OpenCode** 首次发现插件时会下载自己的插件包。
 - **Cursor** 的某些版本会丢弃 hook 返回的上下文，因此除非传入 `--agent cursor`，`skill bootstrap install --hook` 不会包含它。请启动一个会话，确认它能看到上下文。
 
-两种模式运行同一个命令，因此已绑定克隆的新 worktree 同样会收到叠加层，且不会向仓库写入任何文件。`ctxferry skill bootstrap uninstall` 会移除 Skill、托管说明和所有 hook。`ctxferry doctor` 会报告此设备上有哪些。
+两种模式使用同一套本地渲染逻辑，因此已绑定克隆的新 worktree 同样会收到叠加层，且不会向仓库写入任何文件。`ctxferry skill bootstrap uninstall` 会移除 Skill、托管说明和所有 hook。`ctxferry doctor` 会报告此设备上有哪些。
 
 ## 后续步骤
 
