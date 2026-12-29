@@ -194,6 +194,7 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 // These approvals and sync preferences belong exclusively to this device.
 const deviceApprovalSchema = `
 ALTER TABLE trust_leases ADD COLUMN command_digest TEXT NOT NULL DEFAULT '';
+ALTER TABLE trust_leases ADD COLUMN scope_token TEXT NOT NULL DEFAULT '';
 CREATE TABLE pending_trust_reviews (
  digest TEXT PRIMARY KEY,
  device_id TEXT NOT NULL,

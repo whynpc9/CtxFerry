@@ -814,18 +814,35 @@ func TestPendingTrustAndCommandBoundGrant(t *testing.T) {
 		t.Fatal("active grant still pending")
 	}
 	other := append(slices.Clone(args), "LOG_LEVEL")
-	execFailure(t, w.run(t, other...), "approval-required")
-	t.Setenv("CTXFERRY_APPROVED_REQUESTED_AT", p.Leases[0].RequestedAt)
-	failure(t, w.run(t, "trust", "grant", token, "--json"), "approval-stale")
-	os.Unsetenv("CTXFERRY_APPROVED_REQUESTED_AT")
-	w.run(t, "trust", "grant", token, "--json").Success(t)
-	execFailure(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), other...), "approval-required")
+	otherToken := execFailure(t, w.run(t, other...), "approval-required")["token"].(string)
+	if otherToken == token {
+		t.Fatal("different command reused the same lease token")
+	}
+	// A mismatched command must not revoke the unused one-run grant for args.
 	if len(w.fake.Lookups()) != 0 {
 		t.Fatal("unapproved command accessed vault")
 	}
-	w.run(t, "trust", "grant", token, "--ttl", "15m", "--json").Success(t)
+	t.Setenv("CTXFERRY_APPROVED_REQUESTED_AT", p.Leases[0].RequestedAt)
+	failure(t, w.run(t, "trust", "grant", token, "--json"), "approval-stale")
+	os.Unsetenv("CTXFERRY_APPROVED_REQUESTED_AT")
+	execReport(t, w.run(t, args...))
+	// Granting other once does not authorize running it from another directory,
+	// nor does that failed run revoke other's unused grant in its original dir.
+	w.run(t, "trust", "grant", otherToken, "--json").Success(t)
+	toolsOther := []string{"exec", "--json", "--", filepath.Join(w.h.Dir, w.program), "credentials", "API_KEY", "LOG_LEVEL"}
+	toolsToken := execFailure(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), toolsOther...), "approval-required")["token"].(string)
+	if toolsToken == otherToken {
+		t.Fatal("different directory reused the same lease token")
+	}
+	execReport(t, w.run(t, other...))
+	// A TTL grant on one token covers all commands sharing those bindings.
+	w.run(t, "trust", "grant", toolsToken, "--ttl", "15m", "--json").Success(t)
+	if len(pending().Leases) != 0 {
+		t.Fatal("TTL grant left scope requests pending")
+	}
 	execReport(t, w.run(t, args...))
 	execReport(t, w.run(t, other...))
+	execReport(t, w.runIn(t, filepath.Join(w.h.Dir, "tools"), toolsOther...))
 	w.run(t, "env", "set", "LOG_LEVEL", "warn", "--json").Success(t)
 	execFailure(t, w.run(t, args...), "execution-definition-changed")
 	if p := pending(); len(p.Reviews) != 1 || p.Reviews[0].State != "execution-definition-changed" || len(p.Reviews[0].Changes) != 1 || p.Reviews[0].Changes[0].Field != "env.LOG_LEVEL" {

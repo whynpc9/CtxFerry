@@ -347,7 +347,9 @@ type LeaseReceipt struct {
 
 // leaseToken identifies the approval a confirm-each-run execution needs. It
 // covers the definition and the bindings, not the command.
-func leaseToken(device string, plan ExecPlan) string {
+// leaseScopeToken identifies the confirm-each-run bindings and execution
+// definition for TTL grants (which cover any command until expiry).
+func leaseScopeToken(device string, plan ExecPlan) string {
 	h := sha256.New()
 	for _, part := range []string{trustFormat, device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, plan.reviewed.Digest()} {
 		h.Write([]byte(part + "\x00"))
@@ -355,6 +357,16 @@ func leaseToken(device string, plan ExecPlan) string {
 	for _, b := range plan.confirm {
 		h.Write([]byte(b.ID + "@" + b.Revision + "\x00"))
 	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+// leaseToken identifies one pending or one-run approval for a specific
+// directory and argv so an unapproved command never overwrites another
+// command's unused one-run grant.
+func leaseToken(device string, plan ExecPlan) string {
+	h := sha256.New()
+	h.Write([]byte(leaseScopeToken(device, plan) + "\x00"))
+	h.Write([]byte(commandDigest(plan.Dir, plan.Command()) + "\x00"))
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
@@ -389,27 +401,74 @@ func checkLease(ctx context.Context, db *sql.DB, plan ExecPlan, spend bool) erro
 // confirm-each-run bindings. Without one it records the request and fails
 // with approval-required, naming the token a human grants.
 func validateLease(ctx context.Context, c *sql.Conn, plan ExecPlan, spend bool) error {
+	scope := leaseScopeToken(plan.device, plan)
 	token := leaseToken(plan.device, plan)
-	var grantedAt, expiresAt, command string
-	var remaining int
-	err := c.QueryRowContext(ctx, "SELECT granted_at,expires_at,remaining,command_digest FROM trust_leases WHERE token=?", token).Scan(&grantedAt, &expiresAt, &remaining, &command)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	wantCmd := commandDigest(plan.Dir, plan.Command())
+	nowTime := time.Now()
+
+	// 1. Check any active time-limited (TTL) grant covering this binding scope.
+	rows, err := c.QueryContext(ctx, "SELECT expires_at FROM trust_leases WHERE (token=? OR scope_token=?) AND granted_at<>'' AND remaining<0", scope, scope)
+	if err != nil {
 		return err
 	}
-	if err == nil && grantedAt != "" && remaining != 0 && (remaining < 0 || command == "" || command == commandDigest(plan.Dir, plan.Command())) {
-		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && time.Now().Before(expiry) {
-			if spend && remaining > 0 {
-				_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", token)
-				return err
-			}
-			return nil
+	var ttlActive bool
+	for rows.Next() {
+		var expiresAt string
+		if err := rows.Scan(&expiresAt); err != nil {
+			rows.Close()
+			return err
+		}
+		if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && nowTime.Before(expiry) {
+			ttlActive = true
+			break
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if ttlActive {
+		return nil
+	}
+
+	// 2. Check an active one-run grant for this exact command (or a migrated
+	// pre-v19 scope row with empty command_digest).
+	for _, candidate := range []struct {
+		key      string
+		allowAny bool
+	}{{token, false}, {scope, true}} {
+		var grantedAt, expiresAt, command string
+		var remaining int
+		err := c.QueryRowContext(ctx, "SELECT granted_at,expires_at,remaining,command_digest FROM trust_leases WHERE token=?", candidate.key).Scan(&grantedAt, &expiresAt, &remaining, &command)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		cmdOK := command == wantCmd || command == ""
+		if candidate.allowAny {
+			cmdOK = command == ""
+		}
+		if grantedAt != "" && remaining > 0 && cmdOK {
+			if expiry, e := time.Parse(time.RFC3339Nano, expiresAt); e == nil && nowTime.Before(expiry) {
+				if spend {
+					_, err := c.ExecContext(ctx, "UPDATE trust_leases SET remaining=remaining-1 WHERE token=?", candidate.key)
+					return err
+				}
+				return nil
+			}
+		}
+	}
+
+	// 3. Record this command's own pending request without disturbing other
+	// commands' unused one-run grants.
 	request := plan.leaseRequest()
 	raw, _ := json.Marshal(request)
-	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at) VALUES(?,?,?,?,?,?,?)
-		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0,command_digest=''`,
-		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), trustStamp(time.Now())); err != nil {
+	if _, err := c.ExecContext(ctx, `INSERT INTO trust_leases(token,device_id,project_id,variant,repo_scope,request,requested_at,scope_token) VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(token) DO UPDATE SET request=excluded.request,requested_at=excluded.requested_at,granted_at='',expires_at='',remaining=0,command_digest='',scope_token=excluded.scope_token`,
+		token, plan.device, plan.reviewed.ProjectID, plan.reviewed.Variant, plan.reviewed.RepoScope, string(raw), trustStamp(nowTime), scope); err != nil {
 		return err
 	}
 	refs := []string{}
@@ -440,8 +499,8 @@ func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Durat
 	}
 	defer db.Close()
 	err = store.Write(ctx, db, func(c *sql.Conn) error {
-		var raw, stamp, previous string
-		err := c.QueryRowContext(ctx, "SELECT request,requested_at,granted_at FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw, &stamp, &previous)
+		var raw, stamp, previous, scope string
+		err := c.QueryRowContext(ctx, "SELECT request,requested_at,granted_at,scope_token FROM trust_leases WHERE token=? AND device_id=(SELECT id FROM device)", token).Scan(&raw, &stamp, &previous, &scope)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Fail("lease-not-found", "no pending approval has this token; run the command again to get a current one")
 		}
@@ -462,7 +521,12 @@ func (a App) GrantPendingLease(ctx context.Context, token string, ttl time.Durat
 			command = ""
 		}
 		out.GrantedAt, out.ExpiresAt, out.Uses = granted.UTC().Format(time.RFC3339Nano), expiry.UTC().Format(time.RFC3339Nano), uses
-		_, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=?,command_digest=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, command, token)
+		if _, err = c.ExecContext(ctx, "UPDATE trust_leases SET granted_at=?,expires_at=?,remaining=?,command_digest=? WHERE token=?", out.GrantedAt, out.ExpiresAt, uses, command, token); err != nil {
+			return err
+		}
+		if ttl > 0 && scope != "" {
+			_, err = c.ExecContext(ctx, "DELETE FROM trust_leases WHERE scope_token=? AND granted_at='' AND token<>?", scope, token)
+		}
 		return err
 	})
 	return out, err
