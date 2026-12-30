@@ -50,7 +50,7 @@ This replaces the constraint in #98 that an agent can never approve itself silen
 - While a watcher runs, `exec` and the shims wait up to 60 seconds for the answer. Without one they fail at once, as before. The limit stays below the two minutes after which common agent shells stop a command.
 - A watcher holds an exclusive lock on `trust-watch.sqlite`, which a crash releases. `exec` tests it by reading, so waiting commands do not take each other for a watcher. Several watchers can run; one holds the lock and another takes over when it ends.
 - A command that waited checks again before it runs. If its definition was replaced meanwhile, it fails with `execution-definition-changed` and does not ask about the old one.
-- A key counts only when it arrives alone and after the request has been on screen for a moment. Typing meant for another pane, pasted text and arrow keys do not answer. Enabling persistent trust takes two different keys.
+- A key counts only when it arrives alone and after the request has been on screen for a moment. Typing meant for another pane, pasted text and arrow keys do not answer. The watcher asks the terminal to mark pastes and also requires 100 ms of silence around a key, because the size of one read does not tell a paste from a key. Enabling persistent trust takes two different keys.
 
 ### Delivery
 

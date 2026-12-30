@@ -73,6 +73,7 @@ func trustWatchCommand(ctx context.Context, invoke invoker, jsonOutput *bool, st
 				return nil, app.Fail("usage", "trust watch could not read single keys from this terminal: "+err.Error())
 			}
 			defer term.Restore(int(os.Stdin.Fd()), state)
+			defer markPastes(os.Stdout)()
 			keys := make(chan keyPress)
 			go readKeys(os.Stdin, keys)
 			a.Surface = "watch"
@@ -124,30 +125,89 @@ type keyPress struct {
 const (
 	keyInterrupt = 0x03
 	keyEOF       = 0x04
-	keyEscape    = 0x1b
+
+	// keyGap is the silence around a key press. Bytes that arrive closer
+	// together come from a paste or from a key that sends a sequence.
+	keyGap = 100 * time.Millisecond
+
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
 )
+
+// markPastes makes the terminal send pasteStart and pasteEnd around pasted
+// text, until the returned function is called.
+func markPastes(terminal *os.File) func() {
+	restore, ok := enableSequences(terminal)
+	if !ok {
+		return func() {}
+	}
+	_, _ = terminal.WriteString("\x1b[?2004h")
+	return func() {
+		_, _ = terminal.WriteString("\x1b[?2004l")
+		restore()
+	}
+}
 
 // readKeys sends single key presses and closes keys when the terminal is
 // gone. Pasted text, and the sequences that arrow and function keys send,
-// contain digits and letters that must not count as answers.
+// contain digits and letters that must not count as answers. One read can end
+// anywhere in them, so its size says nothing: a key is a byte outside a paste
+// with keyGap of silence before and after it. Ctrl-C always counts.
 func readKeys(in io.Reader, keys chan<- keyPress) {
 	defer close(keys)
-	buffer := make([]byte, 256)
-	var escape time.Time
-	for {
-		n, err := in.Read(buffer)
-		at := time.Now()
-		pressed := buffer[:n]
-		switch {
-		case bytes.IndexByte(pressed, keyInterrupt) >= 0:
-			keys <- keyPress{keyInterrupt, at}
-		case n == 1 && pressed[0] == keyEscape:
-			escape = at
-		case n == 1 && at.Sub(escape) > 100*time.Millisecond:
-			keys <- keyPress{pressed[0], at}
+	type input struct {
+		text []byte
+		at   time.Time
+	}
+	inputs := make(chan input)
+	go func() {
+		defer close(inputs)
+		for {
+			buffer := make([]byte, 256)
+			n, err := in.Read(buffer)
+			if n != 0 {
+				inputs <- input{buffer[:n], time.Now()}
+			}
+			if err != nil {
+				return
+			}
 		}
-		if err != nil {
-			return
+	}()
+	var (
+		recent  []byte // The last bytes, where a paste marker may end.
+		pasting bool
+		last    time.Time
+		key     keyPress
+		silence <-chan time.Time // Set while key waits for the silence after it.
+	)
+	for {
+		select {
+		case <-silence:
+			silence = nil
+			keys <- key
+		case i, ok := <-inputs:
+			if !ok {
+				return
+			}
+			silence = nil
+			if bytes.IndexByte(i.text, keyInterrupt) >= 0 {
+				keys <- keyPress{keyInterrupt, i.at}
+			}
+			single := len(i.text) == 1 && !pasting && i.at.Sub(last) >= keyGap
+			for _, b := range i.text {
+				recent = append(recent, b)
+				recent = recent[max(0, len(recent)-len(pasteStart)):]
+				switch string(recent) {
+				case pasteStart:
+					pasting = true
+				case pasteEnd:
+					pasting = false
+				}
+			}
+			last = i.at
+			if single && i.text[0] != keyInterrupt {
+				key, silence = keyPress{i.text[0], i.at}, time.After(keyGap)
+			}
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
@@ -249,26 +250,49 @@ func TestWatcherKeys(t *testing.T) {
 	}
 }
 
-func TestReadKeysIgnoresPastesAndSequences(t *testing.T) {
-	in, terminal := io.Pipe()
-	keys := make(chan keyPress, 16)
-	go readKeys(in, keys)
-	for _, chunk := range []string{"1", "12\n", "\x1b[1;5C", "\x1b", "1"} {
-		if _, err := terminal.Write([]byte(chunk)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	time.Sleep(150 * time.Millisecond)
-	for _, chunk := range []string{"n", "ls\x03"} {
-		terminal.Write([]byte(chunk))
-	}
-	terminal.Close()
-	got := ""
-	for k := range keys {
-		got += string(k.key)
-	}
-	if got != "1n\x03" {
-		t.Fatalf("got %q", got)
+func TestReadKeys(t *testing.T) {
+	long := strings.Repeat("x", 256)
+	const pause = "" // A second without input.
+	for name, test := range map[string]struct {
+		input []string
+		want  string
+	}{
+		"single keys":                      {[]string{"1", pause, "n", pause, "\x1b", pause, "y", pause}, "1n\x1by"},
+		"last key when the terminal goes":  {[]string{"1", pause, "n"}, "1"},
+		"text in one read":                 {[]string{"12\n"}, ""},
+		"tail of a long paste":             {[]string{long, "1"}, ""},
+		"head of a paste":                  {[]string{"1", long}, ""},
+		"special keys":                     {[]string{"\x1b[1;5C", pause, "\x1bOP", pause, "\x1b", "1"}, ""},
+		"marked paste":                     {[]string{"\x1b[200~1\x1b[201~", pause, "n", pause}, "n"},
+		"slow marked paste":                {[]string{"\x1b[200~" + long, pause, "1", pause, "\x1b[201~", pause, "n", pause}, "n"},
+		"split markers":                    {[]string{"\x1b[20", "0~", pause, "1", pause, "\x1b[201", "~", pause, "n", pause}, "n"},
+		"marker of one last byte":          {[]string{"\x1b[200~1\x1b[201", pause, "~", pause}, ""},
+		"interrupt":                        {[]string{"\x03"}, "\x03"},
+		"interrupt in text":                {[]string{"ls\x03"}, "\x03"},
+		"interrupt in an unfinished paste": {[]string{"\x1b[200~x", pause, "\x03"}, "\x03"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				in, terminal := io.Pipe()
+				keys := make(chan keyPress, 16)
+				go readKeys(in, keys)
+				for _, text := range test.input {
+					if text == pause {
+						time.Sleep(time.Second)
+					} else if _, err := terminal.Write([]byte(text)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				terminal.Close()
+				got := ""
+				for k := range keys {
+					got += string(k.key)
+				}
+				if got != test.want {
+					t.Fatalf("got %q, want %q", got, test.want)
+				}
+			})
+		})
 	}
 }
 
