@@ -131,6 +131,7 @@ not synchronized.
 | `ctxferry trust deny <token\|preview>` | `--request <id>` | Refuse a pending command or trust review. The same command fails with `approval-denied` for two minutes. |
 | `ctxferry trust watch` | `--on-request <command>` | Answer requests with one key as they arrive. While it runs, `exec` and shims wait up to 60 seconds for the answer. With `--json`, stream the requests to another tool. |
 | `ctxferry trust log` | — | List this device's approval decisions of the last 30 days and where each came from. |
+| `ctxferry mcp` | — | An MCP server that Claude Code or Codex starts, so that the agent can ask for approval of one command in its own interface. See [Credentials](credentials.md#answer-in-claude-code-or-codex) for the setup. |
 | `ctxferry shim enable` | `--profile <file>`, `--dry-run` | Create a shim for each program an auto-exec rule names and show the PATH line; `--profile` writes it to a shell profile between markers. |
 | `ctxferry shim disable` | `--profile <file>`, `--dry-run` | Remove the shims, and the PATH line from `--profile`. |
 | `ctxferry shim status` | | Show the shim directory, whether PATH routes each program through its shim, and the rules it serves. |

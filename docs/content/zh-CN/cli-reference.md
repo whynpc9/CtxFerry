@@ -114,6 +114,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry trust deny <token\|preview>` | `--request <id>` | 拒绝待授权的命令或持久信任请求。两分钟内相同命令会以 `approval-denied` 失败。 |
 | `ctxferry trust watch` | `--on-request <command>` | 请求到达时按一个键即可答复。运行期间，`exec` 和 shim 最多等待 60 秒。加上 `--json` 可将请求以事件流提供给其他工具。 |
 | `ctxferry trust log` | — | 列出本设备最近 30 天的审批决定及其来源。 |
+| `ctxferry mcp` | — | 由 Claude Code 或 Codex 启动的 MCP 服务器，让 Agent 在自己的界面中为一条命令请求审批。设置方法见[凭据](credentials.md#在-claude-code-或-codex-中审批)。 |
 | `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
 | `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |
 | `ctxferry shim status` | | 显示 shim 目录、PATH 是否经 shim 解析各程序，以及各 shim 服务的规则。 |

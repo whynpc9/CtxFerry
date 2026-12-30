@@ -191,7 +191,7 @@ ctxferry trust log                      # 最近的审批决定及其来源
 
 信任记录和授权只保留在此设备上，从不同步或备份。
 
-单次授权仅限相同工作目录、程序和参数。安装 Pi 扩展后，可以在弹窗或 `/ctxferry-approve` 中查看待处理的命令和持久信任请求。
+单次授权仅限相同工作目录、程序和参数。安装 Pi 扩展后，可以在弹窗或 `/ctxferry-approve` 中查看待处理的命令和持久信任请求。[设置 `ctxferry mcp`](docs/content/zh-CN/credentials.md#在-claude-code-或-codex-中审批) 后，Claude Code 和 Codex 可以在自己的界面中询问。
 
 ## 同步
 

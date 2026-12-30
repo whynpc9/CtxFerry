@@ -123,7 +123,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 	onExit := func(code int) { execExit, execRan = code, true }
 	execute := execCommand(ctx, invoke, &projectSelector, &jsonOutput, services.Confirm, onExit)
 	root.AddCommand(initCmd, projectCommand(ctx, invoke, &projectSelector), doctorCommand(ctx, invoke, &projectSelector), secrets, providerCommands,
-		execute, trustCommand(ctx, invoke, &projectSelector, &jsonOutput, func() { streaming = true }), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
+		execute, trustCommand(ctx, invoke, &projectSelector, &jsonOutput, func() { streaming = true }), mcpCommand(ctx, invoke, func() { streaming = true }), deviceCommand(ctx, invoke), envCommand(ctx, invoke, &projectSelector), hookCommand(ctx, invoke), shimCommand(ctx, invoke),
 		contextCommand(ctx, invoke, &projectSelector), resourceCommand(ctx, invoke, &projectSelector), artifactCommand(ctx, invoke, &projectSelector),
 		runCommand(ctx, invoke, &projectSelector), syncCommand(ctx, invoke), joinCommand(ctx, invoke), workspaceCommand(ctx, invoke))
 

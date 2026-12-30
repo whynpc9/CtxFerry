@@ -50,10 +50,13 @@ A device-local approval, made with `trust grant`, for one `confirm-each-run` req
 What `exec` records when it needs a person: a `confirm-each-run` command, or a definition to enable. It keeps its ID while the command asks again, until someone grants or denies it. See [ADR 0007](docs/adr/0007-approval-requests-and-surfaces.md).
 
 **Approval surface**
-Where an approval request was answered, such as `cli`, `watch`, `pi-ui` or `exec-prompt`. The trust log names the surface, not the user: a host can answer on the user's behalf.
+Where an approval request was answered, such as `cli`, `watch`, `pi-ui`, `codex-mcp` or `exec-prompt`. The trust log names the surface, not the user: a host can answer on the user's behalf.
 
 **Watcher**
 A running `trust watch`. It holds a device-local lock that tells `exec` someone can answer, so `exec` waits instead of failing at once (`internal/app/trust_watch.go`).
+
+**Approval dialog**
+The form a harness shows when its agent calls `request_approval`, the one tool of `ctxferry mcp`. It asks about one confirm-each-run command. The harness registry names the harnesses whose dialogs were tested (`internal/app/harness_registry.go`).
 
 **Device tag**
 A descriptive capability token on a Device, such as `macos-gui`. OS and `<os>/<arch>` tags are implicit; others are added with `device tag add`. Tags appear in device summaries for agents and never gate execution.

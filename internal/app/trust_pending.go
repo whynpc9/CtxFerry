@@ -49,6 +49,20 @@ func (a App) PendingTrust(ctx context.Context) (PendingTrust, error) {
 	return pendingTrust(ctx, db)
 }
 
+// PendingLease reads one unanswered command by its grant token.
+func (a App) PendingLease(ctx context.Context, token string) (PendingLease, error) {
+	pending, err := a.PendingTrust(ctx)
+	if err != nil {
+		return PendingLease{}, err
+	}
+	for _, l := range pending.Leases {
+		if l.Token == token {
+			return l, nil
+		}
+	}
+	return PendingLease{}, Fail("lease-not-found", "no request with this token is waiting for an answer; run the command again, which names a current token if it still needs one")
+}
+
 func pendingTrust(ctx context.Context, db *sql.DB) (PendingTrust, error) {
 	out := PendingTrust{Leases: []PendingLease{}, Reviews: []PendingReview{}}
 	since := trustStamp(time.Now().Add(-requestLifetime))
