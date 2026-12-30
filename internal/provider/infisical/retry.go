@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/whynpc9/CtxFerry/internal/provider"
@@ -72,13 +71,13 @@ func transportCause(err error) string {
 	switch {
 	case errors.As(err, &dns):
 		return "dns"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case connectionRefused(err):
 		return "connect-refused"
 	case errors.As(err, &op) && op.Op == "dial" && op.Timeout():
 		return "connect-timeout"
 	case errors.As(err, &tlsHeader) || strings.Contains(err.Error(), "TLS handshake") || strings.Contains(err.Error(), "tls:"):
 		return "tls-handshake"
-	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+	case connectionReset(err):
 		return "connection-reset"
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "eof"
