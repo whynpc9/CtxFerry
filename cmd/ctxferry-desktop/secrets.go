@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -137,7 +138,7 @@ func (d *desktop) bindingList() {
 							tag("confirm each run")
 						}
 					})
-					muted(sourceURI(b, s.catalog.Providers))
+					muted(providerEntryText(b.ProviderProfile, b.Locator))
 					if users := app.BindingUsers(s.catalog.Project, b); len(users) > 0 {
 						muted("Used by " + strings.Join(users, ", "))
 					}
@@ -164,7 +165,19 @@ func (d *desktop) secretInspector() {
 	}
 	card().Children(func() {
 		cardHeader(icKey, b.Ref(), valueOr(b.Purpose, "No purpose recorded"), nil)
-		inspectorField("Source", sourceURI(*b, s.catalog.Providers))
+		entry := providerEntryText(b.ProviderProfile, b.Locator)
+		source, exact := sourceURI(b.ProviderProfile, b.Locator, s.catalog.Providers)
+		if exact && source == entry {
+			inspectorField("Entry (--from)", entry)
+		} else {
+			inspectorField("Provider entry", entry)
+			if exact {
+				inspectorField("CLI --from", source)
+				muted("The CLI omits any project and environment supplied by the provider.")
+			} else {
+				inspectorField("CLI --from", "No exact reference with current provider settings")
+			}
+		}
 		inspectorField("Provider", b.ProviderProfile.Name+" · "+providerLabel(b.ProviderProfile.Provider)+" · "+b.ProviderProfile.Method)
 		if b.Resource != "" {
 			inspectorField("Resource", b.Resource)
@@ -176,6 +189,9 @@ func (d *desktop) secretInspector() {
 			trust = "Confirm each run"
 		}
 		inspectorField("Trust mode", trust)
+		if b.TrustMode == "confirm-each-run" {
+			linkButton("Project approvals", icArrowR).OnClick(act(func() { d.openApprovals(s.project) }))
+		}
 		if users := app.BindingUsers(s.catalog.Project, *b); len(users) > 0 {
 			inspectorField("Used by", strings.Join(users, ", "))
 		} else {
@@ -220,23 +236,24 @@ func (d *desktop) secretInspector() {
 	}
 }
 
-// sourceURI is the --from reference that names the binding's entry. The
-// backend project and environment appear only when the named provider has
-// no defaults, matching how secret bind parses it.
-func sourceURI(b app.SecretBinding, providers []app.ProviderEntry) string {
-	p, l := b.ProviderProfile, b.Locator
+// Show the entry recorded with the binding, request or decision. Infisical
+// defaults can change. Writing a project and environment into a --from URI
+// when the provider supplies them would turn them into path components.
+func providerEntryText(p provider.Profile, l provider.Locator) string {
 	if l.EntryID != "" {
-		return p.Provider + "://" + p.Name + "/" + l.EntryID
+		return p.Provider + "://" + p.Name + "/" + url.PathEscape(l.EntryID)
 	}
-	uri := p.Provider + "://" + p.Name
-	i := slices.IndexFunc(providers, func(e app.ProviderEntry) bool { return e.Name == p.Name })
-	if i < 0 || providers[i].ProjectID != l.ProjectID || providers[i].Environment != l.Environment {
-		uri += "/" + l.ProjectID + "/" + l.Environment
+	path := url.URL{Path: l.Path, Fragment: l.Key}
+	return fmt.Sprintf("%s://%s · project %s · env %s · %s", p.Provider, p.Name, url.PathEscape(l.ProjectID), url.PathEscape(l.Environment), path.String())
+}
+
+// Only offer a --from reference if the CLI can read it back as this entry.
+func sourceURI(p provider.Profile, l provider.Locator, providers []app.ProviderEntry) (string, bool) {
+	named := make(map[string]app.NamedProvider, len(providers))
+	for _, entry := range providers {
+		named[entry.Name] = entry.NamedProvider
 	}
-	if path := strings.TrimPrefix(l.Path, "/"); path != "" {
-		uri += "/" + path
-	}
-	return uri + "#" + l.Key
+	return app.FormatSecretSource(p, l, named)
 }
 
 func providerLabel(name string) string {
@@ -271,7 +288,11 @@ func (d *desktop) providerActions(b app.SecretBinding) {
 			muted(help)
 		}
 	}
-	showManagementError(s.providerIssue)
+	if why := providerRetryHint(s.status); s.providerIssue == "secret-unavailable" && why != "" {
+		toneNote(toneAttention, "Provider temporarily unavailable", why)
+	} else {
+		showManagementError(s.providerIssue)
+	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(sp2)).Children(func() {
 		ui.PrimaryButton("Check authentication and entry").Disabled(s.wait).Style(style.Width(style.Fill)).OnClick(act(func() { d.checkBinding(b) }))
 		ui.Button("Adopt configured session").Disabled(s.wait).Style(style.Width(style.Fill)).OnClick(act(func() { d.loginForBinding(b) }))
@@ -296,10 +317,37 @@ func boolLabel(b *bool, yes, no string) string {
 }
 
 func entryLabel(s *app.SecretStatus) string {
-	if s == nil {
+	if s == nil || providerRetryHint(s) != "" {
 		return "Unknown"
 	}
 	return boolLabel(s.EntryRetrievable, "Readable", "Not readable")
+}
+
+// A transport failure does not establish that access was denied. Only use
+// the provider's classified retry metadata, never a URL or raw diagnostics.
+func providerRetryHint(s *app.SecretStatus) string {
+	if s == nil || s.Error == nil || s.Error.Code != "secret-unavailable" {
+		return ""
+	}
+	details, _ := s.Error.Details.(map[string]any)
+	if retryable, _ := details["retryable"].(bool); !retryable {
+		return ""
+	}
+	cause, _ := details["cause"].(string)
+	reason := map[string]string{
+		"connect-refused": "Connection refused", "connection-reset": "Connection reset",
+		"connect-timeout": "Connection timed out", "timeout": "Request timed out",
+		"dns": "Name lookup failed", "tls-handshake": "TLS handshake failed",
+		"http-429": "Provider rate limit reached", "eof": "Connection closed early",
+	}[cause]
+	if cause == "http-500" || cause == "http-502" || cause == "http-503" || cause == "http-504" {
+		reason = "Provider error " + strings.TrimPrefix(cause, "http-")
+	}
+	reason = valueOr(reason, "Network request failed")
+	if n, _ := details["attempts"].(int); n > 0 {
+		reason += " · " + plural(n, "attempt", "attempts")
+	}
+	return reason + ". Wait about 3 seconds and check again. If it persists, check provider access."
 }
 
 func authenticationLabel(s *app.SecretStatus) string {

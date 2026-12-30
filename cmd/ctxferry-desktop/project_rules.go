@@ -310,7 +310,7 @@ func (p *projectPage) ruleReviewView(project app.DesktopProject) {
 		effect{t: toneAttention, target: "Affected definitions", detail: "Every variant: " + affected + ". A rule change affects all of them."},
 		effect{t: toneAttention, target: "Trust on every device", detail: "Each device that enabled an affected definition stops delivering secrets until trust is enabled again. " + trustHere},
 		effect{t: toneNeutral, target: shimsTarget, detail: shims},
-		effect{t: tonePending, target: "Sync", detail: "Saved here, then queued until the sync service publishes it."},
+		effect{t: tonePending, target: "Sync", detail: "Saved here, then queued until a sync confirms publication."},
 	)
 	previewPanelWith(verb+" rule "+e.rule+prep+project.Slug,
 		"Shared write. Rules after the change: "+valueOr(strings.Join(e.rules, ", "), "none")+" ("+strconv.Itoa(len(e.rules))+" of 32).", effects, nil, func() {
@@ -366,7 +366,7 @@ func (p *projectPage) ruleReceiptView() {
 		}
 		return "Pending", "Rereading the Project…"
 	}
-	pubTone, published, pubDetail := tonePending, "Queued", "Waits for the sync service to publish it."
+	pubTone, published, pubDetail := tonePending, "Queued", "Waiting for a confirmed sync."
 	if !rec.Changed {
 		pubTone, published, pubDetail = toneNeutral, "Nothing to publish", "The rule was already in that state."
 	}
@@ -411,7 +411,9 @@ func (p *projectPage) trustPanel() {
 		variant = v.Name
 	}
 	path := p.checkoutPath()
-	panel(icShield, "Trust · "+variant, "This device · repository of "+valueOr(path, "no Checkout"), nil, func() {
+	panel(icShield, "Trust · "+variant, "This device · selected repository", func() {
+		linkButton("Approvals", icArrowR).OnClick(act(func() { d.openApprovals(d.route.ProjectID) }))
+	}, func() {
 		if path == "" {
 			note("Choose a Checkout: trust is enabled per repository and variant.")
 			return
@@ -440,7 +442,7 @@ func (p *projectPage) trustPanel() {
 			note("This variant's env and bindings deliver no secrets, so no trust is needed. Commands run with the env as rendered.")
 			return
 		case "enabled":
-			note("Commands that deliver secrets run here. A later change to env, bindings or rules stops them until trust is enabled again.")
+			note("This definition is trusted. Changes to its env, bindings or rules require another review.")
 		case "not-enabled":
 			note("Commands that deliver secrets are refused here until trust is enabled. Commands that deliver none are unaffected; a binding used only by exec --use still counts.")
 		case "execution-definition-changed":
@@ -472,21 +474,27 @@ func (p *projectPage) trustPanel() {
 		}
 		if confirmEachRun(r) {
 			ui.Divider()
-			strong("Each run needs approval")
-			muted("A confirm-each-run binding asks on every run: exec prompts on a terminal, and otherwise fails with approval-required and a token. Approve it, then rerun:")
-			d.commandBlock(cdCommand(path, desktopCommand(d.core.DataDir, "trust", "grant", "<token>")), false)
+			strong("Confirm each run")
+			muted("For these bindings, trust alone cannot release secrets. Open Approvals to review the command or set up a terminal watcher or agent dialog.")
 		}
 	})
 }
 
 func (d *desktop) trustHandoffBody(path string, r app.ExecutionReview) {
+	if d.err != nil || d.loading || d.evidence.loading || r.Preview == "" || path == "" {
+		muted("Refresh the local view before enabling trust.")
+		return
+	}
 	args, enable := trustArgs(r.Variant, r.Preview)
-	d.handoffBody(handoff2{
-		cwd:      path,
-		commands: []string{cdCommand(path, desktopCommand(d.core.DataDir, args...)), cdCommand(path, desktopCommand(d.core.DataDir, enable...))},
-		steps:    []string{"Read what secret delivery will use", "Enable it with the preview's token"},
-		after:    "After enabling, Refresh shows the new state.",
-	})
+	if r.Definition != nil && r.Definition.ProjectID != "" {
+		args = append(args, "--project", r.Definition.ProjectID)
+		enable = append(enable, "--project", r.Definition.ProjectID)
+	}
+	// Both entry points already show the Checkout. Keep each step's
+	// instruction beside its own Copy button, with the directory in the command.
+	d.labeledCommand("1. Preview the definition in your terminal", cdCommand(path, desktopCommand(d.core.DataDir, args...)), true)
+	d.labeledCommand("2. Enable only if the preview matches this definition", cdCommand(path, desktopCommand(d.core.DataDir, enable...)), false)
+	d.afterRun("Refresh after enabling or if the preview is stale.")
 }
 
 func confirmEachRun(r app.ExecutionReview) bool {
@@ -507,7 +515,7 @@ func compactJSON(raw []byte) string {
 // trustArgs are the trust preview and trust enable handoffs for a variant.
 func trustArgs(variant, preview string) (previewArgs, enableArgs []string) {
 	previewArgs = []string{"trust", "preview"}
-	enableArgs = []string{"trust", "enable", "--preview", valueOr(preview, "<token>")}
+	enableArgs = []string{"trust", "enable", "--preview", preview}
 	if variant != "" {
 		previewArgs = append(previewArgs, "--variant", variant)
 		enableArgs = append(enableArgs, "--variant", variant)

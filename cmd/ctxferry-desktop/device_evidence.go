@@ -26,6 +26,8 @@ type deviceEvidence struct {
 
 	trust        []app.CheckoutTrust
 	trustErr     error
+	pending      app.PendingTrust
+	pendingErr   error
 	shims        app.ShimStatus
 	shimsErr     error
 	delivery     app.AgentDelivery
@@ -54,6 +56,7 @@ func (d *desktop) loadEvidence() {
 	desktopJobOn(d, d.sig().evidence, func(ctx context.Context) (deviceEvidence, error) {
 		var out deviceEvidence
 		out.trust, out.trustErr = core.ReadCheckoutTrust(ctx)
+		out.pending, out.pendingErr = core.PendingTrust(ctx)
 		out.shims, out.shimsErr = core.ShimStatus(ctx)
 		out.delivery, out.deliveryErr = core.ReadAgentDelivery()
 		out.store, out.storeErr = core.ShowArtifactStore(ctx)
@@ -70,6 +73,7 @@ func (d *desktop) loadEvidence() {
 		}
 		out.readID, out.loaded = readID, true
 		*e = out
+		d.selectFirstApproval()
 	})
 }
 
@@ -115,6 +119,16 @@ type attentionItem struct {
 
 var attentionOwners = []string{"Sync", "Trust", "Artifacts", "This device"}
 
+// A row may summarize several requests, records or programs. Count the
+// underlying items everywhere, including the compact Home shortcut.
+func attentionTotal(items []attentionItem) int {
+	total := 0
+	for _, item := range items {
+		total += item.count
+	}
+	return total
+}
+
 // attention gathers the open items, grouped by owner in a fixed order. Each
 // opens as a cross-link, so Back returns to Home.
 func (d *desktop) attention() []attentionItem {
@@ -142,6 +156,16 @@ func (d *desktop) attention() []attentionItem {
 		}
 	}
 	e := &d.evidence
+	if e.pendingErr != nil {
+		add(attentionItem{owner: "This device", tone: toneUnknown, icon: icShield, count: 1,
+			title: "Approval requests unavailable", reason: "Refresh to check for unanswered requests.",
+			target: "Approvals", open: func() { d.openApprovals("") }})
+	} else if n := len(e.pending.Leases) + len(e.pending.Reviews); n > 0 {
+		add(attentionItem{owner: "This device", tone: toneAttention, icon: icShield, count: n,
+			title:  plural(n, "request needs approval", "requests need approval"),
+			reason: plural(len(e.pending.Leases), "command", "commands") + " · " + plural(len(e.pending.Reviews), "trust review", "trust reviews") + " · last 24 hours",
+			target: "Approvals", open: func() { d.openApprovals("") }})
+	}
 	for _, t := range e.trust {
 		if t.Error != nil || t.Review.State != "execution-definition-changed" {
 			continue

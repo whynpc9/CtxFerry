@@ -196,6 +196,7 @@ type envInspectorKey struct {
 	ruleErr          string
 	actionErr        string
 	trustHandoff     bool
+	trustRefreshing  bool
 	activeVariant    string
 	checkoutPath     string
 	evidenceLoaded   bool
@@ -208,6 +209,7 @@ func (p *projectPage) envInspectorKey(project app.DesktopProject) envInspectorKe
 	p.readProject()
 	if p.host != nil {
 		p.host.sig().evidence.Get()
+		p.host.sig().snapshot.Get()
 	}
 	k := envInspectorKey{
 		editorOpen:       p.editor.open,
@@ -248,6 +250,7 @@ func (p *projectPage) envInspectorKey(project app.DesktopProject) envInspectorKe
 	}
 	if d := p.host; d != nil {
 		k.evidenceLoaded = d.evidence.loaded
+		k.trustRefreshing = p.trustHandoff && (d.loading || d.err != nil || d.evidence.loading)
 		if d.evidence.shimsErr != nil {
 			k.shimsKey = "err:" + d.evidence.shimsErr.Error()
 		} else {
@@ -511,7 +514,7 @@ func (p *projectPage) envCard(variant string) {
 // overlayCard previews what context inject prints for this Checkout.
 func (p *projectPage) overlayCard() {
 	card().Children(func() {
-		cardHeader(icFile, "Private AGENTS.md overlay", "What ctxferry context inject gives an agent at session start here: your instructions kept outside Git.", nil)
+		cardHeader(icFile, "Private AGENTS.md overlay", "Offline preview from ctxferry context inject. Managed hooks can refresh it at session start when auto-sync is on.", nil)
 		if len(p.env.Overlay.Overlays) == 0 {
 			muted("No overlay documents apply. An overlay document is injected whole for its scope; other documents stay retrievable by name.")
 		} else {

@@ -45,11 +45,11 @@ Home's **Attention** list groups what needs a decision by owner, and each item o
 - **Sync:** conflicts, blocked records and records waiting for publication, each opening Sync → Queue with the matching filter. A conflict is not also counted as blocked or waiting.
 - **Trust:** a Checkout whose reviewed execution definition changed (`execution-definition-changed`) opens that Project's Environment tab on that Checkout.
 - **Artifacts:** a queued upload that failed, and a report site whose last privacy check did not pass.
-- **This device:** shims that are off or not routed on PATH, and incomplete agent delivery.
+- **This device** counts pending commands and trust reviews individually. Choose **Approvals** to inspect them. This group also flags shims that are off or missing from PATH.
 
-Recent reports lists the newest version of up to five report names with their Project and page state. Bound Projects shows each Checkout with its variant and trust state. This device shows catalog compatibility, sync service state and the last confirmed commit, separately from provider or publication claims. An empty Workspace includes a real `ctxferry project bind` handoff.
+**Finish setting up this device** appears above Attention when setup is incomplete. It covers binding a Checkout and installing agent delivery. Recent reports lists the newest version of up to five report names. Bound Projects shows each Checkout with its variant and trust state. This device reports catalog compatibility, auto-sync and the OS sync service separately.
 
-![Home with a conflict, a staging trust change, an unrouted shim and incomplete agent delivery](assets/desktop-home-attention.png)
+![Home counts a pending command and a trust review as two requests](assets/desktop-home-attention.png)
 
 *Each Attention item names its owner and opens the tab or section that resolves it.*
 
@@ -63,7 +63,7 @@ A Project page names its Checkout, branch and variant above seven tabs. Every ta
 - **Environment:** the base env and each variant, auto-exec rules, and trust for the selected Checkout.
 - **Context:** documents by name and scope beside the private AGENTS.md overlay that `ctxferry context inject` prints for this Checkout.
 - **Resources:** each Resource's shared service URI, the endpoint this device uses and where it comes from, and this device's endpoint override. The app never probes a service.
-- **Credentials:** SecretBindings with their `--from` source, Resource, trust mode and the variants that use them, plus separate authentication, entry-readability and endpoint checks on this device. Secret values never enter drafts, results or copied commands.
+- **Credentials** shows each binding's provider entry, Resource, trust mode and the variants that use it. Check authentication, entry readability and the Resource endpoint separately on this device. Secret values never enter drafts, results or copied commands.
 - **Runs & artifacts:** this Project's runs and Library, with `exec --run` and `artifact add` handoffs in the Checkout when nothing is captured yet.
 - **Skills:** the Project's approved pins, installed receipts, and install, update, rollback and recovery previews with per-file diffs. Drift blocks confirmation until reconciled and rescanned.
 
@@ -75,7 +75,9 @@ Environment shows the branch read from the selected Checkout and the variant `ex
 
 **Auto-exec rules** (ADR 0004) choose the commands a shim runs with the Project's env. **Add rule…** checks the rule with the core first: one to eight words, a program name rather than a path, and at most 32 rules. The review shows what matches and what does not, that every variant's definition changes, which devices lose secret delivery until trust is enabled again, and the shim state here. After saving, the receipt reports the shim refresh separately: a failed refresh does not undo the rule. Shims always point at the `ctxferry` CLI, never at the desktop.
 
-**Trust** compares the enabled execution definition with the current one, field by field. Enabling it again is a terminal handoff: `ctxferry trust preview`, then `ctxferry trust enable --preview <token>`, in the Checkout. Confirm-each-run bindings get a `ctxferry trust grant` handoff.
+**Trust** compares the enabled execution definition with the current one, field by field. Review `ctxferry trust preview` in the selected Checkout before running the matching `ctxferry trust enable --preview <token>`. **Approvals** opens requests for this Project across all variants. Credentials also offers **Project approvals** for a confirm-each-run binding. Choose **Show all Projects** to clear the filter.
+
+Compare **Provider entry** in Credentials with the entry recorded in the request or decision. For Infisical, both views spell out the backend project, environment, path and key. `CLI --from` omits the project and environment when the provider supplies them. If the current provider settings would resolve the reference elsewhere, the app withholds the CLI reference.
 
 ![Environment showing the staging variant, the go test rule and a trust review for the change from debug to trace](assets/desktop-environment-trust.png)
 
@@ -94,6 +96,8 @@ To create an overlay, choose **New overlay document…** and select a scope unde
 ![Resources showing postgres-primary’s service URI and this device’s endpoint override](assets/desktop-resource-endpoints.png)
 
 ![Credentials showing the provider reference, trust mode and the staging variant that uses postgres-primary:password](assets/desktop-credential-bindings.png)
+
+If the provider connection fails temporarily, **Entry readable** stays **Unknown**. Check the reported cause and attempt count, then retry after about three seconds.
 
 ## Artifacts
 
@@ -117,20 +121,41 @@ This device holds what never syncs:
 
 - **Identity:** name, platform and tags, with a review before changing tags.
 - **Shims** shows whether shims are enabled and on the desktop's PATH, along with each program and its rules. An unrouted program shows the PATH fix and `ctxferry shim status` underneath it. PATH is read in the desktop's environment, which can differ from a terminal's. **Turn shims off…** opens a terminal handoff that names the shell profile to clean up.
-- **Agent delivery:** the CtxFerry Skill, and each agent's instruction block and session hook as found, with `--dry-run` handoffs to add or remove them. The desktop writes none of these files.
+- **Agent delivery** groups instruction files and hooks by agent. Preview a stale hook update with `--dry-run` before applying it in a terminal. For Codex, check `/hooks` to verify trust. Reload Pi after changing its extension.
+- **Approvals** shows pending requests, local decisions and ways to answer from a terminal or agent.
 - **Providers:** named providers, with a review before adopting a provider session.
 - **Device context and Endpoint overrides** show device-scope documents, legacy local documents, and this device's endpoint overrides across subscribed Projects, including Projects without a local Checkout.
 - **Device Skills and Artifact cache** show the device-wide Skill catalog and the artifact cache's size and pins.
 
 ![Shims enabled but not on PATH, with the go routing fix and the expanded turn-off command naming the shell profile](assets/desktop-device-shims.png)
 
+### Review an approval
+
+Open **This device → Approvals → Pending** and choose **Refresh** after a command asks for permission. This view covers unanswered requests from the last 24 hours. Selecting an option or copying a command leaves the request pending. Run the command in your own terminal outside the agent session, then refresh.
+
+- **Once** covers the displayed program, arguments and working directory. **15 min** and **1 hour** allow **any command in any directory** with the same bindings, repository, variant and definition. Grant and deny commands include the request ID. If it is stale, review the new request.
+- **Persistent trust** shows the Checkout, effective environment, rules and binding sources. Compare the terminal preview with the displayed definition before enabling it. Confirm-each-run bindings still need approval.
+- **Deny** blocks the same request for two minutes. Closing the view records no decision.
+
+![A pending command with its directory, binding source and request-specific terminal command](assets/desktop-approvals.png)
+
+**Decision log** shows the latest 100 decisions from the last 30 days on this device. The source identifies the tool that answered. A host can answer automatically. The log can contain command arguments and stays out of sync and backups.
+
+**Ways to approve** offers `ctxferry trust watch`, the Pi extension and optional MCP dialogs for Claude Code and Codex. Opening the desktop never starts a watcher. While a watcher is running, `exec` and shims wait up to 60 seconds. Codex in full access can approve one run without showing a dialog. See [credentials and approvals](credentials.md) before opting in.
+
+![Watcher, Pi extension and client-specific approval options](assets/desktop-approval-methods.png)
+
 ## Sync and publication recovery
 
 Sync has three sections:
 
-- **Repository** shows the remote, branch, confirmed commit, history size, service and latest reachability/privacy check. Routine synchronization is an explicit `ctxferry sync` handoff.
+- **Repository** shows the remote, branch, confirmed commit, last successful sync, history size and latest reachability and privacy check. **Sync once** gives you a command for a single sync.
 - **Queue** filters All, Conflicts, Blocked and Waiting records by stable record ID. Inspect revision evidence, blocking reasons, and Written / Read back / Published state. Conflicts open comparison.
 - **Backup** reviews source/preflight evidence, a new absolute destination, fixed data scope, optional local-only data, plaintext exposure and acknowledgement before writing.
+
+After publication, **Auto-sync** offers `ctxferry sync auto on` or `off` for this device. When enabled, shared CLI edits can start a background sync and current managed hooks can wait up to three seconds for fresh context. Desktop edits stay queued until a sync runs. **Refresh** and plain `context inject` read local data. The **OS sync service** polls independently and keeps its setting when you switch off auto-sync.
+
+![A confirmed repository with auto-sync on and the OS sync service absent](assets/desktop-auto-sync.png)
 
 Before first publication, check that the remote is reachable and private, then choose **Review export…**. The app calls the core's real preview operation and displays its paths, sizes and SHA-256 digests. Inspect original shared documents separately for pasted secrets. The final `ctxferry sync init --preview <id>` handoff creates the configured branch only if absent; pushed history cannot be recalled.
 
@@ -169,6 +194,7 @@ The native capture scenario creates isolated data through real CLI/core operatio
 
 ```sh
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
+python3 -B capture_approvals.py /tmp/ctxferry-approvals --revision "$(git rev-parse HEAD:cmd/ctxferry-desktop)"
 ```
 
-The screenshots use synthetic data from native captures on Linux and macOS. Home, Environment, Resources, Credentials, Library and Shims were refreshed on macOS during PR #88 validation. See the fixtures and review in the [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
+The second command assumes a clean checkout. It captures Home, Approvals, Agent delivery, Sync and Project entry points against a synthetic catalog and a local Git remote. See the [approval and sync review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md) and the earlier [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).

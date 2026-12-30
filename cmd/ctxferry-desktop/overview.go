@@ -60,7 +60,9 @@ func (d *desktop) attentionCard() {
 	card().Style(style.Padding(0)).Children(func() {
 		ui.Row().Style(style.Padding(sp4), style.Gap(sp3), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			icon, t := icAlert, toneAttention
-			if len(items) == 0 {
+			if !d.evidence.loaded {
+				icon, t = icClock, tonePending
+			} else if len(items) == 0 {
 				icon, t = icCheckCircle, toneOk
 			}
 			strongC, soft := t.colors()
@@ -72,10 +74,10 @@ func (d *desktop) attentionCard() {
 			case len(items) == 0 && d.setupVisible():
 				subtle("Nothing else needs attention · read " + read)
 			default:
-				subtle(plural(len(items), "item", "items") + " · grouped by owner · read " + read)
+				subtle(plural(attentionTotal(items), "item", "items") + " · grouped by owner · read " + read)
 			}
 		})
-		if len(items) == 0 && d.setupVisible() {
+		if len(items) == 0 && (!d.evidence.loaded || d.setupVisible()) {
 			// Under the setup card the empty list is one header line, so
 			// Recent reports stays where it was.
 			return
@@ -90,11 +92,9 @@ func (d *desktop) attentionCard() {
 		ui.Column().Dividers(style.Rule{Width: 1, Color: tk.Border}).Children(func() {
 			for _, owner := range attentionOwners {
 				var group []attentionItem
-				total := 0
 				for _, item := range items {
 					if item.owner == owner {
 						group = append(group, item)
-						total += item.count
 					}
 				}
 				if len(group) == 0 {
@@ -103,7 +103,7 @@ func (d *desktop) attentionCard() {
 				ui.Row().Key(owner).Style(style.Padding(sp3, sp4), style.Gap(sp3), style.Align(style.Start)).Children(func() {
 					ui.Row().Style(style.Width(152), style.NoShrink(true), style.Gap(sp2), style.Padding(4, 0, 0, 0)).Children(func() {
 						overline(strings.ToUpper(owner))
-						ui.Text(strconv.Itoa(total)).Style(style.FontSize(fsOverline), style.FontWeight(650), style.TextColor(tk.Conflict))
+						ui.Text(strconv.Itoa(attentionTotal(group))).Style(style.FontSize(fsOverline), style.FontWeight(650), style.TextColor(tk.Conflict))
 					})
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(sp3)).Children(func() {
 						for i, item := range group {
@@ -280,11 +280,14 @@ func (d *desktop) deviceSummary() {
 				chip(t, icGlobe, "Site "+siteStateLabel(e.site))
 			}
 		})
-		kvGrid([]kvRow{
+		rows := []kvRow{
 			{k: "Data root", v: d.core.DataDir, mono: true},
 			{k: "Local catalog", v: "Schema " + strconv.Itoa(store.SchemaVersion) + " · compatible"},
-			{k: "Sync service", fn: func() { pill(d.serviceTone(), d.serviceLabel()) }},
-		})
+		}
+		if d.data.Sync.Config != nil && d.data.SyncErr == nil {
+			rows = append(rows, kvRow{k: "Auto-sync", fn: func() { pill(d.autoSyncStatus()) }})
+		}
+		kvGrid(append(rows, kvRow{k: "Sync service", fn: func() { pill(d.serviceTone(), d.serviceLabel()) }}))
 	})
 }
 
@@ -388,7 +391,7 @@ func (d *desktop) connectionDetails() {
 			detail(p.Profile.Provider, p.Profile.Name+" · "+providerStatus(p))
 		}
 	}
-	detail("Background sync", d.serviceLabel())
+	detail("OS sync service", d.serviceLabel())
 }
 
 func providerStatus(p app.DoctorProvider) string {
@@ -408,6 +411,10 @@ func providerStatus(p app.DoctorProvider) string {
 
 func (d *desktop) syncSummary() {
 	ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+		if d.data.SyncErr != nil {
+			pill(toneUnknown, "Queue unavailable")
+			return
+		}
 		if d.conflictCount() > 0 {
 			ico(icMerge, 14, tk.Conflict)
 			strong(fmt.Sprint(d.conflictCount())).Style(style.TextColor(tk.Conflict))
@@ -423,13 +430,13 @@ func (d *desktop) syncSummary() {
 			strong(fmt.Sprint(d.waitingCount())).Style(style.TextColor(tk.Pending))
 			muted("waiting")
 		}
-		if d.attentionCount() == 0 && d.waitingCount() == 0 {
-			ico(icCheckCircle, 14, tk.Ok)
-			muted("All published")
-		}
-		if hold := d.waitingHold(); hold != "" && d.waitingCount() > 0 {
-			ui.Box().Style(style.Width(1), style.Height(16), style.Background(tk.BorderStrong))
-			muted(hold)
+		switch {
+		case d.publicationUnknown():
+			pill(toneAttention, "Outcome unknown")
+		case d.data.Sync.Paused:
+			pill(toneAttention, "Sync paused")
+		case d.attentionCount() == 0 && d.waitingCount() == 0:
+			muted("Queue empty")
 		}
 	})
 }

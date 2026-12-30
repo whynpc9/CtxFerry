@@ -34,11 +34,7 @@ func (d *desktop) secretSource(s app.SecretSource) (uri string, ok bool) {
 	if s.Provider.Name == "" {
 		return "—", false
 	}
-	providers := map[string]app.NamedProvider{}
-	for _, p := range d.evidence.providers.Providers {
-		providers[p.Name] = p.NamedProvider
-	}
-	return app.FormatSecretSource(s.Provider, s.Locator, providers)
+	return sourceURI(s.Provider, s.Locator, d.evidence.providers.Providers)
 }
 
 // sourceText is a store credential for display: the URI when it is exact,
@@ -48,8 +44,7 @@ func (d *desktop) sourceText(s app.SecretSource) string {
 	if ok || s.Provider.Name == "" || s.Locator.EntryID != "" {
 		return uri
 	}
-	l := s.Locator
-	return fmt.Sprintf("%s://%s · project %s · env %s · %s#%s", s.Provider.Provider, s.Provider.Name, l.ProjectID, l.Environment, l.Path, l.Key)
+	return providerEntryText(s.Provider, s.Locator)
 }
 
 func (d *desktop) storeView() {

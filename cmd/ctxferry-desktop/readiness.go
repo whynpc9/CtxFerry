@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -39,34 +40,52 @@ func joinArgs(remote, subscriptions string) []string {
 	return args
 }
 
+// Leave simple CLI words and long options legible in terminal handoffs.
+// Paths, substitutions, empty arguments and shell punctuation stay quoted.
+var plainCLIWord = regexp.MustCompile(`^(--)?[a-z][a-z-]*$`)
+
 func desktopCommand(dataRoot string, args ...string) string {
 	parts := []string{"ctxferry"}
 	parts = append(parts, args...)
 	parts = append(parts, "--data-dir", dataRoot)
 	for i := 1; i < len(parts); i++ {
-		parts[i] = shellArgument(parts[i])
+		if !plainCLIWord.MatchString(parts[i]) {
+			parts[i] = shellArgument(parts[i])
+		}
 	}
 	return strings.Join(parts, " ")
 }
 
 func (d *desktop) commandBlock(command string, primary bool) ui.Element {
+	return d.labeledCommand("Run in a terminal", command, primary)
+}
+
+func (d *desktop) labeledCommand(label, command string, primary bool) ui.Element {
+	return ui.Column().Style(s.Gap(sp2)).Children(func() {
+		ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
+			ico(icTerminal, 13, tk.Muted)
+			muted(label).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
+			d.copyCommandButton(command, primary)
+		})
+		commandText(command)
+	})
+}
+
+func (d *desktop) copyCommandButton(command string, primary bool) {
 	label := "Copy command"
 	if d.copiedCommand == command {
 		label = "Copied"
 	}
-	return ui.Column().Style(s.Gap(sp2)).Children(func() {
-		ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
-			ico(icTerminal, 13, tk.Muted)
-			muted("Run in a terminal").Style(s.Grow(1))
-			iconButton(icCopy, label, primary).Label("Copy command: " + command).Tooltip("Copies the full command, including --data-dir").OnClick(act(func() {
-				mygo.Clipboard.WriteText(command)
-				d.copiedCommand = command
-			}))
-		})
-		ui.Row().Style(s.Background(s.Hex("#11161C")), s.Radius(radiusControl), s.Padding(sp2+2, sp3), s.Gap(sp3), s.Align(s.Start)).Children(func() {
-			ui.Text("$").Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#94A0AE")), s.NoShrink(true))
-			ui.Text(command).Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#E6EDF3")), s.LineHeight(1.5), s.Grow(1)).Selectable()
-		})
+	iconButton(icCopy, label, primary).Label("Copy command: " + command).Tooltip("Copies the full command, including --data-dir").OnClick(act(func() {
+		mygo.Clipboard.WriteText(command)
+		d.copiedCommand = command
+	}))
+}
+
+func commandText(command string) {
+	ui.Row().Style(s.Background(s.Hex("#11161C")), s.Radius(radiusControl), s.Padding(sp2+2, sp3), s.Gap(sp3), s.Align(s.Start)).Children(func() {
+		ui.Text("$").Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#94A0AE")), s.NoShrink(true))
+		ui.Text(command).Style(s.Font(fontMono), s.FontSize(fsMono), s.TextColor(s.Hex("#E6EDF3")), s.LineHeight(1.5), s.Grow(1)).Selectable()
 	})
 }
 

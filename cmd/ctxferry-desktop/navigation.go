@@ -34,6 +34,7 @@ const (
 	deviceIdentity = iota
 	deviceShims
 	deviceDelivery
+	deviceApprovals
 	deviceProviders
 	deviceContext
 	deviceOverrides
@@ -41,7 +42,7 @@ const (
 	deviceCache
 )
 
-var deviceSections = []string{"Identity", "Shims", "Agent delivery", "Providers", "Device context", "Endpoint overrides", "Device Skills", "Artifact cache"}
+var deviceSections = []string{"Identity", "Shims", "Agent delivery", "Approvals", "Providers", "Device context", "Endpoint overrides", "Device Skills", "Artifact cache"}
 
 // desktopRoute is a destination with its scope: Project, Checkout (by
 // directory, which the core resolves), section or tab, a filter and a

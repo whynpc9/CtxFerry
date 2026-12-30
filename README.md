@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home, Projects, Artifacts, This device and Sync open the same local workspace as the CLI. Home lists what needs attention and opens where to resolve it. A Project's tabs cover its env and variants, auto-exec rules and trust, Context and the private AGENTS.md overlay, Resources, credentials, runs and artifacts, and Skills. Artifacts holds the Library, runs, uploads, the artifact store and retention across Projects. This device covers shims, agent delivery, providers and device-only records. Sync shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
+Home, Projects, Artifacts, This device and Sync open the same local workspace as the CLI. Home lists what needs attention and opens where to resolve it. A Project's tabs cover its env and variants, auto-exec rules and trust, Context and the private AGENTS.md overlay, Resources, credentials, runs and artifacts, and Skills. Artifacts holds the Library, runs, uploads, the artifact store and retention across Projects. This device covers shims, agent delivery, providers and local records. Open **Approvals** to review pending requests, copy a command for your terminal or check the decision log. Sync separates automatic triggers from the OS service and shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
 
 ## Projects and topology
 

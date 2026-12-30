@@ -286,7 +286,7 @@ func syncProblem(outcome string) string {
 }
 
 func (d *desktop) repository() {
-	s, state := d.data.Sync, &d.syncState
+	s := d.data.Sync
 	if d.data.SyncErr != nil {
 		return
 	}
@@ -300,40 +300,107 @@ func (d *desktop) repository() {
 			kvGrid([]kvRow{{k: "Remote", v: "Not configured"}, {k: "Confirmed commit", v: "None"}, {k: "Sync service", v: d.serviceLabel()}})
 		})
 		d.recoveryCommand("Connect a private repository", "Replace the example with a dedicated private GitHub repository. Privacy must be verified before publication.", desktopCommand(d.core.DataDir, "sync", "enable", "--remote", "git@github.com:OWNER/REPO.git"))
-	default:
-		card().Children(func() {
-			cardHeader(icDatabase, "Sync repository", syncState(s.State), func() {
-				ui.Button("Check remote").Disabled(d.err != nil || d.loading || state.checking).OnClick(act(func() { d.remoteButton() }))
-			})
-			kvGrid([]kvRow{
-				{k: "Remote", v: s.Config.Remote, mono: true},
-				{k: "Branch", v: s.Config.Branch, mono: true},
-				{k: "Confirmed head", v: valueOr(s.Head, "No confirmed publication"), mono: true},
-				{k: "History size", v: d.historyLabel()},
-				{k: "Sync service", v: d.serviceLabel()},
-			})
-			note("Artifact bytes never travel through this repository: they go to the artifact store, and only their records sync.")
-			ui.Row().Style(style.Gap(sp2)).Children(func() {
-				ui.Button("Open in browser").Disabled(d.err != nil || d.loading).OnClick(act(func() {
-					state.browserErr = mygo.Shell.OpenExternal(d.data.RepositoryURL) != nil
-				}))
-				if state.browserErr {
-					muted("The system browser could not be opened.")
-				}
-			})
-			d.remoteStatus()
-		})
-		if h := s.History; h != nil && h.Warning != "" {
-			banner(toneAttention, "History size warning", "Git history is large; previously published plaintext remains in history.", nil)
-		}
+	case s.Head == "" || d.publicationUnknown():
+		d.repositoryEvidence()
 		if !d.publicationUnknown() {
-			if s.Head == "" {
-				d.firstPublication()
-			} else {
+			d.firstPublication()
+		}
+	default:
+		split(1, 1, func() {
+			stack(sp3, func() {
+				d.repositoryEvidence()
 				d.routineSync()
+			})
+			d.autoSyncPanel()
+		})
+	}
+}
+
+func (d *desktop) repositoryEvidence() {
+	s, state := d.data.Sync, &d.syncState
+	panel(icDatabase, "Sync repository", syncState(s.State), nil, func() {
+		rows := []kvRow{
+			{k: "Remote", v: s.Config.Remote, mono: true},
+			{k: "Branch", v: s.Config.Branch, mono: true},
+			{k: "Confirmed head", v: valueOr(s.Head, "No confirmed publication"), mono: true},
+			{k: "Last successful sync", v: timeLabel(s.LastSuccessAt)},
+			{k: "History size", v: d.historyLabel()},
+		}
+		if s.Head == "" || d.publicationUnknown() {
+			rows = append(rows, kvRow{k: "Auto-sync", fn: func() { pill(d.autoSyncStatus()) }},
+				kvRow{k: "OS sync service", v: d.serviceLabel()})
+		}
+		kvGrid(rows)
+		note("Only artifact records sync through Git. The artifact store holds the files.")
+		ui.Row().Style(style.Gap(sp2), style.Wrap(true)).Children(func() {
+			ui.Button("Check remote").Disabled(d.err != nil || d.loading || state.checking).OnClick(act(d.remoteButton))
+			ui.Button("Open in browser").Disabled(d.err != nil || d.loading).OnClick(act(func() {
+				state.browserErr = mygo.Shell.OpenExternal(d.data.RepositoryURL) != nil
+			}))
+			if state.browserErr {
+				muted("The system browser could not be opened.")
+			}
+		})
+		d.remoteStatus()
+	})
+	if h := s.History; h != nil && h.Warning != "" {
+		banner(toneAttention, "History size warning", "Git history is large. Previously published plaintext remains in history.", nil)
+	}
+}
+
+// Auto is a local trigger preference. Neither it nor the OS service proves
+// that a driver is running or a particular edit has reached the remote.
+func (d *desktop) autoSyncStatus() (tone, string) {
+	s := d.data.Sync
+	switch {
+	case d.data.SyncErr != nil || s.Config == nil:
+		return toneUnknown, "Unavailable"
+	case s.Auto == "off":
+		return toneNeutral, "Off"
+	case s.Auto != "on":
+		return toneUnknown, "Unknown"
+	case s.Head == "":
+		return tonePending, "Awaiting publication"
+	case s.Paused:
+		return toneAttention, "On · paused"
+	case d.publicationUnknown():
+		return toneAttention, "On · check push"
+	}
+	return toneOk, "On"
+}
+
+func (d *desktop) autoSyncPanel() {
+	root, s := d.core.DataDir, d.data.Sync
+	panel(icSync, "Auto-sync", "This device only", func() { pill(d.autoSyncStatus()) }, func() {
+		body("When on, shared CLI edits start a background sync. Managed hooks wait up to 3 seconds to refresh stale context.")
+		note("Desktop edits stay queued until a sync runs. Plain context inject and Refresh read local data only.")
+		if d.loading || d.err != nil {
+			muted("Refresh the local view to check the setting.")
+		} else {
+			if s.Paused || s.Auto != "on" && s.Auto != "off" {
+				strong("Check sync status")
+				d.commandBlock(desktopCommand(root, "sync", "status"), true)
+			}
+			if s.Auto == "on" {
+				strong("Turn off automatic triggers")
+				d.commandBlock(desktopCommand(root, "sync", "auto", "off"), false)
+			} else if s.Auto == "off" && !s.Paused {
+				strong("Turn on automatic triggers")
+				d.commandBlock(desktopCommand(root, "sync", "auto", "on"), true)
 			}
 		}
-	}
+		ui.Divider()
+		ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+			strong("OS sync service").Style(style.Grow(1))
+			pill(d.serviceTone(), d.serviceLabel())
+		})
+		muted("The service polls independently. Turning off auto-sync leaves the service unchanged.")
+		if status := d.data.BackgroundSync.Status; (status == "running" || status == "installed") && !d.loading && d.err == nil {
+			strong("Remove the service separately")
+			d.commandBlock(desktopCommand(root, "sync", "uninstall-service"), false)
+		}
+		d.afterRun("Refresh after changing either setting.")
+	})
 }
 
 func (d *desktop) historyLabel() string {
@@ -406,8 +473,10 @@ func (d *desktop) reviewFirstPublication() {
 
 func (d *desktop) routineSync() {
 	card().Children(func() {
-		cardHeader(icSync, "Sync via CLI", "Run one cycle for this exact data root. A running service normally processes eligible records automatically.", nil)
-		muted(valueOr(d.waitingHold(), "The service is running. Waiting records remain queued until a confirmed commit includes them."))
+		cardHeader(icTerminal, "Sync once", "Run a single sync for this data root without changing automatic triggers.", nil)
+		if d.waitingCount() > 0 {
+			muted(valueOr(d.waitingHold(), "The service is running. Publication still needs a confirmed commit."))
+		}
 		d.commandBlock(desktopCommand(d.core.DataDir, "sync"), true)
 		d.afterRun("After it finishes, Refresh rereads the confirmed commit, journal and queue.")
 	})

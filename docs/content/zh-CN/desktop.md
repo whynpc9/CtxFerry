@@ -45,11 +45,11 @@ Home 的 **Attention** 列表按负责方分组需要决定的事项，每一项
 - **Sync：** 冲突、阻塞记录和等待发布的记录，分别打开带有相应筛选条件的 Sync → Queue。冲突不会同时计入阻塞或等待。
 - **Trust：** 已审核执行定义发生变化（`execution-definition-changed`）的 Checkout，打开该 Project 在该 Checkout 上的 Environment 标签页。
 - **Artifacts：** 上传失败的排队 Artifact，以及最近一次隐私检查未通过的报告站点。
-- **This device：** 已关闭或未在 PATH 中生效的 shim，以及不完整的 Agent 交付。
+- **This device** 按条统计待审批的命令和信任请求，点 **Approvals** 即可查看。这里也会提示已关闭或未在 PATH 中生效的 shim。
 
-Recent reports 列出最多五个报告名称的最新版本及其 Project 和页面状态。Bound Projects 显示每个 Checkout 及其变体和信任状态。This device 分别显示 catalog 兼容性、同步服务状态和最后确认的提交，不会与 Provider 或发布声明混为一谈。空 Workspace 会提供真实 `ctxferry project bind` 交接命令。
+本机尚未完成设置时，Attention 上方会出现 **Finish setting up this device**，引导你绑定 Checkout、安装 Agent 所需的文件。Recent reports 显示最多五个报告名称的最新版本。Bound Projects 列出每个 Checkout 的变体和信任状态。This device 分别显示 catalog 兼容性、自动同步和系统同步服务的状态。
 
-![Home 显示一个冲突、staging 信任变化、未生效的 shim 和不完整的 Agent 交付](../assets/desktop-home-attention.png)
+![Home 把一个待审批命令和一个待审核的信任定义计为两条请求](../assets/desktop-home-attention.png)
 
 *每个 Attention 事项都标明负责方，并打开解决它的标签页或区域。*
 
@@ -63,7 +63,7 @@ Project 页面在七个标签页上方标明其 Checkout、分支和变体。每
 - **Environment：** 基础 env 和各变体、auto-exec 规则，以及所选 Checkout 的信任。
 - **Context：** 按名称和作用域列出的文档，旁边是 `ctxferry context inject` 为此 Checkout 输出的私有 AGENTS.md overlay。
 - **Resources：** 每个 Resource 的共享服务 URI、此设备使用的端点及其来源，以及此设备的端点覆盖。应用绝不探测服务。
-- **Credentials：** SecretBinding 及其 `--from` 来源、Resource、信任模式和使用它的变体，以及此设备上独立的身份验证、条目可读性和端点检查。Secret 值绝不会进入草稿、结果或复制的命令。
+- **Credentials** 显示每个绑定的凭据条目、Resource、信任模式和使用它的变体。可在本机分别检查身份验证、条目可读性和资源端点。Secret 值绝不会进入草稿、结果或复制的命令。
 - **Runs & artifacts：** 此 Project 的运行记录和 Library；尚未采集任何内容时，提供在 Checkout 中运行的 `exec --run` 和 `artifact add` 交接命令。
 - **Skills：** Project 的已批准 pin、安装回执，以及带逐文件差异的安装、更新、回滚和恢复预览。漂移会阻止确认，直到完成协调并重新扫描。
 
@@ -75,7 +75,9 @@ Environment 显示从所选 Checkout 读取的分支，以及 `exec` 在那里�
 
 **Auto-exec 规则**（ADR 0004）选择 shim 使用 Project env 运行的命令。**Add rule…** 先由核心检查规则：一到八个词，第一个是程序名而不是路径，最多 32 条规则。审核显示哪些命令匹配、哪些不匹配，说明每个变体的定义都会改变、哪些设备在重新启用信任前会停止交付 Secret，以及本机的 shim 状态。保存后，回执单独报告 shim 刷新结果：刷新失败不会撤销规则。shim 始终指向 `ctxferry` CLI，绝不指向桌面应用。
 
-**Trust** 逐字段比较已启用的执行定义和当前定义。重新启用是终端交接：在 Checkout 中运行 `ctxferry trust preview`，然后运行 `ctxferry trust enable --preview <token>`。逐次确认的绑定提供 `ctxferry trust grant` 交接命令。
+**Trust** 逐字段比较已启用的执行定义和当前定义。在所选 Checkout 中运行 `ctxferry trust preview`，核对后再运行对应的 `ctxferry trust enable --preview <token>`。点 **Approvals** 可查看当前 Project 所有变体的请求。需要逐次确认的绑定在 Credentials 中也有 **Project approvals** 入口。点 **Show all Projects** 可清除项目筛选。
+
+把 Credentials 的 **Provider entry** 与请求或决策中记录的条目逐项核对。对于 Infisical，两处都列出后端项目、环境、路径和键名。若 Provider 已指定默认项目和环境，`CLI --from` 会省略这两项。如果当前配置会把引用解析到其他条目，界面会提示无法生成准确引用。
 
 ![Environment 显示 staging 变体、go test 规则，以及信任审查中从 debug 到 trace 的变化](../assets/desktop-environment-trust.png)
 
@@ -94,6 +96,8 @@ env 和规则与 Project 的每台设备共享。写入会在本地排队，直�
 ![Resources 显示 postgres-primary 的服务 URI 和此设备的端点覆盖](../assets/desktop-resource-endpoints.png)
 
 ![Credentials 显示 postgres-primary:password 的 Provider 引用、信任模式和使用它的 staging 变体](../assets/desktop-credential-bindings.png)
+
+如果 Provider 暂时无法连接，**Entry readable** 会显示 **Unknown**。查看界面给出的原因和尝试次数，等待约三秒再检查。
 
 ## Artifacts
 
@@ -117,20 +121,41 @@ This device 保存永不同步的内容：
 
 - **Identity：** 名称、平台和标签；更改标签前先审核。
 - **Shims** 显示 shim 是否启用、是否位于桌面应用的 PATH 中，以及每个程序及其规则。未路由到 shim 的程序会在其下方显示 PATH 修复方法和 `ctxferry shim status`。PATH 在桌面应用的环境中读取，可能与终端不同。**Turn shims off…** 打开终端交接，其中会指明要清理的 shell 配置文件。
-- **Agent delivery：** 实际找到的 CtxFerry Skill，以及每个 Agent 的指令块和会话 hook，以及添加或删除它们的 `--dry-run` 交接命令。桌面应用不写入这些文件。
+- **Agent delivery** 按 Agent 列出指令文件和会话 hook。更新过期 hook 前，先在终端执行带 `--dry-run` 的命令预览改动。在 Codex 中用 `/hooks` 检查信任状态，更新 Pi 扩展后重新加载。
+- **Approvals** 汇总待处理请求、本机决策记录，以及从终端或 Agent 应答的方式。
 - **Providers：** 命名 Provider；采用 Provider 会话前先审核。
 - **Device context** 和 **Endpoint overrides** 显示 `device` 作用域文档、旧版仅本机文档，以及此设备在已订阅 Project 中的端点覆盖。没有本机 Checkout 的已订阅 Project 也会纳入。
 - **Device Skills** 和 **Artifact cache** 显示设备级 Skill 目录，以及 Artifact 缓存的大小和 pin。
 
 ![shim 已启用但不在 PATH 中，界面显示 go 路由的修复方法及展开的关闭命令，命令中带有 shell 配置文件路径](../assets/desktop-device-shims.png)
 
+### 审核请求
+
+命令请求授权后，打开 **This device → Approvals → Pending**，点 **Refresh** 查看最近 24 小时仍未答复的请求。选择选项或复制命令都不会提交决定。请在 Agent 会话之外的独立终端执行命令，然后刷新。
+
+- **Once** 仅允许以所示参数和工作目录运行一次。**15 min** 和 **1 hour** 的授权范围更大，在相同绑定、仓库、变体和执行定义下，可在**任意目录运行任意命令**。命令授权和拒绝操作都带上请求 ID。若原请求已失效，请重新核对新请求。
+- **Persistent trust** 展示 Checkout、实际生效的环境、规则和绑定来源。先核对终端预览与所示定义，再启用信任。需要逐次确认的绑定仍需审批。
+- **Deny** 会在两分钟内拒绝相同请求。关闭页面不会记录任何决定。
+
+![待审批命令的参数、工作目录、绑定来源及带请求 ID 的终端命令](../assets/desktop-approvals.png)
+
+**Decision log** 展示本机近 30 天最新的 100 条决定。来源记录应答工具，宿主也可能自动应答。日志可能包含命令参数，不参与同步或备份。
+
+**Ways to approve** 提供终端监听器 `ctxferry trust watch`、Pi 扩展及 Claude Code 和 Codex 的可选 MCP 对话框。打开桌面应用不会启动监听器。监听器运行时，`exec` 和 shim 最多等待 60 秒。Codex 在完全访问模式下可能跳过对话框并自动批准一次执行。启用前请阅读[凭据与审批说明](credentials.md)。
+
+![终端监听器、Pi 扩展和各 Agent 的审批方式](../assets/desktop-approval-methods.png)
+
 ## Sync 和发布恢复
 
 Sync 有三个区域：
 
-- **Repository** 显示远程仓库、分支、已确认提交、历史大小、服务，以及最近的可达性/隐私检查。常规同步使用显式 `ctxferry sync` 交接命令。
+- **Repository** 显示远程仓库、分支、已确认提交、上次同步成功时间、历史大小，以及最近的可达性和隐私检查结果。**Sync once** 提供单次同步命令。
 - **Queue** 按稳定记录 ID 筛选 All、Conflicts、Blocked 和 Waiting 记录。检查修订证据、阻塞原因以及 Written / Read back / Published 状态。Conflicts 打开比较视图。
 - **Backup** 在写入前检查来源/预检证据、新的绝对目标路径、固定数据范围、可选的本地数据、明文暴露和确认声明。
+
+首次发布确认后，**Auto-sync** 会提供本机的 `ctxferry sync auto on` 或 `off` 命令。开启后，CLI 对共享记录的修改可触发后台同步，当前版本的托管 hook 最多等待三秒刷新过期上下文。桌面端的修改会排队等待下一次同步。**Refresh** 和普通的 `context inject` 只读本机数据。**OS sync service** 独立轮询，关闭自动同步不会卸载或停用系统服务。
+
+![私有仓库已确认发布，自动同步已开启，系统同步服务尚未安装](../assets/desktop-auto-sync.png)
 
 首次发布前，检查远程仓库可达且为私有，然后选择 **Review export…**。应用调用核心的真实预览操作，并显示其路径、大小和 SHA-256 摘要。另外检查原始共享文档，排除粘贴进去的 Secret。最终 `ctxferry sync init --preview <id>` 交接命令只在分支不存在时创建配置分支；已推送历史无法召回。
 
@@ -169,6 +194,7 @@ go test -tags ctxferry_test ./...
 
 ```sh
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
+python3 -B capture_approvals.py /tmp/ctxferry-approvals --revision "$(git rev-parse HEAD:cmd/ctxferry-desktop)"
 ```
 
-本页使用 Linux 和 macOS 上以合成数据采集的原生截图。Home、Environment、Resources、Credentials、Library 和 Shims 的截图在验证 PR #88 时于 macOS 上更新。场景数据和评审见[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。
+第二条命令适用于工作区与当前提交一致的情况。它使用合成数据和本地 Git 远端，采集 Home、Approvals、Agent delivery、Sync 及 Project 入口。详见[审批和同步评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md)和此前的[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。

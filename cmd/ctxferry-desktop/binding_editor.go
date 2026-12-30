@@ -115,7 +115,7 @@ func (d *desktop) saveBinding(draft *bindingDraft) {
 		}
 		s.binding = result.Binding.ID
 		s.status = nil
-		s.setReceipt(fmt.Sprintf("%s. %s → %s", state, result.Binding.Ref(), sourceURI(result.Binding, s.catalog.Providers)))
+		s.setReceipt(fmt.Sprintf("%s. %s → %s", state, result.Binding.Ref(), providerEntryText(result.Binding.ProviderProfile, result.Binding.Locator)))
 		s.ready = false
 		d.loadCredentials(project)
 	})

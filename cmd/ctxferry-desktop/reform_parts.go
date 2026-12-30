@@ -278,7 +278,12 @@ func reviewFooter[V ui.BoolValue](text, cancel, confirm string, busy V, onCancel
 func sectionPicker(selected *int, label string, sections []string, tabs bool, changed func()) {
 	sig := bindChoice(selected, changed)
 	if tabs {
-		ui.Tabs(sig, sections...).Label(label)
+		// Keep all device tabs in reach when the sidebar first expands.
+		row := ui.Tabs(sig, sections...)
+		row.Label(label).Style(s.Wrap(true))
+		for i := range sections {
+			row.Choice(i).Style(s.Padding(8, 6))
+		}
 	} else {
 		ui.Segmented(sig, sections...).Label(label)
 	}

@@ -1,0 +1,263 @@
+{
+  "implementationRevision": "2583270c8b8c4d0886cc4fb2be57785bc6a4f715",
+  "renderer": "Running MyGo native window via desktop_smoke",
+  "isolation": "Fresh HOME and data root, synthetic CLI catalog, loopback GitHub metadata, local bare remote",
+  "images": {
+    "01-home": {
+      "sha256": "1c156fe85cad268e10ea63f1cdeb0ed873e52379bdc8989ba5c28fc774e044f9",
+      "width": 2560,
+      "height": 1536,
+      "state": "Local atlas-api, one command and one definition pending, no queue"
+    },
+    "02-command": {
+      "sha256": "6c6188fe7c12640b5854a17b3d56e8c0a732f944c2ea029c27a006e8b01f96c7",
+      "width": 2560,
+      "height": 1536,
+      "state": "Base env, exact argv and directory, grant pinned to the unanswered request"
+    },
+    "03-timed": {
+      "sha256": "ac10b3a37e5742a425cd9be140bd7a095dea1b7ab0e5cf3cd43a8f1282f737b7",
+      "width": 2560,
+      "height": 1536,
+      "state": "15-minute scope exceeds a single command, no grant made"
+    },
+    "03b-deny": {
+      "sha256": "393227877307d2b37b6581646ec387c591c4c2cd02b5fedf09c6dbd7a15a66e9",
+      "width": 2560,
+      "height": 1536,
+      "state": "Deny selected for the same request, two-minute scope, no decision sent"
+    },
+    "04-review": {
+      "sha256": "ccb52b46cb5dd1a877bf15993622bdba0561881c36d5f1aa1dd9f7724e9d35c2",
+      "width": 2560,
+      "height": 1536,
+      "state": "Staging definition, never enabled, review before enabling"
+    },
+    "05-preview": {
+      "sha256": "bc3504cec7b1f039df6da39a2f780a84229077da8c5884ad11b6263b87be2f81",
+      "width": 2560,
+      "height": 1536,
+      "state": "Same review scrolled to checkout, variant, project and digest-bound enable command"
+    },
+    "06-log": {
+      "sha256": "83bb910b7843959400c7cc5e2247591bc07ad6599b82d543ea76fd9e366a8f6a",
+      "width": 2560,
+      "height": 1536,
+      "state": "One prior denial and one prior trust enable, both through the CLI"
+    },
+    "07-methods": {
+      "sha256": "63288c559a1914986a54c4f913a978c7218dddf5ecbc09bcbbb6bb6fe58c4997",
+      "width": 2560,
+      "height": 1536,
+      "state": "Pi installed, watcher and MCP handoffs only, no claim about client registration"
+    },
+    "08-delivery": {
+      "sha256": "d0f1d5141f2b3c912a85fa29afb43c19dabe51440c4578832f7ead7588609e6d",
+      "width": 2560,
+      "height": 1536,
+      "state": "Instructions installed, Pi current, Codex hook predates --auto-sync"
+    },
+    "09-sync": {
+      "sha256": "1a3f25c23d073c017f04526448a84ad7ba1f2f2a8afdfdf63c825b1230cc99e7",
+      "width": 2560,
+      "height": 1536,
+      "state": "Auto-sync on in this local catalog, no OS service installed by the fixture"
+    },
+    "10-sync-off": {
+      "sha256": "b93fe0e9a64910441d60e619f650c957ee91f17eb5aadc987acda08476fafb7a",
+      "width": 2560,
+      "height": 1536,
+      "state": "Same publication, auto-sync off after external CLI change and Refresh"
+    },
+    "11-trust": {
+      "sha256": "bc80dd6818e793a8e41435f9b5f8fdbe4f22526a62528a5772cbe00a9cfd5774",
+      "width": 2560,
+      "height": 1536,
+      "state": "Trusted base env still has a confirm-each-run binding"
+    },
+    "12-project": {
+      "sha256": "7165bea0c22fc04294d55c9f1d4024afdd0638beabf3c8b7ec8dba76e89a2318",
+      "width": 2560,
+      "height": 1536,
+      "state": "Reached from Environment with Project filter and return path"
+    },
+    "13-credentials": {
+      "sha256": "434fdb1558d4187cb6fbdc359aa55ec44d431992485c6d163412e9df022126aa",
+      "width": 2560,
+      "height": 1536,
+      "state": "Same provider entry as the request, CLI --from inherits atlas and dev, no provider access"
+    },
+    "C1-command": {
+      "sha256": "e53a408959dd9a2989850ad262dc59a7789bcb7a4d8747b0779221dae38d37e9",
+      "width": 2048,
+      "height": 1296,
+      "state": "Compact 1024x680, same two pending requests, exact run selected"
+    },
+    "C2-timed": {
+      "sha256": "84f50954ae0a771f01d1aaeaf47d5e3107472826da6672ed3132032451688673",
+      "width": 2048,
+      "height": 1296,
+      "state": "Compact, 1 hour shown with binding scope and request ID, no grant made"
+    },
+    "C3-sync": {
+      "sha256": "ea7f6ba6dea32a8355915502baed3839196aa58bc386ff9c11a33a61399d1b7c",
+      "width": 2048,
+      "height": 1296,
+      "state": "Compact, auto-sync enabled, local Git publication confirmed"
+    },
+    "C4-delivery": {
+      "sha256": "e1d3414978ee7a36594e011dc4006ae7a7cd05c97979880364005014775bcefa",
+      "width": 2048,
+      "height": 1296,
+      "state": "Compact, per-agent delivery and stale Codex hook"
+    }
+  },
+  "implementationKind": "Git tree of cmd/ctxferry-desktop",
+  "repositoryBase": "da97a640ed646cee69125bce68dd145462dbfe65",
+  "fixture": "cmd/ctxferry-desktop/capture_approvals.py",
+  "frozenManifestSha256": "426cbde25ccaecbde819cadd8bac12f636fa1cd104bf9ff56f453446ff92898d",
+  "published": {
+    "01-home": {
+      "path": "docs/content/assets/desktop-home-attention.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 43447,
+      "sha256": "2056f395b52e5952cc9513935d17119a7b0893edb97f8184d7e0c3b45933b2e9"
+    },
+    "02-command": {
+      "path": "docs/content/assets/desktop-approvals.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 61096,
+      "sha256": "19090f822cd9c392a7868d588cc8e18dfe927d4d9fa0f8dc3794261ac0b684c1"
+    },
+    "07-methods": {
+      "path": "docs/content/assets/desktop-approval-methods.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 66950,
+      "sha256": "c348331baefbc17a8745e110365808ebf30353f56b3109af1f77922792bac5c8"
+    },
+    "09-sync": {
+      "path": "docs/content/assets/desktop-auto-sync.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 62365,
+      "sha256": "9e4ee42f8a9c2b68a35803a796dda54104c09d44edb2209454d6e1f9c499713d"
+    }
+  },
+  "designs": {
+    "02-home-attention.png": "ca3f55cbee162ea87695506f29c2fc3ff374bdc070b812b2089209a98b1aa270",
+    "06-environment-trust-changed.png": "f4b57be1cc3c19222fb72af29388451d950ffdc551a46eb6e83d5a74937f161e",
+    "09-trust-handoff.png": "e93d5efccbb1ded4b445860b9b8fb78c80c092cf56d2de8626590c1344f19a61",
+    "13-credentials-checks.png": "92329caf6f0ec55fabef1332aaea7fa713b94f519af08047b6d1fb1c66ab6246",
+    "28-device-agent-delivery.png": "58ad65a7669cb70bb8a68bbae8a9134c93c7c5818a9c3ca9c3a25456a9aceba6",
+    "30-sync-repository.png": "a086dcefc396b8e01c45cae80e5a26a36fd8fbf3e4299fdd2246a125737b8284",
+    "31-queue-conflicts.png": "3765f662e730368802c095f769d4c257f092258eb3dcb06d631c1d3359d251fc",
+    "C1-compact-home.png": "6c50d20ee945ebd8ac549f04d32119ff30bbe16e357684af6086634f81536524",
+    "C4-compact-shims.png": "b62210891fea103d7ad53baf5aa795bb3802eb99ed5b37414b48835c09cc3e9a"
+  },
+  "reviewCopies": {
+    "03-timed": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/03-timed.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 63173,
+      "sha256": "9ec19f32d363ed9e9696998ac4f4f21452472fa3a78c643462e8f72f66639c88"
+    },
+    "03b-deny": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/03b-deny.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 61168,
+      "sha256": "99378cd226c5cc0d238cf96201c69601a28fef5ba6ee826da747b56ba834a0d1"
+    },
+    "04-review": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/04-review.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 68644,
+      "sha256": "c5fc27cec53c60449cd2c72dc633a8a2b36780c0629139daa60df376292afe2a"
+    },
+    "05-preview": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/05-preview.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 69897,
+      "sha256": "b388ca5c4a3f523f39e6d8cfa67bf7c6f3333f8f46df2add57a41c1e4b7f0a0e"
+    },
+    "06-log": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/06-log.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 45633,
+      "sha256": "00c39023ad9fa68ae3d0a0c3f8844a89e332a3a72398ed19c9b3cf539ddcff48"
+    },
+    "08-delivery": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/08-delivery.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 68825,
+      "sha256": "bc47ae0caf39e49e099b0dc3d85e3ebba725fa7b78b1c8dcb462f82dee07a4ad"
+    },
+    "10-sync-off": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/10-sync-off.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 62324,
+      "sha256": "6578d092acc9c3a284417c3bd187a7761b25e5e444abb3b4f2c8c77d42c0be83"
+    },
+    "11-trust": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/11-trust.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 58269,
+      "sha256": "667578521c9b9c9f8bcf0af078381c68a7f2f89971fb072d98203904c7e8d15c"
+    },
+    "12-project": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/12-project.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 62997,
+      "sha256": "edbc28ebcb6d4962f9e7c51f8b46fcef4b99f3f38a99aa3e1cd91fc6d6424d6c"
+    },
+    "13-credentials": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/13-credentials.png",
+      "width": 1280,
+      "height": 768,
+      "bytes": 46461,
+      "sha256": "0fddeafa5e1484076a216b19ac4f3380646498c3ea039f00693c1253eb020993"
+    },
+    "C1-command": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/C1-command.png",
+      "width": 1024,
+      "height": 648,
+      "bytes": 51494,
+      "sha256": "f497035d50c2c02532c906d4ff29748335d58cd5c6cc2e8736b32eb2018286e9"
+    },
+    "C2-timed": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/C2-timed.png",
+      "width": 1024,
+      "height": 648,
+      "bytes": 53671,
+      "sha256": "47c1834ab3921ca6e69a9334ee742d0e4d7d27dbbd9b5db562b528ecff1f2a74"
+    },
+    "C3-sync": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/C3-sync.png",
+      "width": 1024,
+      "height": 648,
+      "bytes": 45951,
+      "sha256": "8ff0b45871ed9cc2a5f3eb511bdd9c0de7576ad65055a7e49d5a40dc7c254473"
+    },
+    "C4-delivery": {
+      "path": "docs/development/desktop/screenshots/approvals-2583270c/C4-delivery.png",
+      "width": 1024,
+      "height": 648,
+      "bytes": 53379,
+      "sha256": "13b7c053cc8f0fb534626013cc916c4cb90f434c782e7b986c1f8288d585c290"
+    }
+  },
+  "designDirectory": "plans/desktop-reform/round-05/frames",
+  "fixtureSha256": "4ff9168cc6b261438400b90d0fd210b59d90bac2d0bafc7d2e94a6ca09604e60",
+  "desktopPatchSHA256": "0d6ee00842098182b61e3968037c73b8531e691cfd072df4f4647fc29904f087"
+}

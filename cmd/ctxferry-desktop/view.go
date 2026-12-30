@@ -151,7 +151,7 @@ func (d *desktop) topBarKey(compact bool) topBarKey {
 		hasErr:  d.err != nil,
 	}
 	if compact && ready && d.route.Page != pageOverview {
-		k.attention = len(d.attention()) + d.openSetupSteps()
+		k.attention = attentionTotal(d.attention()) + d.openSetupSteps()
 	}
 	return k
 }
@@ -170,6 +170,9 @@ func (d *desktop) pageScrollKey() string {
 		key = fmt.Sprintf("%s-%d", key, d.syncState.tab)
 	case pageArtifacts, pageDevice:
 		key = fmt.Sprintf("%s-%d", key, d.route.Section)
+		if d.route.Page == pageDevice && d.route.Section == deviceApprovals {
+			key += "-" + d.route.Filter + "-" + d.route.ProjectID
+		}
 	case pageProjects:
 		key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
 	}
@@ -477,7 +480,7 @@ func (d *desktop) topBar(compact bool) {
 		}
 		// Compact hides the rail labels: the pill counts Home's Attention
 		// items, the same list, and opens it.
-		if n := len(d.attention()) + d.openSetupSteps(); compact && d.route.Page != pageOverview && n > 0 {
+		if n := attentionTotal(d.attention()) + d.openSetupSteps(); compact && d.route.Page != pageOverview && n > 0 {
 			text := plural(n, "item needs attention", "items need attention")
 			ui.Row().Style(style.NoShrink(true), style.Gap(5), style.Padding(4, sp2+2), style.Radius(radiusPill), style.Background(tk.ConflictSoft), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("Home: " + text).OnClick(act(func() { d.navigate(desktopRoute{Page: pageOverview}) })).Children(func() {
 				ico(icAlert, 12, tk.Conflict)
@@ -638,10 +641,16 @@ func (d *desktop) waitingHold() string {
 	switch {
 	case d.publicationUnknown():
 		return "Held until the uncertain publication is reconciled."
+	case d.data.Sync.Paused:
+		return "Sync is paused. Check the repository status before retrying."
 	case d.data.LastOutcome == "offline":
 		return "Held while the remote is unreachable."
 	case d.data.Sync.Head == "" && d.data.Sync.Config != nil:
 		return "Held until the first publication."
+	case d.data.Sync.Config == nil:
+		return "Local only until a repository is configured and published."
+	case d.data.Sync.Auto == "on" && d.data.BackgroundSync.Status != "running":
+		return "Waiting for the next automatic or manual sync."
 	case d.data.BackgroundSync.Status != "running":
 		return "Held until Sync runs."
 	default:

@@ -19,7 +19,8 @@ func init() { desktopPages[pageDevice] = (*desktop).devicePage }
 var deviceSubtitles = []string{
 	"This device's identity and capability tags, and the other devices in the Workspace.",
 	"Shims let a bare command run through exec with its Project's env. Read in the desktop's environment.",
-	"How agents on this device learn about context inject: the CtxFerry Skill, instruction blocks and session hooks.",
+	"How the CtxFerry Skill, instructions and session hooks deliver context to agents.",
+	"Secret delivery requests and decisions stay on this device, outside sync and backups.",
 	"Named providers this Workspace uses. Settings only; values stay in each provider.",
 	"Context documents kept on this device only. They never sync.",
 	"Endpoints this device uses instead of a Resource's shared URI.",
@@ -43,6 +44,7 @@ type devicePage struct {
 	extrasBusy   bool
 	extrasReadID uint64
 	shimsOff     bool
+	approvals    approvalState
 }
 
 type deviceExtras struct {
@@ -75,6 +77,8 @@ func (d *desktop) enterDeviceWith(section int, refresh, refreshEvidence bool) {
 		p.extrasLoaded, p.extrasBusy = false, false
 	}
 	switch section {
+	case deviceApprovals:
+		d.enterApprovals(refresh)
 	case deviceContext, deviceOverrides:
 		if !p.extrasLoaded && !p.extrasBusy {
 			d.loadDeviceExtras()
@@ -172,6 +176,8 @@ func (d *desktop) devicePage() {
 		d.shimsView()
 	case deviceDelivery:
 		d.deliveryView()
+	case deviceApprovals:
+		d.approvalsView()
 	case deviceProviders:
 		d.providersView()
 	case deviceContext:
@@ -414,26 +420,37 @@ func (d *desktop) deliveryView() {
 	}
 	split(1, 1, func() {
 		panel(icBot, "As found on this device", active, nil, func() {
+			d.approvalMethodsLink()
 			facts(func() {
 				for _, s := range del.Skill {
-					fact(deliveryLabel("CtxFerry Skill", s.Path), func() { pill(deliveryTone(s.State), s.State) }, homePath(s.Path))
+					deliveryFile(deliveryLabel(s.Path), s)
 				}
 				for _, h := range del.Harnesses {
 					if !h.Relevant() {
 						continue
 					}
-					if i := h.Instructions; i != nil {
-						fact("Instruction block · "+h.Label, func() { pill(deliveryTone(i.State), i.State) }, homePath(i.Path))
-					}
-					if k := h.Hook; k != nil {
-						fact("Session hook · "+h.Label, func() { pill(deliveryTone(k.State), k.State) }, homePath(k.Path))
-					}
+					ui.Column().Key(h.Name).Style(style.Padding(sp2, 0), style.Gap(sp2)).Children(func() {
+						strong(h.Label)
+						if i := h.Instructions; i != nil {
+							deliveryFile("Instructions", *i)
+						}
+						if k := h.Hook; k != nil {
+							deliveryFile("Session hook", *k)
+						}
+					})
 				}
 			})
-			note("The desktop writes none of these files. Each change below is a terminal step, with --dry-run first.")
+			note("Registration does not confirm that the agent ran the hook. For Codex, check /hooks. Reload Pi after updating its extension.")
 		})
 		stack(sp3, func() {
-			add, remove := deliveryPlan(mode, presentHooks(del), waitingAgents(del, true), skillCondition(del))
+			add, remove := deviceDeliveryPlan(del)
+			panel(icSync, "Context at session start", "", nil, func() {
+				muted("Current managed hooks use context inject --auto-sync. Plain context inject stays offline. The desktop never edits agent files.")
+				linkButton("Sync settings", icArrowR).Style(style.AlignSelf(style.Start)).OnClick(act(func() {
+					d.syncState.tab = syncRepositoryTab
+					d.crossLink(desktopRoute{Page: pageSync})
+				}))
+			})
 			if foreign := foreignSkill(del); foreign != "" {
 				commands, steps := d.deliveryCommands(add)
 				d.handoffCard(handoff2{title: "Replace the other ctxferry Skill",
@@ -441,11 +458,19 @@ func (d *desktop) deliveryView() {
 					commands: commands, steps: steps, after: "Then Refresh."})
 			} else if len(add) > 0 {
 				commands, steps := d.deliveryCommands(add)
-				d.handoffCard(handoff2{title: "Add delivery", why: "Each step is optional; run its preview first. Nothing is installed silently.", commands: commands, steps: steps, after: "Then Refresh."})
+				d.handoffCard(handoff2{title: "Install or update delivery", why: "Preview each optional change before running it in your terminal.", commands: commands, steps: steps, after: "Then Refresh."})
 			}
 			commands, steps := d.deliveryCommands(remove)
-			d.handoffCard(handoff2{title: "Remove delivery", why: "The instruction blocks cannot be removed alone; uninstall removes the Skill, the blocks and the hooks.", commands: commands, steps: steps, after: "Then Refresh."})
+			d.handoffCard(handoff2{title: "Remove delivery", why: "A hook can be removed on its own. Full uninstall also removes the Skill and the instruction blocks.", commands: commands, steps: steps, after: "Then Refresh."})
 		})
+	})
+}
+
+func deliveryFile(label string, entry app.DeliveryEntry) {
+	ui.Row().Style(style.Align(style.Center), style.Gap(sp2), style.Padding(sp1, 0)).Children(func() {
+		body(label).Style(style.Width(112))
+		monoMuted(homePath(entry.Path)).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable().Tooltip(entry.Path)
+		pill(deliveryTone(entry.State), entry.State)
 	})
 }
 
@@ -637,6 +662,36 @@ type deliveryStep struct {
 	args           []string
 }
 
+// A working delivery for one agent can coexist with a pre-auto-sync hook
+// for another. Offer a targeted update even when the aggregate mode is both.
+func deviceDeliveryPlan(del app.AgentDelivery) (add, remove []deliveryStep) {
+	add, remove = deliveryPlan(deliveryMode(del), presentHooks(del), waitingAgents(del, true), skillCondition(del))
+	if foreignSkill(del) != "" {
+		return add, remove
+	}
+	includesInstructions := slices.ContainsFunc(add, func(s deliveryStep) bool {
+		return slices.Contains(s.args, "--instructions")
+	})
+	var updates []deliveryStep
+	for _, h := range del.Harnesses {
+		if !includesInstructions && h.Instructions != nil && h.Instructions.State == "stale" {
+			updates = append(updates, deliveryStep{"Preview the " + h.Label + " instruction update", "Update the " + h.Label + " instructions",
+				[]string{"skill", "bootstrap", "install", "--instructions", "--agent", h.Name}})
+		}
+		if h.Hook == nil {
+			continue
+		}
+		switch {
+		case h.Hook.State == "stale":
+			updates = append(updates, deliveryStep{"Preview the " + h.Label + " hook update", "Update the " + h.Label + " hook", []string{"hook", "install", h.Name}})
+		case h.Detected && h.Instructions == nil && h.Hook.State == "missing":
+			// Hook-only agents such as Cursor require an explicit install.
+			updates = append(updates, deliveryStep{"Preview the " + h.Label + " hook", "Install the " + h.Label + " hook", []string{"hook", "install", h.Name}})
+		}
+	}
+	return append(updates, add...), remove
+}
+
 // deliveryPlan is the terminal steps that add the missing delivery and
 // remove it, for the delivery found: the active mode, the agents whose hooks are
 // registered, those still waiting for a block, and the Skill's condition. A missing or
@@ -696,9 +751,9 @@ func (d *desktop) deliveryCommands(plan []deliveryStep) (commands, steps []strin
 
 // deliveryLabel tells apart the Skill's two places: the canonical copy in
 // ~/.agents and Claude Code's link to it.
-func deliveryLabel(item, path string) string {
+func deliveryLabel(path string) string {
 	if strings.Contains(filepath.ToSlash(path), "/.agents/") {
-		return item + " · canonical"
+		return "CtxFerry Skill"
 	}
-	return item + " · Claude Code"
+	return "Claude Code link"
 }

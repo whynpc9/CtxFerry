@@ -248,7 +248,7 @@ func TestForeignSkillNeedsAnExplicitForce(t *testing.T) {
 	requireLabels(t, window, "Replace the other ctxferry Skill",
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions", "--force", "--dry-run"),
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall", "--force", "--dry-run"))
-	forbidLabels(t, window, "Add delivery",
+	forbidLabels(t, window, "Install or update delivery",
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "install", "--instructions"),
 		"Copy command: "+desktopCommand("/data", "skill", "bootstrap", "uninstall"))
 }

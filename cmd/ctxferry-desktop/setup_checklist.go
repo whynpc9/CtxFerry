@@ -244,9 +244,9 @@ func (d *desktop) setupDeliveryHandoff() {
 		quietButton(icTerminal, "Show commands").Style(style.AlignSelf(style.Start)).OnClick(act(func() { d.overviewState.setupCommands = true }))
 		return
 	}
-	add, _ := deliveryPlan(deliveryMode(e.delivery), presentHooks(e.delivery), waitingAgents(e.delivery, true), skillCondition(e.delivery))
+	add, _ := deviceDeliveryPlan(e.delivery)
 	commands, steps := d.deliveryCommands(add)
-	muted("Choose one delivery; run its preview first. Nothing is installed silently.")
+	muted("Preview each step first. Install the Skill with instructions or hooks to finish setup.")
 	d.handoffBody(handoff2{commands: commands, steps: steps, after: "Then Refresh."})
 	quietButton(icChevD, "Hide commands").Style(style.AlignSelf(style.Start)).OnClick(act(func() {
 		// The card shrinks; bring its header back rather than leave the

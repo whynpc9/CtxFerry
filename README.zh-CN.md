@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home、Projects、Artifacts、This device 和 Sync 打开与 CLI 相同的本地 Workspace。Home 列出需要关注的事项，并打开解决它们的位置。Project 的标签页涵盖其 env 和变体、auto-exec 规则和信任、Context 和私有 AGENTS.md 叠加层、Resource、凭据、运行记录和 Artifact，以及 Skill。Artifacts 跨 Project 提供 Library、运行记录、上传、Artifact 存储和保留策略。This device 涵盖 shim、Agent 交付、Provider 和仅本机记录。Sync 显示仓库、队列和备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
+Home、Projects、Artifacts、This device 和 Sync 打开与 CLI 相同的本地 Workspace。Home 列出需要关注的事项，并打开解决它们的位置。Project 的标签页涵盖其 env 和变体、auto-exec 规则和信任、Context 和私有 AGENTS.md 叠加层、Resource、凭据、运行记录和 Artifact，以及 Skill。Artifacts 跨 Project 提供 Library、运行记录、上传、Artifact 存储和保留策略。This device 汇总 shim、Agent 交付、Provider 和本机记录。打开 **Approvals** 可审核待处理请求、复制终端命令或查看决策日志。Sync 分别展示自动同步和系统服务的状态，还可查看仓库、队列与备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
 
 ## Project 与拓扑
 

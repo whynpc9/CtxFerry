@@ -48,6 +48,20 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 			t.Errorf("credential page missing %q", label)
 		}
 	}
+	// Provider defaults change --from syntax, never the recorded entry.
+	const entry = "infisical://team · project backend · env dev · /db#DB_READER"
+	requireLabels(t, window, "Provider entry", entry, "CLI --from")
+	profile := &d.secrets.catalog.Providers[0]
+	profile.ProjectID, profile.Environment = "backend", "dev"
+	redraw(window)
+	requireLabels(t, window, entry, "infisical://team/db#DB_READER")
+	forbidLabels(t, window, "infisical://team/backend/dev/db#DB_READER")
+	profile.Environment = "prod"
+	redraw(window)
+	requireLabels(t, window, entry, "No exact reference with current provider settings")
+	forbidLabels(t, window, "infisical://team/db#DB_READER", "infisical://team/backend/dev/db#DB_READER")
+	profile.ProjectID, profile.Environment = "", ""
+	redraw(window)
 	if err := window.Click("New binding…"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,5 +95,22 @@ func TestNavigateCredentialsAndFleet(t *testing.T) {
 	redraw(window)
 	if d.route.Section != projectCredentials || d.route.ProjectID != p.ID {
 		t.Fatalf("Back did not restore Credentials: %+v", d.route)
+	}
+}
+
+func TestProviderEntryReferences(t *testing.T) {
+	profile := provider.Profile{Provider: "infisical", Name: "team"}
+	loc := provider.Locator{ProjectID: "atlas", Environment: "dev", Path: "/db#old/a b", Key: "KEY#ONE"}
+	if got := providerEntryText(profile, loc); got != "infisical://team · project atlas · env dev · /db%23old/a%20b#KEY%23ONE" {
+		t.Fatalf("ambiguous path or key: %q", got)
+	}
+	if _, ok := sourceURI(profile, loc, nil); ok {
+		t.Error("offered a CLI reference for an unknown provider")
+	}
+	profile = provider.Profile{Provider: "bitwarden", Name: "vault"}
+	loc = provider.Locator{EntryID: "0b5b1b56-6b4f-4f67-9b53-0c3c1c1d1e1f"}
+	providers := []app.ProviderEntry{{Name: "vault", NamedProvider: app.NamedProvider{Provider: "bitwarden"}}}
+	if uri, ok := sourceURI(profile, loc, providers); !ok || uri != "bitwarden://vault/"+loc.EntryID || uri != providerEntryText(profile, loc) {
+		t.Fatalf("Bitwarden reference: %q, exact=%t", uri, ok)
 	}
 }
