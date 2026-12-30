@@ -223,16 +223,64 @@ Without a token, `trust grant` requires an interactive terminal. It lists reques
 
 After `trust deny`, the same command fails with `approval-denied` for two minutes instead of asking again. If you change your mind, `trust grant <token>` or `trust enable` still works.
 
-`trust log` lists the decisions of the last 30 days, including the command line and where each came from: `cli`, `exec-prompt` for the prompt of `exec`, or `pi-ui` for Pi. A tool that runs these commands for you can name itself in `CTXFERRY_APPROVED_VIA`. The log stays on this device.
+`trust log` lists the decisions of the last 30 days, including the command line and where each came from: `cli`, `exec-prompt` for the prompt of `exec`, `watch` for `trust watch`, or `pi-ui` for Pi. A tool that runs these commands for you can name itself in `CTXFERRY_APPROVED_VIA`. The log stays on this device.
 
 Install the Pi extension with `ctxferry hook install pi`. In an interactive session, Pi checks local requests from the last two minutes. Review the directory, command, bindings and locators before approving once, for 15 minutes or for an hour. For persistent trust, review the env templates and changes. Changed definitions default to **Not now**. **Deny** and **Not now** work like `trust deny`. Escape records no decision, but Pi does not prompt for that request again for two minutes. Open `/ctxferry-approve` to inspect outstanding requests at any time.
 
+#### Answer from a second pane
+
+`ctxferry trust watch` shows each request as it arrives and answers it with one key. Leave it open next to the agent, in a second terminal or over SSH on the machine where the agent runs:
+
+```sh
+ctxferry trust watch
+tmux split-window -v -l 30% 'ctxferry trust watch'
+rex run --split=below --ratio 30 --label approvals -- ctxferry trust watch
+```
+
+In Herdr, split a pane and run `ctxferry trust watch` in it.
+
+| Key | Answer |
+| --- | --- |
+| `1` | Approve this exact command once |
+| `2`, `3` | Approve any command with the same secrets for 15 minutes or 1 hour |
+| `e`, then `y` | Enable secret delivery for the Project |
+| `n` | Deny, like `trust deny` |
+| `s` | Skip; the request stays pending |
+| `q` | Quit |
+
+While a watcher runs, `exec` and the shims wait up to 60 seconds for the answer, so an approved command continues without a retry. Without one they fail at once. If your agent's shell stops commands sooner than that, the request stays pending: approve it and let the agent run the command again. In Pi, the dialog opens only after that wait. Keys pressed before a request appears, or in the first moment after it, are ignored.
+
+The watcher rings the terminal bell. `--on-request` also runs a shell command for each new request, with the details in `CTXFERRY_REQUEST_SUMMARY`, `_KIND`, `_PROJECT`, `_TOKEN` and `_ID`:
+
+```sh
+ctxferry trust watch --on-request 'herdr notification show "Approval needed" --body "$CTXFERRY_REQUEST_SUMMARY"'
+ctxferry trust watch --on-request 'tmux display-message "CtxFerry: approval needed"'
+```
+
+The summary contains the agent's command line. Pass it only as a quoted argument, and never to a program that interprets it. `tmux display-message`, for example, runs `#(...)` in its text.
+
+#### Show requests in another tool
+
+An editor or agent environment can show the requests itself. `ctxferry trust watch --json` writes one event per line:
+
+| `type` | Meaning |
+| --- | --- |
+| `request` | A pending request, as `lease` or `review` with the fields of `trust pending --json`. It appears again when the command asks again |
+| `ready` | The requests before this one were already pending |
+| `resolved` | The request with this `token` and `requestId`, or this `preview`, is no longer pending. `decision` and `via` say how it was answered; they are missing when a grant for another command covers it, or a newer definition replaced it |
+| `ping` | Nothing changed. Stop reading and the watcher ends at the next one |
+| `error` | The stream failed and ends |
+
+Answer with `ctxferry trust grant <token> --request <requestId>`, `ctxferry trust deny` or `ctxferry trust enable --preview <token>`, outside the agent's session and with `CTXFERRY_APPROVED_VIA` set to the name of your tool. Ignore event types you do not know.
+
+#### After the answer
+
 For Infisical, `exec` checks the token locally and the actual read verifies access. Transient GET failures receive up to three attempts. If `secret-unavailable` includes `details.retryable: true`, wait about three seconds and retry once. If it still fails, ask the user to check the provider and access permissions.
 
-The agent then repeats the same command. Grants are device-local and never
+If `exec` is no longer waiting, the agent repeats the same command. Grants are device-local and never
 sync. A declined prompt reports `approval-denied`.
 
-`trust enable`, `trust grant` and `trust deny` are for a human. In a coding agent's session,
+`trust enable`, `trust grant`, `trust deny` and `trust watch` without `--json` are for a human. In a coding agent's session,
 recognized by the variables agents set such as `CLAUDECODE` and
 `CODEX_THREAD_ID`, they fail with `human-required`, and `exec` never prompts;
 run them in your own terminal. This stops an agent from approving itself by

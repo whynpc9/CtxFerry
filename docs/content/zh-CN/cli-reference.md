@@ -16,7 +16,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 
 | 参数 | 含义 |
 | --- | --- |
-| `--json` | 机器可读输出：一个 JSON 信封，`exec` 则为 JSONL 事件流。 |
+| `--json` | 机器可读输出：一个 JSON 信封，`exec` 和 `trust watch` 则为 JSONL 事件流。 |
 | `--project <slug-or-uuid>` | 显式选择 Project。这不会将当前目录绑定到该 Project。 |
 | `-h`、`--help` | 输出所选命令的帮助。 |
 
@@ -26,7 +26,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 {"schemaVersion":1,"ok":true,"data":{},"error":null}
 ```
 
-失败时包含 `ok: false`、`data: null`，以及带有稳定 `code`、人类可读 `message` 和可选结构化 `details` 的 `error`；消息也会写入标准错误。`exec --json` 改为写入执行事件，而不是该信封。
+失败时包含 `ok: false`、`data: null`，以及带有稳定 `code`、人类可读 `message` 和可选结构化 `details` 的 `error`；消息也会写入标准错误。`exec --json` 和 `trust watch --json` 改为写入事件，而不是该信封。
 
 一般退出码为：0 表示成功，1 表示应用、存储或执行控制面错误，2 表示用法错误。程序启动后，`exec` 返回子进程的退出码。
 
@@ -112,6 +112,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | `ctxferry trust pending` | — | 只读列出本机最近一天内尚未答复的命令和持久信任请求。 |
 | `ctxferry trust grant [token]` | `--ttl <duration>`、`--request <id>` | 仅限人工授权。默认绑定一次命令及目录。设定时限后，任何命令均可使用该组绑定，最长 1 小时。不带 token 时在终端选择并确认。`--request` 只接受具有该 `requestId` 的请求。 |
 | `ctxferry trust deny <token\|preview>` | `--request <id>` | 拒绝待授权的命令或持久信任请求。两分钟内相同命令会以 `approval-denied` 失败。 |
+| `ctxferry trust watch` | `--on-request <command>` | 请求到达时按一个键即可答复。运行期间，`exec` 和 shim 最多等待 60 秒。加上 `--json` 可将请求以事件流提供给其他工具。 |
 | `ctxferry trust log` | — | 列出本设备最近 30 天的审批决定及其来源。 |
 | `ctxferry shim enable` | `--profile <file>`、`--dry-run` | 为自动执行规则提到的每个程序创建 shim，并显示 PATH 行；`--profile` 将其写入 shell 配置文件的标记之间。 |
 | `ctxferry shim disable` | `--profile <file>`、`--dry-run` | 移除 shim，以及 `--profile` 中的 PATH 行。 |

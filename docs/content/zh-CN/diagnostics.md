@@ -95,10 +95,10 @@ ctxferry sync status --json
 | `invalid-template` | env 占位符未知，或指向 Resource 端点缺少的字段 | 用 `env set` 修正模板，或给 Resource 一个包含该字段的 URI |
 | `endpoint-missing` | 被渲染的 Resource 在此设备上没有端点 | 用 `resource add <name> --endpoint <uri>` 设置，或用 `resource override <name> <uri>` 设置此设备的端点 |
 | `execution-definition-changed` | env 的某个被审查字段发生变化，或升级改变了信任格式 | 运行 `trust preview`，比较列出的变化，并在此设备上启用确切的新预览 |
-| `approval-required` | 命令使用了每次运行确认的 Secret，且没有终端可以询问 | 由人运行 `trust grant <token>`，然后重复相同命令 |
+| `approval-required` | 命令使用了每次运行确认的 Secret，且没有终端可以询问 | 由人运行 `trust grant <token>`，然后重复相同命令。打开 `trust watch` 时，`exec` 会等待答复 |
 | `approval-denied` | 有人拒绝了该命令或持久信任请求：在 `exec` 的提示中拒绝，或在最近两分钟内运行了 `trust deny` | 不要重试。如需批准，由人运行 `trust grant <token>` 或 `trust enable` |
 | `approval-stale` | `--request` 指定的请求已被批准或拒绝 | 用 `trust pending` 查看当前请求 |
-| `human-required` | 在编码 Agent 的会话中运行了 `trust enable`、`trust grant` 或 `trust deny` | 在 Agent 之外、你自己的终端中运行 |
+| `human-required` | 在编码 Agent 的会话中运行了 `trust enable`、`trust grant`、`trust deny` 或 `trust watch` | 在 Agent 之外、你自己的终端中运行 |
 | `artifact add` 的 `secret-detected` | 某个文件包含令牌、私钥，或 env 文件中的凭据字段 | 移除 Secret，或对已检查的文件传入 `--accept-file <path>` |
 | `conflict` | 一条或多条记录具有保留的 base/local/remote 版本 | 按照[解决记录冲突](recovery.md#解决记录冲突)处理 |
 | `branch-exists` | 首次初始化发现同步分支已存在 | 检查并验证该 Workspace；要加入它，使用全新数据根目录，不要覆盖分支 |

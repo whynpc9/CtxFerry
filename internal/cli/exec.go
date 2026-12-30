@@ -31,7 +31,8 @@ Secret delivery requires this device to trust the Project (and variant) in this 
 (ctxferry trust preview, then ctxferry trust enable). A confirm-each-run
 binding also needs approval for each run: an interactive terminal prompts, and
 otherwise exec fails with approval-required and a token a human grants with
-ctxferry trust grant <token>. Delivered values are replaced with [REDACTED] in
+ctxferry trust grant <token>. While ctxferry trust watch runs on this device,
+exec first waits up to 60 seconds for an answer there. Delivered values are replaced with [REDACTED] in
 the output CtxFerry forwards, but the program can still read, print or
 exfiltrate them: deliver secrets only to programs you trust.
 
@@ -97,6 +98,7 @@ func execCommand(ctx context.Context, invoke invoker, project *string, jsonOutpu
 			prompt := confirm
 			if prompt == nil && !*jsonOutput && interactive(cmd) {
 				prompt = terminalConfirm(cmd.ErrOrStderr())
+				a.OnApprovalWait = waitNotice(cmd.ErrOrStderr())
 			}
 			code, err := runExec(ctx, a, cmd, *jsonOutput, plan, prompt, &capture)
 			if err == nil {
@@ -152,9 +154,9 @@ func terminalConfirm(w io.Writer) func(app.ExecConfirmation) bool {
 func renderConfirmation(p *textPage, c app.ExecConfirmation) {
 	p.line("  Command: %s", shellWords(c.Command))
 	p.line("  Directory: %s", oneLine(c.Dir))
-	p.field("  Variant", c.Variant)
+	p.field("  Variant", oneLine(c.Variant))
 	for _, b := range c.Bindings {
-		p.line("  Secret %s via %s, %s", b.Ref, providerLabel(b.ProviderProfile), locatorLabel(b.Locator))
+		p.line("  Secret %s via %s, %s", b.Ref, oneLine(providerLabel(b.ProviderProfile)), oneLine(locatorLabel(b.Locator)))
 	}
 }
 

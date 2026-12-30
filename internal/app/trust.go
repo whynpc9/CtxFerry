@@ -316,7 +316,7 @@ func requireTrust(ctx context.Context, db *sql.DB, plan ExecPlan) error {
 			return err
 		}
 		if deniedRecently(denied, now) {
-			return denialFailure("enabling secret delivery", "ctxferry trust enable"+variantFlag(current.Variant)+" --preview "+digest)
+			return reviewDenied(current)
 		}
 		if err := pruneRequests(ctx, c, now); err != nil {
 			return err
@@ -355,6 +355,10 @@ func deniedRecently(stamp string, now time.Time) bool {
 
 func denialFailure(what, approve string) error {
 	return Fail("approval-denied", what+" was denied on this device; do not retry it. To approve it after all, a human can run: "+approve)
+}
+
+func reviewDenied(r ReviewedDefinition) error {
+	return denialFailure("enabling secret delivery", "ctxferry trust enable"+variantFlag(r.Variant)+" --preview "+r.Digest())
 }
 
 // pruneRequests drops old requests, except those whose grant or denial is

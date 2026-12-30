@@ -148,15 +148,63 @@ ctxferry trust log                       # 本设备最近的审批记录
 
 执行 `trust deny` 后的两分钟内，相同命令会以 `approval-denied` 失败，不再重复询问。如果改变主意，仍可运行 `trust grant <token>` 或 `trust enable`。
 
-`trust log` 列出最近 30 天的审批决定，包括完整命令行和来源：`cli`、`exec-prompt`（`exec` 自身的提示）或 `pi-ui`（Pi）。代你运行这些命令的工具可通过 `CTXFERRY_APPROVED_VIA` 标明自己的名称。记录只保留在本设备上。
+`trust log` 列出最近 30 天的审批决定，包括完整命令行和来源：`cli`、`exec-prompt`（`exec` 自身的提示）、`watch`（`trust watch`）或 `pi-ui`（Pi）。代你运行这些命令的工具可通过 `CTXFERRY_APPROVED_VIA` 标明自己的名称。记录只保留在本设备上。
 
 安装 `ctxferry hook install pi` 后，Pi 可在交互会话中显示最近两分钟内的本机请求。核对命令、目录、绑定和定位符后再选择单次、15 分钟或 1 小时。启用持久信任时请检查 env 模板和变更，定义发生变化时默认暂不启用。选择 **Deny** 或 **Not now** 等同于 `trust deny`。按 Esc 不记录任何决定，但 Pi 在两分钟内不再为该请求弹出提示。使用 `/ctxferry-approve` 可随时查看待处理请求。
 
+#### 在另一个窗格中审批
+
+`ctxferry trust watch` 会在请求到达时显示它，按一个键即可答复。请在 Agent 旁边保持运行：可以是另一个终端，也可以通过 SSH 登录 Agent 所在的机器：
+
+```sh
+ctxferry trust watch
+tmux split-window -v -l 30% 'ctxferry trust watch'
+rex run --split=below --ratio 30 --label approvals -- ctxferry trust watch
+```
+
+在 Herdr 中，拆分一个窗格并在其中运行 `ctxferry trust watch`。
+
+| 按键 | 含义 |
+| --- | --- |
+| `1` | 仅批准这条命令运行一次 |
+| `2`、`3` | 15 分钟或 1 小时内，批准使用同一组 Secret 的任何命令 |
+| `e`，然后 `y` | 为该 Project 启用 Secret 交付 |
+| `n` | 拒绝，等同于 `trust deny` |
+| `s` | 跳过，请求保持待处理 |
+| `q` | 退出 |
+
+watch 运行期间，`exec` 和 shim 最多等待 60 秒，因此获批的命令会直接继续，无需重试。没有 watch 时，它们会立即失败。如果 Agent 的 shell 更早终止了命令，请求仍会保留：批准后让 Agent 重新运行即可。在 Pi 中，对话框要等这段等待结束后才会出现。请求出现之前以及刚出现的瞬间按下的键会被忽略。
+
+watch 会响终端铃声。`--on-request` 还会为每个新请求运行一条 shell 命令，详情位于 `CTXFERRY_REQUEST_SUMMARY`、`_KIND`、`_PROJECT`、`_TOKEN` 和 `_ID`：
+
+```sh
+ctxferry trust watch --on-request 'herdr notification show "Approval needed" --body "$CTXFERRY_REQUEST_SUMMARY"'
+ctxferry trust watch --on-request 'tmux display-message "CtxFerry: approval needed"'
+```
+
+摘要中包含 Agent 的命令行，只应作为带引号的参数传递，切勿交给会解释其内容的程序。例如，`tmux display-message` 会执行文本中的 `#(...)`。
+
+#### 在其他工具中显示请求
+
+编辑器或 Agent 环境可以自行显示请求。`ctxferry trust watch --json` 每行输出一个事件：
+
+| `type` | 含义 |
+| --- | --- |
+| `request` | 一条待处理请求，位于 `lease` 或 `review` 中，字段与 `trust pending --json` 相同。命令再次请求时会重复出现 |
+| `ready` | 在此之前的请求在启动时就已待处理 |
+| `resolved` | 具有该 `token` 和 `requestId`（或该 `preview`）的请求不再待处理。`decision` 和 `via` 说明答复方式；如果由另一条命令的授权覆盖，或被更新的定义取代，则没有这两个字段 |
+| `ping` | 没有变化。停止读取后，watch 会在下一次 ping 时结束 |
+| `error` | 事件流出错并结束 |
+
+请在 Agent 会话之外用 `ctxferry trust grant <token> --request <requestId>`、`ctxferry trust deny` 或 `ctxferry trust enable --preview <token>` 答复，并将 `CTXFERRY_APPROVED_VIA` 设为你的工具名称。请忽略未知的事件类型。
+
+#### 答复之后
+
 Infisical 的 `exec` 先在本机检查令牌，再由实际读取验证权限。临时 GET 故障最多尝试三次。若 `secret-unavailable` 带有 `details.retryable: true`，等待约三秒后重试一次。仍失败时请让用户检查服务和访问权限。
 
-之后 Agent 重复相同的命令。授权只在本设备有效，从不同步。拒绝提示会报告 `approval-denied`。
+如果 `exec` 已不再等待，Agent 会重复相同的命令。授权只在本设备有效，从不同步。拒绝提示会报告 `approval-denied`。
 
-`trust enable`、`trust grant` 和 `trust deny` 由人来执行。在编码 Agent 的会话中（通过 Agent 设置的变量识别，例如 `CLAUDECODE` 和 `CODEX_THREAD_ID`），它们都会以 `human-required` 失败，`exec` 也不会提示；请在你自己的终端中运行。这可以防止 Agent 误批准自己的请求（包括通过 `ctxferry exec`），但不是安全边界：Agent 以你的用户身份运行，可以取消设置这些变量。
+`trust enable`、`trust grant`、`trust deny` 和不带 `--json` 的 `trust watch` 由人来执行。在编码 Agent 的会话中（通过 Agent 设置的变量识别，例如 `CLAUDECODE` 和 `CODEX_THREAD_ID`），它们都会以 `human-required` 失败，`exec` 也不会提示；请在你自己的终端中运行。这可以防止 Agent 误批准自己的请求（包括通过 `ctxferry exec`），但不是安全边界：Agent 以你的用户身份运行，可以取消设置这些变量。
 
 ## 子进程收到什么
 

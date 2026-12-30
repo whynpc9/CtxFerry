@@ -297,6 +297,8 @@ Ask the agent to run the demo API check again. `ctxferry exec` stops with
 - **In other harnesses:** run `ctxferry trust grant` (or `ctxferry trust grant
   --ttl 15m`) in your own terminal to review recent pending requests
   interactively and confirm with `y`—no need to copy the 24-character token.
+  Or keep `ctxferry trust watch` open next to the agent: press `1` when the
+  request appears, and the waiting command continues by itself.
 
 Re-bind `demo-token` without `--confirm-each-run` and re-enable trust if you
 prefer persistent delivery for the rest of the tutorial:

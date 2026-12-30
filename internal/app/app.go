@@ -163,6 +163,10 @@ type App struct {
 	ShimTarget string
 	// Surface names where approval decisions come from, for the trust log.
 	Surface string
+	// ApprovalWait is how long Execute waits for a person while trust watch
+	// runs. Zero fails at once. OnApprovalWait runs when a wait begins.
+	ApprovalWait   time.Duration
+	OnApprovalWait func(time.Duration)
 	// backend replaces the Git sync remote in tests. Nil uses managed Git.
 	backend syncBackend
 }
