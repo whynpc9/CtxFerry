@@ -52,20 +52,32 @@ This replaces the constraint in #98 that an agent can never approve itself silen
 - A command that waited checks again before it runs. If its definition was replaced meanwhile, it fails with `execution-definition-changed` and does not ask about the old one.
 - A key counts only when it arrives alone and after the request has been on screen for a moment. Typing meant for another pane, pasted text and arrow keys do not answer. The watcher asks the terminal to mark pastes and also requires 100 ms of silence around a key, because the size of one read does not tell a paste from a key. Enabling persistent trust takes two different keys.
 
+### A harness's dialog asks about one command
+
+- `ctxferry mcp` is an MCP server with one tool, `request_approval`. The agent passes only a token. Everything the dialog shows comes from the catalog.
+- It serves harnesses whose dialogs were tested live, which the harness registry lists. Claude Code 2.1.358 shows every form, also without permission prompts, so it offers once, 15 minutes and 1 hour. Codex 0.180.0 may accept by itself, so it gets a form without choices, for one run. Cursor CLI declined the form without showing it and is not served.
+- T3 Code shows Claude's form as a card with only Approve and Decline. Approve picks the choice whose value reads like `once`, so that value must stay. Accepting without any choice also covers one run.
+- The dialog cannot enable persistent trust. Claude Code shows four lines of a form, each cut at the edge of the terminal, and Codex drops lines without saying so. Nobody could review a definition there.
+- For the same reason the dialog is four lines with the command last, and leaves out the middle of a command over 1000 characters, saying how much.
+- `decline` and `cancel` approve nothing and are not logged, because the host may have sent them.
+- When the request is answered somewhere else, the server withdraws the form. When the harness gives up on the tool call but leaves the form open, a late answer still counts.
+- The server speaks the MCP versions with an `initialize` handshake, `2025-06-18` and `2025-11-25`. Clients of the later stateless version fall back to it.
+
 ### Delivery
 
 1. The request record above (schema v20).
 2. `trust watch`, and the wait in `exec`.
-3. `ctxferry mcp`, one tool that asks through the harness's own dialog, for clients tested live.
+3. `ctxferry mcp`, for Claude Code and Codex. Other harnesses follow once their dialogs are tested.
 
 ## Alternatives rejected
 
 - **`PreToolUse` with `permissionDecision: "ask"`.** The hook never learns the answer, so it cannot issue a grant. Codex parses `ask` and continues the call anyway.
 - **Refusing answers a host gives automatically.** CtxFerry cannot detect them reliably, and it would stop the conversations users chose not to have interrupted.
+- **An MCP library.** One tool over a pipe needs a few message types. The Go SDK would add dependencies to the CLI for them.
 - **A daemon.** The catalog already carries requests between processes.
 
 ## Consequences
 
 - Schema v20 adds `request_id` and `denied_at` to `trust_leases`, `denied_at` to `pending_trust_reviews`, and the `trust_decisions` table. Requests pending at the upgrade receive an ID and stay valid.
 - `CTXFERRY_APPROVED_REQUESTED_AT` is gone. A Pi extension installed before this version can still grant, without pinning the request; `hook install pi` updates it.
-- An agent has the user's rights. It can unset the variables that mark its session, name any surface, or drive a terminal. As in ADR 0003, approvals are a guard rail and not a security boundary. The log makes a self-approval easier to notice.
+- An agent has the user's rights. It can unset the variables that mark its session, name any surface, drive a terminal, or start `ctxferry mcp` and answer it. As in ADR 0003, approvals are a guard rail and not a security boundary. The log makes a self-approval easier to notice.

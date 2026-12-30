@@ -66,7 +66,7 @@ Stop on a handoff error. Report its code and message, and the variant when known
 | `ambiguous-variant`, `variant-not-found` | pass `--variant <name>` with one listed by `ctxferry env list` |
 | `authentication-required` | sign in to the provider: `ctxferry provider login <name>` |
 | `trust-required`, `execution-definition-changed` | review and enable secret delivery on this device: `ctxferry trust preview`, then `ctxferry trust enable --preview <token>` |
-| `approval-required` | approve this run: `ctxferry trust grant <token>` with `error.details.token`, then retry the same command once. If they keep `ctxferry trust watch` open in another terminal, `exec` waits for them |
+| `approval-required` | approve this run. If you have the `request_approval` tool of the `ctxferry` MCP server, call it with `error.details.token`: it asks them for you. Otherwise ask them to run `ctxferry trust grant <token>`. Once approved, retry the same command once. If they keep `ctxferry trust watch` open in another terminal, `exec` waits for them |
 | `human-required` | run the command you tried in their own terminal, outside this session. Do not work around the refusal |
 | `secret-detected` | check the files in `error.details.findings`. Remove a real secret; pass `--accept-file <path>` only for a file the human confirmed |
 | `approval-denied` | nothing; the human declined it. Do not retry unless they ask |

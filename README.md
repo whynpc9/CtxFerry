@@ -213,7 +213,7 @@ ctxferry trust log                      # recent decisions and where each came f
 
 Trust records and grants stay on this device and are never synchronized or backed up.
 
-A one-run grant covers the same directory, program and arguments. In Pi, review pending commands and persistent trust requests in the dialog or with `/ctxferry-approve`.
+A one-run grant covers the same directory, program and arguments. In Pi, review pending commands and persistent trust requests in the dialog or with `/ctxferry-approve`. Claude Code and Codex can ask in their own interface once you [set up `ctxferry mcp`](docs/content/credentials.md#answer-in-claude-code-or-codex).
 
 ## Sync
 

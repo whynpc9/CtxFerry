@@ -223,9 +223,35 @@ Without a token, `trust grant` requires an interactive terminal. It lists reques
 
 After `trust deny`, the same command fails with `approval-denied` for two minutes instead of asking again. If you change your mind, `trust grant <token>` or `trust enable` still works.
 
-`trust log` lists the decisions of the last 30 days, including the command line and where each came from: `cli`, `exec-prompt` for the prompt of `exec`, `watch` for `trust watch`, or `pi-ui` for Pi. A tool that runs these commands for you can name itself in `CTXFERRY_APPROVED_VIA`. The log stays on this device.
+`trust log` lists the decisions of the last 30 days, including the command line and where each came from: `cli`, `exec-prompt` for the prompt of `exec`, `watch` for `trust watch`, `claude-code-mcp` or `codex-mcp` for the dialog of `ctxferry mcp`, or `pi-ui` for Pi. A tool that runs these commands for you can name itself in `CTXFERRY_APPROVED_VIA`. The log stays on this device.
 
 Install the Pi extension with `ctxferry hook install pi`. In an interactive session, Pi checks local requests from the last two minutes. Review the directory, command, bindings and locators before approving once, for 15 minutes or for an hour. For persistent trust, review the env templates and changes. Changed definitions default to **Not now**. **Deny** and **Not now** work like `trust deny`. Escape records no decision, but Pi does not prompt for that request again for two minutes. Open `/ctxferry-approve` to inspect outstanding requests at any time.
+
+#### Answer in Claude Code or Codex
+
+`ctxferry mcp` is an MCP server that lets the agent ask for approval in its own interface. Set it up once in each harness where you want it:
+
+```sh
+claude mcp add --scope user ctxferry -- ctxferry mcp
+codex mcp add ctxferry -- ctxferry mcp
+```
+
+When a command fails with `approval-required`, the agent calls the tool `request_approval` with the token. The dialog shows the Project, the secrets, the directory and the command, all read from CtxFerry's own record and not from the agent. After you approve, the agent runs the command again.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| You can approve | This command once, or any command with the same secrets for 15 minutes or 1 hour. Press `→` to open the choices | This command once |
+| With permission prompts turned off | You are still asked | Codex approves by itself |
+
+**The harness decides who answers.** Codex without approvals and sandbox accepts the dialog without showing it, and so does T3 Code for Codex in full access. The conversation keeps going, and each such approval covers one run of one command. `trust log` lists it as `codex-mcp`. If every run must wait for you, do not set up the server in that harness.
+
+- Claude Code first asks whether the agent may use the tool. Choose not to be asked again, or add `mcp__ctxferry__request_approval` to `permissions.allow` in `~/.claude/settings.json`.
+- The dialog cannot enable secret delivery for a Project, because it is too small to review a definition. Use `trust watch` or `trust enable`.
+- If you answer in `trust watch` or with `trust grant` first, the dialog closes by itself.
+- Declining approves nothing, but does not block the command as `trust deny` does.
+- If the harness cannot find `ctxferry`, use its full path. Codex passes few environment variables on, so if you set `CTXFERRY_DATA_DIR` or `XDG_DATA_HOME`, repeat it: `codex mcp add ctxferry --env CTXFERRY_DATA_DIR=<dir> -- ctxferry mcp`.
+
+Other harnesses are refused until their dialogs have been tested. Use `trust watch` there.
 
 #### Answer from a second pane
 

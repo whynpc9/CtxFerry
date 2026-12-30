@@ -124,7 +124,8 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `invalid-template` | An env placeholder is unknown, or names a field the Resource's endpoint lacks | Fix the template with `env set`, or give the Resource a URI with that field |
 | `endpoint-missing` | A rendered Resource has no endpoint on this device | Give it one with `resource add <name> --endpoint <uri>`, or set this device's with `resource override <name> <uri>` |
 | `execution-definition-changed` | A reviewed field of the env changed, or the trust format changed in an upgrade | Run `trust preview`, compare the named changes, and enable the exact new preview on this device |
-| `approval-required` | The command uses a confirm-each-run secret and no terminal can ask | A human runs `trust grant <token>`; then repeat the same command. With `trust watch` open, `exec` waits for the answer |
+| `approval-required` | The command uses a confirm-each-run secret and no terminal can ask | A human runs `trust grant <token>`; then repeat the same command. With `trust watch` open, `exec` waits for the answer. With [`ctxferry mcp`](credentials.md#answer-in-claude-code-or-codex) set up, the agent asks in its own interface |
+| `dialog-unavailable` from the tool `request_approval` | `ctxferry mcp` has not been tested with this harness, or the harness cannot show a form | Approve with `trust watch` or `trust grant <token>` |
 | `approval-denied` | Someone declined this command or trust review, at the prompt of `exec` or with `trust deny` in the last two minutes | Do not retry it. To approve it after all, a human runs `trust grant <token>` or `trust enable` |
 | `approval-stale` | The request passed with `--request` was already granted or denied | Review the current one with `trust pending` |
 | `human-required` | `trust enable`, `trust grant`, `trust deny` or `trust watch` ran inside a coding agent's session | Run it in your own terminal, outside the agent |

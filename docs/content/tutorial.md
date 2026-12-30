@@ -299,6 +299,8 @@ Ask the agent to run the demo API check again. `ctxferry exec` stops with
   interactively and confirm with `y`—no need to copy the 24-character token.
   Or keep `ctxferry trust watch` open next to the agent: press `1` when the
   request appears, and the waiting command continues by itself.
+  Claude Code and Codex can also ask in their own interface; see
+  [Answer in Claude Code or Codex](credentials.md#answer-in-claude-code-or-codex).
 
 Re-bind `demo-token` without `--confirm-each-run` and re-enable trust if you
 prefer persistent delivery for the rest of the tutorial:

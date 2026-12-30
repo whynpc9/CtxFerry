@@ -28,6 +28,18 @@ type harness struct {
 	// harness has no such file.
 	instructions func(home string) ([]string, error)
 	hook         *harnessHook
+	dialog       *harnessDialog
+}
+
+// harnessDialog is how a harness shows the form ctxferry mcp asks with. Only
+// harnesses tested live have one: what a form shows and who answers it
+// differs between them and with their permission mode (ADR 0007).
+type harnessDialog struct {
+	// client is the name the harness gives itself as an MCP client.
+	client string
+	// durations offers to approve for a time as well. It needs a harness that
+	// leaves such a choice to a person in every permission mode.
+	durations bool
 }
 
 // harnessHook is how a harness runs context inject at session start: an entry
@@ -66,10 +78,14 @@ func hookGroup(command, extra string) json.RawMessage {
 var harnesses = []harness{
 	{name: "claude-code", label: "Claude Code", markers: []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID"},
 		home: homeDir("CLAUDE_CONFIG_DIR", ".claude"), always: true, instructions: firstOf("CLAUDE.md"),
+		dialog: &harnessDialog{client: "claude-code", durations: true},
 		// Claude Code replaces longer hook output with a short preview.
 		hook: &harnessHook{file: "settings.json", event: "SessionStart", entry: hookGroup(hookInjectCommand, ""), limit: 10000}},
 	{name: "codex", label: "Codex", markers: []string{"CODEX_THREAD_ID"},
 		home: homeDir("CODEX_HOME", ".codex"), always: true, instructions: firstOf("AGENTS.override.md", "AGENTS.md"),
+		// Without approvals or sandbox, Codex accepts an empty form by itself
+		// and declines one with a choice.
+		dialog: &harnessDialog{client: "codex-mcp-client"},
 		// Codex shortens hook output over 2500 tokens to a preview unless the
 		// limit is 0. The overlay must arrive whole, like an AGENTS.md.
 		hook: &harnessHook{file: "hooks.json", event: "SessionStart", entry: hookGroup(hookInjectCommand, `,"additionalContextLimit":0`),
@@ -155,6 +171,18 @@ func AgentSession() string {
 		}
 	}
 	return ""
+}
+
+// ApprovalDialog reports whether ctxferry mcp may ask through the dialogs of
+// an MCP client, under which surface it logs the answers, and whether an
+// answer may approve for a time.
+func ApprovalDialog(client string) (surface string, durations, ok bool) {
+	for _, h := range harnesses {
+		if h.dialog != nil && h.dialog.client == client {
+			return h.name + "-mcp", h.dialog.durations, true
+		}
+	}
+	return "", false, false
 }
 
 // HarnessNames lists the harnesses in registry order.

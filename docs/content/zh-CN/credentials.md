@@ -148,9 +148,35 @@ ctxferry trust log                       # 本设备最近的审批记录
 
 执行 `trust deny` 后的两分钟内，相同命令会以 `approval-denied` 失败，不再重复询问。如果改变主意，仍可运行 `trust grant <token>` 或 `trust enable`。
 
-`trust log` 列出最近 30 天的审批决定，包括完整命令行和来源：`cli`、`exec-prompt`（`exec` 自身的提示）、`watch`（`trust watch`）或 `pi-ui`（Pi）。代你运行这些命令的工具可通过 `CTXFERRY_APPROVED_VIA` 标明自己的名称。记录只保留在本设备上。
+`trust log` 列出最近 30 天的审批决定，包括完整命令行和来源：`cli`、`exec-prompt`（`exec` 自身的提示）、`watch`（`trust watch`）、`claude-code-mcp` 或 `codex-mcp`（`ctxferry mcp` 的对话框），或 `pi-ui`（Pi）。代你运行这些命令的工具可通过 `CTXFERRY_APPROVED_VIA` 标明自己的名称。记录只保留在本设备上。
 
 安装 `ctxferry hook install pi` 后，Pi 可在交互会话中显示最近两分钟内的本机请求。核对命令、目录、绑定和定位符后再选择单次、15 分钟或 1 小时。启用持久信任时请检查 env 模板和变更，定义发生变化时默认暂不启用。选择 **Deny** 或 **Not now** 等同于 `trust deny`。按 Esc 不记录任何决定，但 Pi 在两分钟内不再为该请求弹出提示。使用 `/ctxferry-approve` 可随时查看待处理请求。
+
+#### 在 Claude Code 或 Codex 中审批
+
+`ctxferry mcp` 是一个 MCP 服务器，让 Agent 在自己的界面中请求审批。在每个需要它的 Harness 中设置一次：
+
+```sh
+claude mcp add --scope user ctxferry -- ctxferry mcp
+codex mcp add ctxferry -- ctxferry mcp
+```
+
+命令以 `approval-required` 失败时，Agent 会用该 token 调用工具 `request_approval`。对话框显示 Project、Secret、目录和命令，这些内容都读自 CtxFerry 自己的记录，而不是由 Agent 提供。你批准后，Agent 会重新运行该命令。
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| 可以批准 | 仅此命令一次，或在 15 分钟或 1 小时内批准使用同一组 Secret 的任何命令。按 `→` 展开选项 | 仅此命令一次 |
+| 关闭权限提示后 | 仍会询问你 | Codex 自行批准 |
+
+**由谁答复取决于 Harness。**关闭审批和沙箱的 Codex 会直接接受对话框而不显示它；T3 Code 在完全访问模式下也会这样处理 Codex 的请求。对话因此不会中断，每次这样的批准只覆盖一条命令的一次运行，`trust log` 中记为 `codex-mcp`。如果每次运行都必须等你确认，请不要在该 Harness 中设置此服务器。
+
+- Claude Code 会先询问 Agent 能否使用该工具。选择不再询问，或把 `mcp__ctxferry__request_approval` 加入 `~/.claude/settings.json` 的 `permissions.allow`。
+- 对话框不能为 Project 启用 Secret 交付，因为它太小，无法审查完整定义。请使用 `trust watch` 或 `trust enable`。
+- 如果你先在 `trust watch` 中或用 `trust grant` 答复，对话框会自动关闭。
+- 拒绝对话框不会批准任何内容，但也不会像 `trust deny` 那样阻止该命令。
+- 如果 Harness 找不到 `ctxferry`，请使用完整路径。Codex 只传递少量环境变量，因此如果你设置了 `CTXFERRY_DATA_DIR` 或 `XDG_DATA_HOME`，需要再次指定：`codex mcp add ctxferry --env CTXFERRY_DATA_DIR=<dir> -- ctxferry mcp`。
+
+其他 Harness 的对话框尚未经过测试，因此会被拒绝；请在那里使用 `trust watch`。
 
 #### 在另一个窗格中审批
 
