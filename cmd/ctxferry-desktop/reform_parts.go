@@ -69,10 +69,34 @@ func kindIcon(kind string) *ui.SVG {
 	return icPackage
 }
 
+func kindColors(kind string) (s.Color, s.Color) {
+	switch kind {
+	case "report":
+		return tk.Accent, tk.AccentSoft
+	case "result":
+		return tk.Pending, tk.PendingSoft
+	case "fixture":
+		return tk.Conflict, tk.ConflictSoft
+	default:
+		return tk.Muted, tk.UnknownSoft
+	}
+}
+
+func kindBadge(kind string, boxSize, iconSize float32) ui.Element {
+	fg, bg := kindColors(kind)
+	return ui.Box().Style(
+		s.Width(boxSize), s.Height(boxSize), s.Radius(radiusControl), s.Background(bg),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+	).Tooltip(kind).Children(func() {
+		ico(kindIcon(kind), iconSize, fg)
+	})
+}
+
 func kindTag(kind string) ui.Element {
-	return ui.Row().Style(s.Gap(4), s.Padding(1, 7, 1, 5), s.Radius(4), s.Background(tk.UnknownSoft), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-		ico(kindIcon(kind), 12, tk.Muted)
-		ui.Text(kind).Style(s.FontSize(fsMeta-0.5), s.FontWeight(520), s.TextColor(tk.Muted))
+	fg, bg := kindColors(kind)
+	return ui.Row().Style(s.Gap(4), s.Padding(1, 7, 1, 5), s.Radius(4), s.Background(bg), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		ico(kindIcon(kind), 12, fg)
+		ui.Text(kind).Style(s.FontSize(fsMeta-0.5), s.FontWeight(560), s.TextColor(fg))
 	})
 }
 

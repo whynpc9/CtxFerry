@@ -225,7 +225,7 @@ func (a App) uploadArtifact(ctx context.Context, db *sql.DB, projectID string, r
 			return "", err
 		}
 		if protected {
-			page, err := a.publishSite(ctx, db, s, row.env.ID, spec, tree)
+			page, err := a.publishSite(ctx, db, s, projectID, row.env.ID, spec, tree)
 			if err != nil {
 				return "", err
 			}
@@ -652,7 +652,7 @@ func (a App) OpenArtifact(ctx context.Context, selector, cwd, ref string, local 
 		if err != nil {
 			return out, err
 		}
-		if err := renderLocalPages(dir, tree, row.spec); err != nil {
+		if err := renderLocalPages(dir, row.env.ID, tree, row.spec, out.Artifact.Run); err != nil {
 			return out, err
 		}
 	}

@@ -23,6 +23,7 @@ type runsState struct {
 	busy            bool
 	summary         string
 	editing         string // run whose summary is being edited
+	expandCmd       bool
 	noteErr         error
 	noteDone        string
 }
@@ -122,7 +123,7 @@ func (d *desktop) runsView(embedded bool) {
 			table(cols, len(r.runs), selected, func(i int) string { return runTitle(r.runs[i]) },
 				func(i int) {
 					if !r.busy {
-						r.selected, r.editing, r.noteErr, r.noteDone = r.runs[i].ID, "", nil, ""
+						r.selected, r.editing, r.expandCmd, r.noteErr, r.noteDone = r.runs[i].ID, "", false, nil, ""
 						if !embedded {
 							d.route.RecordID = r.selected
 						}
@@ -163,7 +164,21 @@ func (d *desktop) runDetail(run app.Run) {
 				chipLocal()
 			}
 		})
-		mono(strings.Join(run.Command, " ")).Selectable()
+		cmd := strings.Join(run.Command, " ")
+		const cmdClamp = 96
+		if len(cmd) > cmdClamp || strings.Contains(cmd, "\n") {
+			if r.expandCmd {
+				mono(cmd).Selectable()
+				linkButton("Hide full command", icChevD).Style(s.AlignSelf(s.Start)).OnClick(act(func() { r.expandCmd = false }))
+			} else {
+				ui.Row().Style(s.Gap(sp2), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					cut(mono(cmd)).Style(s.Grow(1), s.MinWidth(0)).Tooltip(cmd)
+					linkButton("Full command", icChevR).Style(s.NoShrink(true)).OnClick(act(func() { r.expandCmd = true }))
+				})
+			}
+		} else {
+			mono(cmd).Selectable()
+		}
 		revision := valueOr(shortCommit(run.Revision), "Not recorded")
 		if run.Branch != "" {
 			revision += " on " + run.Branch
