@@ -8,7 +8,7 @@ title: 教程：双设备编码代理工作流
 
 在本演练中，人工在设备 A 上创建一条私有叠加层规则、一篇共享参考笔记和一个独立 API 凭据引用。随后，代理在开场自动遵守该规则，并在不接触令牌的情况下运行带凭据的检查命令。私有同步将上下文、env 和凭据引用带到设备 B；人工在设备 B 上完成本地登录与信任批准后，代理重复整套工作流。示例重点展示 **Pi**（提供会话内原生审批弹窗），并同时说明其他 Harness 的终端审批流程。
 
-![两个设备本地的 CtxFerry Workspace 通过私有 Git 仓库同步经过批准的明文记录。Checkout 路径、Provider 会话和执行信任保留在本地；凭据值在每台设备上直接来自外部 Provider。](../assets/tutorial-flow.png)
+![两个设备本地的 CtxFerry Workspace 通过私有 Git 仓库同步经过批准的明文记录。Checkout 路径、Provider 会话和执行信任保留在本地；凭据值在每台设备上直接来自外部 Provider。](../assets/tutorial-flow-zh-CN.svg)
 
 CtxFerry 同步的是**开发上下文和凭据引用**，而不是凭据值、Provider 会话、Checkout 路径或执行信任。共享 Context 在专用私有同步仓库及其历史中以明文保存。
 

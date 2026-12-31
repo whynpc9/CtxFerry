@@ -174,3 +174,37 @@ with `[REDACTED]` in the output CtxFerry forwards. The program itself can
 still read, print or send what it receives; redaction is not isolation.
 Delivering secrets also needs [execution trust](credentials.md#execution-trust),
 which is enabled per device, Project and variant.
+
+## Run go test without the exec prefix
+
+In a bound checkout, add an **auto-exec rule** to the Project and enable
+**shims** on this device. A shim is a small launcher that your shell finds
+before the real program on `PATH`.
+
+```sh
+ctxferry env auto add go test
+ctxferry shim enable
+```
+
+Run the printed `PATH` line in your shell. To keep it across sessions, add
+it to your shell profile and restart any agents that use that profile.
+Run `ctxferry shim status` in the shell that will run the tests. Look for
+`go  active` and the Project's `go test` rule.
+
+Rules sync with the Project. Each device needs its own shim setup. Adding
+or removing a rule changes what you approved for every variant. Before
+delivering secrets again, [review and enable execution trust](credentials.md#execution-trust)
+on each device for the variants you use.
+
+Now run `go test ./...`. The shim matches the program and leading arguments,
+so `go test -run TestSession ./...` also matches. With just this rule,
+`go build` and commands outside a bound checkout run unchanged.
+
+A match uses the current branch's env, approvals and output redaction.
+The shim keeps your working directory and inherits your shell environment
+after filtering known credential variables. Use explicit `ctxferry exec`
+when you need a neutral base environment.
+
+To remove this Project's rule, run `ctxferry env auto remove go test`.
+To turn off shims for all Projects on this device, run `ctxferry shim disable`
+and remove the line you added to your shell profile.

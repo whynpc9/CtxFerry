@@ -102,7 +102,9 @@ ctxferry skill bootstrap install --json
 | `~/.agents/skills/ctxferry/SKILL.md` | Codex、Cursor、Pi、Gemini CLI、OpenCode 及其他读取 `~/.agents/skills` 的代理 |
 | `~/.claude/skills/ctxferry` 或 `$CLAUDE_CONFIG_DIR/skills/ctxferry` | Claude Code；指向上述目录的相对符号链接，无法创建符号链接时为副本 |
 
-安装后请启动新的代理会话。Bootstrap 不写入任何指令文件。升级 CtxFerry 后重新运行安装即可刷新 Skill，使用 `skill bootstrap uninstall` 移除两个入口。Bootstrap 只替换或移除由它安装的 Skill；任一路径已有其他 `ctxferry` Skill 时，会以 `skill-name-collision` 停止，除非使用 `--force`。`npx skills list -g` 会列出已安装的 Skill。
+安装后请启动新的代理会话。Bootstrap 默认只打印受管指令块。只有加上 `--instructions`，它才会把该块写入代理的用户级指令文件。详见[把叠加层交付给 Agent](context.md#把叠加层交付给-agent)。
+
+升级 CtxFerry 后重新运行安装即可刷新 Skill，使用 `skill bootstrap uninstall` 移除两个入口。Bootstrap 只替换或移除由它安装的 Skill；任一路径已有其他 `ctxferry` Skill 时，会以 `skill-name-collision` 停止，除非使用 `--force`。`npx skills list -g` 会列出已安装的 Skill。
 
 如果其他代理支持读取仓库指令和运行 CLI，可以在项目的 `AGENTS.md` 中说明，需要项目上下文时，从当前检出目录运行 `ctxferry context show --json`。此方式无需配置 MCP。
 

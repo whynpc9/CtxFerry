@@ -118,3 +118,22 @@ ctxferry exec --use src=mysql-fixture:app --use dst=sakila:app -- ./migrate
 使用 `--json` 时，`exec` 写出 JSONL：一个 `start` 事件、`stdout` 和 `stderr` 事件（块不是 UTF-8 时使用 base64），以及带退出码的最终 `result`。每个事件最多 8 KiB，整个流最多 64 KiB，之后的输出标记为 `truncated`。程序启动前的失败是带有 `origin: "control-plane"` 和错误码的 `result`。
 
 在 CtxFerry 转发的输出中，每个 Secret 值以及包含 Secret 的每个渲染变量都会替换为 `[REDACTED]`。程序本身仍可读取、打印或发送它收到的内容；替换不是隔离。交付 Secret 还需要[执行信任](credentials.md#执行信任)，它按设备、Project 和变体分别启用。
+
+## 直接运行 go test，省去 exec 前缀
+
+在已绑定的检出目录中，为 Project 添加一条**自动执行规则**，然后在本机启用 **shim**。Shim 是一个小型启动器，Shell 会在 `PATH` 中先找到它，再找到真正的程序。
+
+```sh
+ctxferry env auto add go test
+ctxferry shim enable
+```
+
+在当前 Shell 中执行命令输出的那行 `PATH` 设置。要让新会话也生效，把这一行加入 Shell 配置文件，并重启使用该配置的代理。在运行测试的 Shell 中执行 `ctxferry shim status`，确认输出中有 `go  active` 和当前 Project 的 `go test` 规则。
+
+规则随 Project 同步，shim 需要在每台设备上单独启用。添加或移除规则会改变所有变体的信任审批内容。要继续交付 Secret，请在每台设备上为用到的变体[重新审核并启用执行信任](credentials.md#执行信任)。
+
+现在可以直接运行 `go test ./...`。Shim 按程序名和开头的参数匹配，所以 `go test -run TestSession ./...` 也会命中。只有这条规则时，`go build` 以及在已绑定检出目录之外运行的命令都照常执行。
+
+命中规则时，shim 使用当前分支的 env，审批和输出脱敏机制与 `exec` 相同。它保留当前工作目录，过滤已知的凭据变量后继承 Shell 环境。需要中性的基础环境时，仍可显式使用 `ctxferry exec`。
+
+运行 `ctxferry env auto remove go test` 可移除当前 Project 的这条规则。要在本机为所有 Project 停用 shim，请运行 `ctxferry shim disable`，并删除手动加入 Shell 配置文件的那一行。

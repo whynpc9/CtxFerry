@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 
-const images = import.meta.glob<string>("../../content/assets/*.png", {
+const images = import.meta.glob<string>("../../content/assets/*.{png,svg}", {
   eager: true,
-  query: "?url",
+  query: "?url&no-inline",
   import: "default",
 });
 
@@ -14,7 +14,7 @@ export function withImageUrls(get: APIRoute): APIRoute {
     if (!response.ok) return response;
     const source = await response.text();
     const body = source.replace(
-      /(!\[[^\]\n]*\]\()(?:\.\.\/)?assets\/([\w-]+\.png)\)/g,
+      /(!\[[^\]\n]*\]\()(?:\.\.\/)?assets\/([\w-]+\.(?:png|svg))\)/g,
       (match, prefix, file) => {
         const url = images["../../content/assets/" + file];
         return url
