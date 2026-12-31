@@ -1,0 +1,9 @@
+---
+interface Props {
+  text: string;
+}
+// Chinese has no spaces to wrap at, so its titles mark their phrases with "|".
+const phrases = Astro.props.text.split("|");
+---
+
+{phrases.length > 1 ? phrases.map((phrase) => <span class="phrase">{phrase}</span>) : phrases[0]}

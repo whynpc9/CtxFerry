@@ -20,7 +20,7 @@ device B, where the human establishes local login and trust before the agent
 repeats the workflow. Examples highlight **Pi** (which adds native in-session
 approval dialogs), and call out the terminal flow used by other harnesses.
 
-![Two device-local CtxFerry workspaces synchronize approved plaintext records through a private Git repository. Checkout paths, provider sessions, and execution trust stay local; credential values come directly from the external provider on each device.](assets/tutorial-flow.png)
+![Two device-local CtxFerry workspaces synchronize approved plaintext records through a private Git repository. Checkout paths, provider sessions, and execution trust stay local; credential values come directly from the external provider on each device.](assets/tutorial-flow.svg)
 
 CtxFerry synchronizes **development context and credential references**, not
 credential values, provider sessions, checkout paths or execution trust. Shared

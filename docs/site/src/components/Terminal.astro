@@ -1,0 +1,15 @@
+---
+interface Props {
+  label: string;
+  lines: readonly string[];
+}
+const { label, lines } = Astro.props;
+
+// "$ " marks a typed command and "# " a note; anything else is output.
+const kind = (line: string) =>
+  line.startsWith("$ ") ? "typed" : line.startsWith("# ") ? "remark" : "output";
+---
+
+<pre class="terminal" tabindex="0" role="region" aria-label={label}><code>{
+  lines.map((line) => <span class={kind(line)}>{line + "\n"}</span>)
+}</code></pre>

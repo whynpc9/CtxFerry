@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="532" viewBox="0 0 640 532"
+     font-family="system-ui, sans-serif" font-size="19" fill="#0c3038" text-anchor="middle" lang="zh-CN">
+  <title>atlas-api 如何在两台设备之间共享上下文</title>
+  <rect width="640" height="532" rx="20" fill="#eef5f5"/>
+  <g fill="white">
+    <rect x="24" y="24" width="592" height="124" rx="14" fill="#00505d"/>
+    <text x="320" y="59" font-size="23" font-weight="bold">私有 GitHub 仓库 · atlas-context</text>
+    <text x="320" y="92">叠加层与笔记 · atlas-rules + atlas-handoff</text>
+    <text x="320" y="121">环境变量模板与凭据引用 · demo-token</text>
+  </g>
+  <g stroke="#00505d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M164 156v40m-7-33 7-7 7 7m-14 26 7 7 7-7"/>
+    <path d="M476 156v40m-7-33 7-7 7 7m-14 26 7 7 7-7"/>
+  </g>
+  <text x="320" y="183" fill="#00505d" font-weight="bold">明文同步</text>
+  <g transform="translate(24 204)">
+    <rect width="280" height="152" rx="14" fill="#fff" stroke="#b4cccf" stroke-width="2"/>
+    <text x="140" y="37" font-size="23" font-weight="bold">设备 A</text>
+    <path d="M24 55H256" stroke="#cbdcde"/>
+    <text x="140" y="84">本机检出路径</text>
+    <text x="140" y="110">Infisical 登录会话</text>
+    <text x="140" y="136">执行信任</text>
+  </g>
+  <g transform="translate(336 204)">
+    <rect width="280" height="152" rx="14" fill="#fff" stroke="#b4cccf" stroke-width="2"/>
+    <text x="140" y="37" font-size="23" font-weight="bold">设备 B</text>
+    <path d="M24 55H256" stroke="#cbdcde"/>
+    <text x="140" y="84">本机检出路径</text>
+    <text x="140" y="110">Infisical 登录会话</text>
+    <text x="140" y="136">执行信任</text>
+  </g>
+  <g stroke="#a54121" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M164 404v-40m-7 7 7-7 7 7"/>
+    <path d="M476 404v-40m-7 7 7-7 7 7"/>
+  </g>
+  <text x="320" y="391" fill="#933819" font-weight="bold">运行时读取</text>
+  <rect x="24" y="412" width="592" height="96" rx="14" fill="#ffdfd3"/>
+  <text x="320" y="450" font-size="23" font-weight="bold">Infisical</text>
+  <text x="320" y="482">DEMO_API_TOKEN 的密钥值</text>
+</svg>
