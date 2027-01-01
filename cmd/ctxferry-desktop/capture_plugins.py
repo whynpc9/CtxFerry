@@ -277,6 +277,9 @@ def main():
         top(w)
         shot("12-share", "First share in the Workspace, acknowledgement open; source is a folder")
         w.click("CtxFerry is up to date on all my devices")
+        w.click("Read context/client.md")
+        w.scroll_to_bottom()
+        shot("12b-share-end", "The same review, scrolled to its end, acknowledged, one of its files open")
         w.click("Share plugin")
         w.label("Shared t3os")
         top(w)
@@ -293,6 +296,8 @@ def main():
         w.label("Update incident-notes from 1.2.0 to 1.3.0")
         top(w)
         shot("14-update", "An update that changes text and its condition, and adds a guide and a setting")
+        w.scroll_to_bottom()
+        shot("14b-update-end", "The same preview, scrolled to its end")
         w.click("Cancel")
 
         w.click_prefix("t3os, ")
