@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 20
+const SchemaVersion = 21
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 19 {
+	if version < 1 || version > 20 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -81,6 +81,11 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 	}
 	if version >= 19 {
 		if _, err = db.ExecContext(ctx, deviceApprovalSchema); err != nil {
+			return err
+		}
+	}
+	if version >= 20 {
+		if _, err = db.ExecContext(ctx, approvalRequestSchema); err != nil {
 			return err
 		}
 	}
@@ -177,7 +182,7 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 	for _, step := range []struct {
 		version int
 		script  string
-	}{{19, deviceApprovalSchema}, {20, approvalRequestSchema}} {
+	}{{19, deviceApprovalSchema}, {20, approvalRequestSchema}, {21, pluginSchema}} {
 		if version < step.version {
 			if err = applySchema(ctx, db, step.version, step.script); err != nil {
 				return fail(err)
@@ -248,6 +253,24 @@ CREATE TABLE trust_decisions (
  decided_at TEXT NOT NULL
 );
 PRAGMA user_version=20;`
+
+// pluginSchema adds ADR 0008: plugins with the text they carry, where each is
+// enabled, and this device's settings. None of it syncs.
+const pluginSchema = `
+CREATE TABLE plugins (
+ name TEXT PRIMARY KEY,
+ package TEXT NOT NULL,
+ files TEXT NOT NULL,
+ settings TEXT NOT NULL DEFAULT '{}',
+ muted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE plugin_scopes (
+ plugin TEXT NOT NULL REFERENCES plugins(name) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('workspace','tag','project')),
+ id TEXT NOT NULL,
+ PRIMARY KEY(plugin,kind,id)
+);
+PRAGMA user_version=21;`
 
 // migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
 func migrateV17(ctx context.Context, db *sql.DB) error {

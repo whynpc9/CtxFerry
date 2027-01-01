@@ -28,6 +28,16 @@ A context document with `overlay: true`: a private `AGENTS.md` fragment that `co
 **Context injection**
 The Markdown `context inject` renders for a directory: the visible overlay documents, then a `## CtxFerry` block of live facts. It opens the catalog read-only and never migrates it (`internal/app/context_inject.go`).
 
+**Plugin**
+A pinned package of third-party text: context fragments that `context inject` renders while the plugin is active, and guides. It holds nothing that runs and writes nothing outside the catalog (`internal/app/plugin.go`). See [ADR 0008](docs/adr/0008-plugins.md).
+_Avoid_: extension, integration.
+
+**Fragment**
+A plugin's always-on text, `context/<name>.md`, with optional conditions on device tags and settings.
+
+**Guide**
+A plugin's `skills/<name>/SKILL.md`, which agents read with `ctxferry plugin read`. Unlike a Skill install, it is never projected into an agent's directory.
+
 **Harness delivery**
 How agents receive the context injection: a managed instruction block between `<!-- ctxferry:begin -->` and `<!-- ctxferry:end -->` markers in user-level instruction files, or an opt-in session hook, extension or plugin (`internal/app/harness.go`). Neither is installed without being asked. See [ADR 0006](docs/adr/0006-harness-registry.md).
 

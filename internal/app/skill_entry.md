@@ -14,6 +14,7 @@ CtxFerry carries the user's project context and credential references outside Gi
 Run `ctxferry context inject` once at the start of work in a repository, unless its output is already in your context (a session hook may have added it). It prints Markdown:
 
 - the user's private overlay documents for this Project, its tags and all Projects. Follow them as you would the repository's `AGENTS.md`;
+- a `## Plugins` block, if the user enabled plugins. Run the `ctxferry plugin read <plugin>/<guide>` command it names when your task matches a guide;
 - a `## CtxFerry` block with the checkout, branch, this and other devices, the env `exec` delivers, linked Projects, Resources and reference documents.
 
 A context over 10,000 characters says so at its start and end. If you see only one of those notices, or a shortened preview, run the command again and read all of the output.

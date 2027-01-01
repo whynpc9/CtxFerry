@@ -10,6 +10,7 @@ export const guideGroups = [
       "docs/env-and-resources",
       "docs/credentials",
       "docs/skills-and-artifacts",
+      "docs/plugins",
     ],
   },
   {

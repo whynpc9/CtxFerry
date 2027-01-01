@@ -20,6 +20,7 @@ CtxFerry 为每台机器上的编码代理提供你的私有 `AGENTS.md` 叠加�
 - [使用 env 和 Resource 运行命令](env-and-resources.md)：以 URI 注册服务，设置 env 及其分支变体，并用 `exec` 运行命令。
 - [使用凭据引用](credentials.md)：添加 Provider，绑定保管库条目，检查 Provider 状态，并在此设备上批准执行。
 - [安装 Skill 与管理 Artifact](skills-and-artifacts.md)：预览 Skill 投影，把报告发布到你自己的站点，并在 Cloudflare R2 中记录运行、结果、trace 和 fixture。
+- [添加插件](plugins.md)：为 Agent 提供第三方指令（例如如何使用你的 T3OS 机器），并只在有用的地方启用。
 
 ### 跨设备工作
 

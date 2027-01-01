@@ -84,6 +84,8 @@ ctxferry context inject
 
 代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在此设备上每个代理的用户级指令文件中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install <agent>` 则通过 hook、扩展或插件，让代理在每个会话中自行运行它。支持的代理为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 和 `cursor`，参见[各代理支持的交付方式](docs/content/zh-CN/context.md)。CtxFerry 从不在未经请求时安装 hook。
 
+[插件](docs/content/zh-CN/plugins.md)向这份上下文加入第三方指令，例如如何使用你的 T3OS 机器。每个插件都可以在所有位置、按 Project 或按标签启用，关闭时不增加任何内容。
+
 `context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效的 env 变体、拓扑、env 和变体、其他设备，以及分页的 Resource 和文档索引。参阅 [Context 指南](docs/content/zh-CN/context.md)。
 
 ## Resource

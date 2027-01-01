@@ -115,7 +115,6 @@ func TestReadCachedArtifactContentsAndPins(t *testing.T) {
 	}
 }
 
-
 func TestReadCachedArtifactContentsPartiallyEvicted(t *testing.T) {
 	a := App{DataDir: t.TempDir()}
 	kept := []byte("# Kept\n")

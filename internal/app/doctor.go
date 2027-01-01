@@ -37,6 +37,7 @@ type DoctorReport struct {
 	BackgroundSync   DoctorCheck        `json:"backgroundSync"`
 	Resources        DoctorResources    `json:"resources"`
 	AgentDelivery    DoctorDelivery     `json:"agentDelivery"`
+	Plugins          DoctorCheck        `json:"plugins"`
 }
 
 // DoctorDelivery is whether agents on this device receive context inject.
@@ -132,6 +133,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 		BackgroundSync: a.backgroundSyncStatus(ctx),
 		Resources:      DoctorResources{DoctorCheck: unknown, Items: []DoctorResource{}},
 		AgentDelivery:  a.doctorDelivery(ctx, cwd),
+		Plugins:        unknown,
 	}
 	if r.Dependencies[0].Status == "unavailable" {
 		r.GitAuth.DoctorCheck = DoctorCheck{"unavailable", "Git was not found on PATH"}
@@ -167,6 +169,7 @@ func (a App) Doctor(ctx context.Context, selector, cwd string) DoctorReport {
 	defer db.Close()
 	r.Catalog = DoctorCheck{"available", "Read the local catalog"}
 	r.readSync(ctx, db)
+	r.Plugins = doctorPlugins(ctx, db, cwd)
 
 	if loc.Directory == "" {
 		r.DirectoryBinding.DoctorCheck = DoctorCheck{"unknown", "Current directory could not be resolved"}
