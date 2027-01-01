@@ -1,6 +1,6 @@
 # Plan: plugins for CtxFerry
 
-Status: proposed, 2027-01-01. Reviewed by GPT-6.3 Astra and Gemini 4 Neon over three rounds (rework, approve with changes, approve). The user approved it the same day and decided to treat T3OS machines as external devices, like a printer. Phases 1 and 2 are implemented; see [ADR 0008](../docs/adr/0008-plugins.md).
+Status: proposed, 2027-01-01. Reviewed by GPT-6.3 Astra and Gemini 4 Neon over three rounds (rework, approve with changes, approve). The user approved it the same day and decided to treat T3OS machines as external devices, like a printer. Phases 1 to 3 are implemented; see [ADR 0008](../docs/adr/0008-plugins.md).
 
 ## Outcome
 

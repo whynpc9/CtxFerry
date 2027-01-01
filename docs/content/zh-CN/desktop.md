@@ -131,6 +131,8 @@ Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择�
 - **Add plugin…** 和 **Check for an update** 会读取来源，并在保存任何内容之前显示全部文本或其中的变更。
 - **Share with your devices…** 和 **Remove…** 会先说明其他设备上会发生什么。Workspace 首次共享时，需要你确认所有设备上的 CtxFerry 都是最新版本；由 Agent 启动的桌面应用会拒绝首次共享。
 
+![从 atlas-api 查看 Plugins：两个插件生效，一个已静音，browser-checks 只在 atlas-web 中启用](../assets/desktop-plugins.png)
+
 ## This device
 
 This device 保存永不同步的内容：
@@ -211,6 +213,7 @@ go test -tags ctxferry_test ./...
 ```sh
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 python3 -B capture_approvals.py /tmp/ctxferry-approvals --revision "$(git rev-parse HEAD:cmd/ctxferry-desktop)"
+python3 -B capture_plugins.py /tmp/ctxferry-plugins --revision "$(git rev-parse HEAD)"
 ```
 
-第二条命令适用于工作区与当前提交一致的情况。它使用合成数据和本地 Git 远端，采集 Home、Approvals、Agent delivery、Sync 及 Project 入口。详见[审批和同步评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md)和此前的[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。
+后两条命令适用于工作区与当前提交一致的情况。第二条使用合成数据和本地 Git 远端，采集 Home、Approvals、Agent delivery、Sync 及 Project 入口；第三条采集 Plugins。详见[插件评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-plugins.md)、[审批和同步评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md)和此前的[桌面改版评审](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md)。

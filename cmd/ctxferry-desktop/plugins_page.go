@@ -608,7 +608,7 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 	locked := d.pluginsLocked() || v.Shared && d.pluginConflict(v.Name)
 	reach := "Applies to this device only, until you share the plugin."
 	if v.Shared {
-		reach = "Shared: a change here reaches every device at its next sync, except Mute."
+		reach = "Other devices get a change at their next sync, except Mute."
 	}
 	card().Children(func() {
 		cardHeaderWith(icRoute, "Where it is on", func() {

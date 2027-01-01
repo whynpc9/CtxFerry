@@ -131,6 +131,8 @@ Plugins does what [`ctxferry plugin`](plugins.md) does, except writing one.
 - **Add plugin…** and **Check for an update** read the source and show all of the text, or what changed in it, before anything is stored.
 - **Share with your devices…** and **Remove…** say first what happens on your other devices. The first share of a Workspace asks you to confirm that CtxFerry is up to date on all of them, and a desktop started by an agent refuses it.
 
+![Plugins seen from atlas-api: two plugins active, one muted, and browser-checks on for atlas-web only](assets/desktop-plugins.png)
+
 ## This device
 
 This device holds what never syncs:
@@ -211,6 +213,7 @@ The native capture scenario creates isolated data through real CLI/core operatio
 ```sh
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 python3 -B capture_approvals.py /tmp/ctxferry-approvals --revision "$(git rev-parse HEAD:cmd/ctxferry-desktop)"
+python3 -B capture_plugins.py /tmp/ctxferry-plugins --revision "$(git rev-parse HEAD)"
 ```
 
-The second command assumes a clean checkout. It captures Home, Approvals, Agent delivery, Sync and Project entry points against a synthetic catalog and a local Git remote. See the [approval and sync review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md) and the earlier [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
+The last two commands assume a clean checkout. The second captures Home, Approvals, Agent delivery, Sync and Project entry points against a synthetic catalog and a local Git remote. The third captures Plugins. See the [plugins review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-plugins.md), the [approval and sync review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md) and the earlier [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
