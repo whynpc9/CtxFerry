@@ -150,7 +150,7 @@ func (a App) UpdatePlugin(ctx context.Context, name, ref, confirm string) (Plugi
 
 func planPlugin(old *pluginContent, p pluginContent) PluginPlan {
 	plan := PluginPlan{Status: "preview", Plugin: p.PluginPackage, Files: []PluginPreviewFile{}, Unused: p.unused,
-		Characters: characters(p.render(p.Context, nil))}
+		Characters: p.mostCharacters()}
 	if plan.Unused == nil {
 		plan.Unused = []string{}
 	}

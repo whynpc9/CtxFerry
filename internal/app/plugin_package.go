@@ -332,8 +332,8 @@ func parsePlugin(pkg PluginPackage, raw rawPlugin) (pluginContent, error) {
 	out.PluginPackage, out.unused = pkg, raw.unused
 	slices.Sort(out.unused)
 	out.Digest = out.digest()
-	if size := characters(out.render(out.Context, nil)); size > PluginTextLimit {
-		return out, Fail("size-limit", fmt.Sprintf("the plugin's always-on text has %d characters; the limit is %d. Move some of it to a guide", size, PluginTextLimit))
+	if size := out.mostCharacters(); size > PluginTextLimit {
+		return out, Fail("size-limit", fmt.Sprintf("the plugin's always-on text can reach %d characters, counting %d for each setting it inserts; the limit is %d. Move some of it to a guide", size, pluginSettingLimit, PluginTextLimit))
 	}
 	return out, nil
 }
@@ -412,6 +412,17 @@ func (p pluginContent) render(fragments []PluginFragment, settings map[string]st
 		fmt.Fprintf(&b, "- Guide, `ctxferry plugin read %s/%s`: %s\n", p.Name, g.Name, oneLineText(g.Description, 200))
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// mostCharacters is the longest the always-on text can get: every fragment,
+// with the longest value in each setting. Checking this once, when the package
+// is read, means no later setting or update can push a plugin over its limit.
+func (p pluginContent) mostCharacters() int {
+	longest := map[string]string{}
+	for name := range p.Settings {
+		longest[name] = strings.Repeat("x", pluginSettingLimit)
+	}
+	return characters(p.render(p.Context, longest))
 }
 
 // matching returns the fragments whose conditions hold on this device.

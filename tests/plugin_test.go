@@ -294,6 +294,19 @@ func TestPluginRefusals(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "demo")
 	writePlugin(t, dir, "demo", strings.Repeat("x", 1500))
 	failure(t, h.Run(t, "plugin", "add", dir, "--json"), "size-limit")
+
+	// A setting counts at its longest, so no allowed value can drop the plugin.
+	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
+	for file, body := range map[string]string{
+		"plugin.json": manifest(`{"settings":{"host":{"description":"Host"}},
+			"context":[{"file":"context/all.md","when":{"settings":["host"]}}]}`),
+		"context/all.md": strings.Repeat("{{host}} ", 8),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(file)), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure(t, h.Run(t, "plugin", "add", dir, "--json"), "size-limit")
 	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
 	addPlugin(t, h, dir)
 	failure(t, h.Run(t, "plugin", "set", "demo", "other=x", "--json"), "usage")

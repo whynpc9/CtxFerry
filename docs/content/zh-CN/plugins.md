@@ -110,7 +110,7 @@ skills/<name>/SKILL.md   指南：一个 Markdown 文件，front matter 中包�
 ```
 
 - 只有清单列出的 `context/` 文件才会使用。`when` 中的条件必须全部成立：`deviceTags` 是设备的标签，包括 `<os>` 和 `<os>/<arch>`；`settings` 中的设置必须有值。
-- `{{host}}` 会插入设置的值。该文件必须在 `when` 中要求这个设置。
+- `{{host}}` 会插入设置的值。该文件必须在 `when` 中要求这个设置。每次使用按 200 个字符（设置的最大长度）计入 1,500 的上限。
 - 指南必须在一个文件内写完整，`name` 必须与目录名一致。Agent 根据 description 决定是否读取。
 - 保存的文本最多 256 KiB。含有隐藏字符的文本会被拒绝。
 

@@ -135,7 +135,8 @@ format. CtxFerry's part is under `extensions`:
 - A file in `context/` is used only if the manifest lists it. Every condition in
   `when` must hold: `deviceTags` are tags of the device, including `<os>` and
   `<os>/<arch>`, and `settings` must have a value.
-- `{{host}}` inserts a setting. The fragment must require it in `when`.
+- `{{host}}` inserts a setting. The fragment must require it in `when`. Each use
+  counts as 200 characters, the longest a setting can be, toward the 1,500.
 - A guide must be complete in its one file, and its `name` must match its
   directory. Agents decide from the description whether to read it.
 - The stored text may have 256 KiB. Hidden characters are refused.
