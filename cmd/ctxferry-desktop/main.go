@@ -46,6 +46,7 @@ type desktop struct {
 	storePage        storeState
 	retention        retentionState
 	device           devicePage
+	plugins          pluginsState
 	evidence         deviceEvidence
 
 	managementGeneration uint64
@@ -208,6 +209,7 @@ func (d *desktop) refresh() {
 				d.projects = desktopProjects{}
 				d.secrets = secretsView{}
 				d.fleet = fleetView{}
+				d.plugins = pluginsState{}
 			}
 			d.data = snapshot
 			d.dirAvailable = res.dirs

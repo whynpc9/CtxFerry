@@ -7,12 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The five primary destinations, in reading order
+// The six primary destinations, in reading order
 // (plans/desktop-information-architecture.md, "Destination map").
 const (
 	pageOverview  = "overview"
 	pageProjects  = "projects"
 	pageArtifacts = "artifacts"
+	pagePlugins   = "plugins"
 	pageDevice    = "device"
 	pageSync      = "sync"
 	pageConflict  = "conflict"
@@ -174,6 +175,8 @@ func (d *desktop) routeLabel(route desktopRoute) string {
 		return d.projectSlug(route.ProjectID) + " · " + projectTabs[min(route.Section, len(projectTabs)-1)]
 	case pageArtifacts:
 		return "Artifacts · " + artifactSections[min(route.Section, len(artifactSections)-1)]
+	case pagePlugins:
+		return "Plugins"
 	case pageDevice:
 		return "This device · " + deviceSections[min(route.Section, len(deviceSections)-1)]
 	case pageSync:
@@ -217,6 +220,14 @@ func (d *desktop) breadcrumbs() []string {
 		return crumbs
 	case pageArtifacts:
 		return []string{"Artifacts", artifactSections[min(r.Section, len(artifactSections)-1)]}
+	case pagePlugins:
+		if d.plugins.mode == pluginSource && d.plugins.updating == "" || d.plugins.mode == pluginPlan && d.plugins.plan.Before == nil {
+			return []string{"Plugins", "Add plugin"}
+		}
+		if d.plugins.name != "" {
+			return []string{"Plugins", d.plugins.name}
+		}
+		return []string{"Plugins"}
 	case pageDevice:
 		return []string{"This device", deviceSections[min(r.Section, len(deviceSections)-1)]}
 	case pageConflict:
@@ -236,6 +247,7 @@ var navItems = []navItem{
 	{pageOverview, "Home", icHome},
 	{pageProjects, "Projects", icFolder},
 	{pageArtifacts, "Artifacts", icPackage},
+	{pagePlugins, "Plugins", icPuzzle},
 	{pageDevice, "This device", icLaptop},
 	{pageSync, "Sync", icSync},
 }

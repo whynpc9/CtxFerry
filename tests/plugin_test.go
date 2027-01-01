@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -342,5 +343,96 @@ func TestShippedPlugins(t *testing.T) {
 	h.Run(t, "plugin", "set", "t3os", "hosts=box-1, box-2", "--json").Success(t)
 	if got := injected(t, h); !strings.Contains(got, "SSH names: box-1, box-2.") {
 		t.Fatal(got)
+	}
+}
+
+func TestPluginUpdateShowsConditionsAndLostSettings(t *testing.T) {
+	h := testcli.New(t, binary)
+	h.Run(t, "init", "--json").Success(t)
+	failure(t, h.Run(t, "plugin", "add", filepath.Join(t.TempDir(), "missing"), "--json"), "invalid-path")
+	dir := filepath.Join(t.TempDir(), "demo")
+	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
+	addPlugin(t, h, dir)
+	h.Run(t, "plugin", "set", "demo", "host=box-1", "--json").Success(t)
+
+	// The text stays, but now it reaches only devices with a tag.
+	writeSkillFixture(t, filepath.Join(dir, "plugin.json"), manifest(`{"context":[{"file":"context/all.md","when":{"deviceTags":["lab"]}}]}`), 0o600)
+	plan := pluginData[app.PluginPlan](t, h.Run(t, "plugin", "update", "demo", "--json"))
+	all := plan.Files[0]
+	if all.File != "context/all.md" || all.Change != "modified" || all.Diff != "" || all.Was == nil || len(all.Was.DeviceTags) != 0 || !slices.Equal(plan.Discarded, []string{"host"}) || plan.Shared {
+		t.Fatalf("%+v", plan)
+	}
+	if out := h.Run(t, "plugin", "update", "demo").Stdout; !strings.Contains(out, "Was: every session") || !strings.Contains(out, "host") {
+		t.Fatal(out)
+	}
+	// Sharing it in between changes whom the update reaches.
+	sharePlugin(t, h, "demo")
+	failure(t, h.Run(t, "plugin", "update", "demo", "--confirm", plan.Confirm, "--json"), "plugin-changed")
+	plan = pluginData[app.PluginPlan](t, h.Run(t, "plugin", "update", "demo", "--json"))
+	if !plan.Shared {
+		t.Fatal("the preview does not say that the update reaches other devices")
+	}
+	h.Run(t, "plugin", "update", "demo", "--confirm", plan.Confirm, "--json").Success(t)
+}
+
+func TestDesktopPluginWritesMatchTheReview(t *testing.T) {
+	ctx := t.Context()
+	h := testcli.New(t, binary)
+	h.Run(t, "init", "--json").Success(t)
+	h.Run(t, "project", "bind", "--json").Success(t)
+	dir := filepath.Join(t.TempDir(), "demo")
+	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
+	addPlugin(t, h, dir)
+	h.Run(t, "project", "tag", "add", "web", "--json").Success(t)
+	h.Run(t, "plugin", "enable", "demo", "--tag", "web", "--json").Success(t)
+
+	core := app.App{DataDir: h.DataDir}
+	read := func() app.DesktopPlugin {
+		t.Helper()
+		snap, err := core.ReadDesktopSnapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := core.ReadDesktopPlugins(ctx, snap.Bindings[0].ProjectID)
+		if err != nil || len(data.Plugins) != 1 {
+			t.Fatalf("%+v, %v", data, err)
+		}
+		if data.Context < data.Characters || data.Characters < data.Plugins[0].Characters && data.Plugins[0].Active {
+			t.Fatalf("the counts do not add up: %+v", data)
+		}
+		return data.Plugins[0]
+	}
+	v := read()
+	if v.Reason != app.PluginActive || len(v.Scopes) != 1 || !v.Scopes[0].Here || v.Scopes[0].Name != "tag:web" ||
+		!slices.Equal(v.Unset, []string{"host"}) || !slices.Equal(v.Applies, []bool{true, false, false}) {
+		t.Fatalf("%+v", v)
+	}
+	code := func(err error) string {
+		if err == nil {
+			return ""
+		}
+		return app.Classify(err).Code
+	}
+	h.Run(t, "plugin", "mute", "demo", "--json").Success(t)
+	if got := read().Reason; got != app.PluginMuted {
+		t.Fatal(got)
+	}
+	if changed, err := core.SetPluginScope(ctx, "demo", v.Scopes[0].Scope, false, false); err != nil || !changed || len(read().Scopes) != 0 {
+		t.Fatalf("%v, %v", changed, err)
+	}
+	// The plugin is shared after the page was read, so the write would reach
+	// more devices than the person saw.
+	sharePlugin(t, h, "demo")
+	if _, err := core.SetPluginScope(ctx, "demo", v.Scopes[0].Scope, true, false); code(err) != "plugin-changed" {
+		t.Fatal(err)
+	}
+	if _, err := core.RemoveReviewedPlugin(ctx, "demo", v.Digest, false); code(err) != "plugin-changed" {
+		t.Fatal(err)
+	}
+	if _, err := core.RemoveReviewedPlugin(ctx, "demo", "other", true); code(err) != "plugin-changed" {
+		t.Fatal(err)
+	}
+	if out, err := core.RemoveReviewedPlugin(ctx, "demo", v.Digest, true); err != nil || !out.Shared {
+		t.Fatalf("%+v, %v", out, err)
 	}
 }

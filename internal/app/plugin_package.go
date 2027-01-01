@@ -128,6 +128,8 @@ func readPlugin(ctx context.Context, source, subdir, ref string) (pluginContent,
 			return pluginContent{}, err
 		}
 		err = raw.readDirectory(filepath.Join(pkg.Source, filepath.FromSlash(subdir)))
+	} else if err != nil && filepath.IsAbs(source) {
+		return pluginContent{}, Fail("invalid-path", "there is no folder at "+source)
 	} else {
 		pkg.Git, pkg.Ref = true, ref
 		if err == nil && info.IsDir() {

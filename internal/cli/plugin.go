@@ -239,6 +239,12 @@ func renderPluginPlan(p *textPage, r app.PluginPlan) {
 	for _, name := range slices.Sorted(maps.Keys(r.Plugin.Settings)) {
 		p.line("Setting %s — %s", name, r.Plugin.Settings[name].Description)
 	}
+	if r.Shared {
+		p.line("Shared: yes, so the update reaches your other devices at their next sync")
+	}
+	if len(r.Discarded) > 0 {
+		p.line("The new version has no %s, so %s here is lost", wordSettings(r.Discarded), map[bool]string{true: "its value", false: "their values"}[len(r.Discarded) == 1])
+	}
 	if r.Status == "added" || r.Status == "updated" || r.Status == "unchanged" {
 		p.line("\nThe plugin is %s.", r.Status)
 		if r.Status == "added" {
@@ -257,6 +263,9 @@ func renderPluginPlan(p *textPage, r app.PluginPlan) {
 			heading += " " + f.Change
 		}
 		p.line("\n==== %s", heading)
+		if f.Was != nil {
+			p.line("Was: every session%s", pluginConditions(*f.Was))
+		}
 		switch {
 		case f.Change == "removed" || r.Before != nil && f.Change == "unchanged":
 		case f.Diff != "":
@@ -272,6 +281,13 @@ func renderPluginPlan(p *textPage, r app.PluginPlan) {
 			map[bool]string{true: ", …", false: ""}[len(r.Unused) > most])
 	}
 	p.line("\nNothing is stored yet. To accept exactly this, repeat the command with --confirm %s", r.Confirm)
+}
+
+func wordSettings(names []string) string {
+	if len(names) == 1 {
+		return "setting " + names[0]
+	}
+	return "settings " + strings.Join(names, ", ")
 }
 
 func quoteAll(names []string) []string {
