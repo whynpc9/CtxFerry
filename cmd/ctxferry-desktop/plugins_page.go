@@ -7,6 +7,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -214,7 +216,7 @@ func (d *desktop) refreshPlugins() {
 func (d *desktop) pluginsPage() {
 	p := &d.plugins
 	pageHeader("Plugins", "Third-party instructions for your agents. Each one is text you can turn on, off or remove.", func() {
-		if p.mode != pluginSource && p.mode != pluginPlan {
+		if p.mode == pluginDetail {
 			b := iconButton(icPlus, "Add plugin…", true)
 			legiblePrimary(b, d.pluginsLocked()).OnClick(act(func() {
 				p.leave()
@@ -343,6 +345,14 @@ func pluginStateChip(reason string) ui.Element {
 	return chip(toneNeutral, icDashed, "Off")
 }
 
+// needs names one missing setting, or counts several.
+func needs(unset []string) string {
+	if len(unset) == 1 {
+		return unset[0]
+	}
+	return fmt.Sprintf("%d settings", len(unset))
+}
+
 func characterCount(n int) string {
 	if n == 1 {
 		return "1 character"
@@ -387,7 +397,7 @@ func (d *desktop) pluginList() {
 						ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
 							pluginStateChip(v.Reason)
 							if v.Reason != app.PluginMuted && len(v.Unset) > 0 {
-								chip(toneAttention, icSliders, "Needs a setting")
+								chip(toneAttention, icSliders, "Needs "+needs(v.Unset))
 							}
 							if v.Shared {
 								chipShared()
@@ -444,7 +454,7 @@ func (d *desktop) pluginBudget() {
 func (d *desktop) pluginView(v *app.DesktopPlugin) {
 	p := &d.plugins
 	d.pluginHeader(v)
-	p.outcome(d, atPlugin)
+	p.outcome(d)
 	if n := d.pluginConflict(v.Name); n {
 		banner(toneConflict, "This plugin is in conflict", "Another device changed it too. Changes for every device wait until you resolve it. Mute and settings still work.", func() {
 			linkButton("Open the conflict", icArrowR).OnClick(act(func() {
@@ -570,14 +580,19 @@ func waitingText(unset []string, fragments []app.PluginFragment) string {
 }
 
 // switchRow is a switch with what it covers. change gets the new state.
-func switchRow(label, detail string, on, disabled bool, accessible string, change func(bool)) {
+// through names what turns the same thing on without this switch; reach says
+// whether agents get it from there.
+func switchRow(label, through string, reach tone, detail string, on, disabled bool, accessible string, change func(bool)) {
 	value := on
 	ui.Row().Key(label).Style(style.Gap(sp3), style.Padding(sp2, 0), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			strong(label)
-			if detail != "" {
-				muted(detail)
-			}
+			ui.Row().Style(style.Gap(sp2), style.Align(style.Center)).Children(func() {
+				strong(label)
+				if through != "" {
+					chip(reach, icCheckCircle, "On through "+through)
+				}
+			})
+			muted(detail)
 		})
 		ui.Switch(bindChoice(&value, func() { change(value) }), "").Label(accessible).Disabled(disabled)
 	})
@@ -595,23 +610,30 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 	if v.Shared {
 		reach = "Shared: a change here reaches every device at its next sync, except Mute."
 	}
-	panel(icRoute, "Where it is on", reach, nil, func() {
-		everywhere, hereOn := false, false
-		for _, s := range v.Scopes {
-			everywhere = everywhere || s.Kind == "workspace"
-			hereOn = hereOn || s.Kind == "project" && p.data.Project != nil && s.ID == p.data.Project.ID
+	card().Children(func() {
+		cardHeaderWith(icRoute, "Where it is on", func() {
+			if !p.receipt(d, atScopes) {
+				muted(reach)
+			}
+		}, nil)
+		if p.at == atScopes && p.actionErr != nil {
+			pluginFailure("The plugin was not changed", p.actionErr)
+		}
+		on := func(kind, id string) bool {
+			return slices.ContainsFunc(v.Scopes, func(s app.PluginScopeView) bool { return s.Kind == kind && (id == "" || s.ID == id) })
 		}
 		set := func(scope app.Scope, label string) func(bool) {
 			return func(on bool) { d.setPluginScope(v, scope, label, on) }
 		}
+		covered := toneOk
+		if v.Muted {
+			covered = toneNeutral
+		}
 		facts(func() {
-			switchRow("Everywhere", "Every Project, and directories outside one", everywhere, locked, v.Name+" everywhere", set(app.Scope{Kind: "workspace"}, "everywhere"))
-			covered := ""
-			if everywhere {
-				covered = " · already covered by Everywhere"
-			}
+			switchRow("Everywhere", "", covered, "Every Project, and directories outside one", on("workspace", ""), locked, v.Name+" everywhere", set(app.Scope{Kind: "workspace"}, "everywhere"))
 			if project := p.data.Project; project != nil {
-				switchRow(project.Slug, "This Project"+covered, hereOn, locked, v.Name+" in "+project.Slug, set(app.Scope{Kind: "project", ID: project.ID}, "in "+project.Slug))
+				through, own := p.through(v, "project", project.ID), on("project", project.ID)
+				switchRow(project.Slug, through, covered, "This Project"+without(through, own), own, locked, v.Name+" in "+project.Slug, set(app.Scope{Kind: "project", ID: project.ID}, "in "+project.Slug))
 			}
 			for _, s := range v.Scopes {
 				if s.Kind == "workspace" || s.Kind == "project" && p.data.Project != nil && s.ID == p.data.Project.ID {
@@ -625,7 +647,8 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 						detail += ", including " + p.place()
 					}
 				}
-				switchRow(name, detail+covered, true, locked, v.Name+" "+where, set(s.Scope, where))
+				through := p.through(v, s.Kind, s.ID)
+				switchRow(name, through, covered, detail+without(through, true), true, locked, v.Name+" "+where, set(s.Scope, where))
 			}
 		})
 		if choices := d.pluginScopeChoices(v); len(choices) > 0 {
@@ -652,8 +675,39 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 		}
 		ui.Divider()
 		d.muteRow(v)
-		p.outcome(d, atScopes)
 	})
+}
+
+// through names the wider place that a Project or tag gets the plugin from,
+// whatever its own switch says.
+func (p *pluginsState) through(v *app.DesktopPlugin, kind, id string) string {
+	var tags []string
+	if kind == "project" {
+		if i := slices.IndexFunc(p.data.Projects, func(project app.Project) bool { return project.ID == id }); i >= 0 {
+			tags = p.data.Projects[i].Tags
+		}
+	}
+	tag := ""
+	for _, s := range v.Scopes {
+		switch {
+		case s.Kind == "workspace":
+			return "Everywhere"
+		case s.Kind == "tag" && slices.Contains(tags, s.ID):
+			tag = "tag " + s.ID
+		}
+	}
+	return tag
+}
+
+// without says what the own switch of a covered place still decides.
+func without(through string, own bool) string {
+	switch {
+	case through == "":
+		return ""
+	case own:
+		return ". Stays on without " + through
+	}
+	return ". Goes off together with " + through
 }
 
 const pickScope = "Turn on for another Project or tag…"
@@ -695,11 +749,11 @@ func (d *desktop) setPluginScope(v *app.DesktopPlugin, scope app.Scope, where st
 		return d.core.SetPluginScope(ctx, name, scope, on, shared)
 	}, func(bool) {
 		word := "On "
-		p.doneNote = nextSession
+		p.doneNote = ""
 		if !on {
 			word = "Off "
 			if others {
-				p.doneNote = "It stays on in the other places listed. " + nextSession
+				p.doneNote = "still on in the places below"
 			}
 		}
 		p.done, p.doneSync = word+where, shared
@@ -715,15 +769,68 @@ const (
 	atSettings = "settings"
 )
 
-// outcome shows how the last change in a card went.
-func (p *pluginsState) outcome(d *desktop, at string) {
+// outcome shows how the last change of the plugin itself went.
+func (p *pluginsState) outcome(d *desktop) {
 	switch {
-	case p.at != at:
+	case p.at != atPlugin:
 	case p.actionErr != nil:
-		workMessage("The plugin was not changed", p.actionErr)
+		pluginFailure("The plugin was not changed", p.actionErr)
 	case p.done != "":
 		p.doneView(d)
 	}
+}
+
+// receipt says in one line what the last change in a card did. It takes the
+// place of a line that is there anyway, so that no control moves.
+func (p *pluginsState) receipt(d *desktop, at string) bool {
+	if p.at != at || p.done == "" {
+		return false
+	}
+	parts := []string{"new sessions see it"}
+	if p.doneNote != "" {
+		parts = []string{p.doneNote, parts[0]}
+	}
+	if p.doneSync {
+		if d.data.Sync.Config == nil {
+			parts = append(parts, "no sync repository yet")
+		} else {
+			parts = append(parts, "other devices after a sync")
+		}
+	}
+	ui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		ico(icCheckCircle, 12, tk.Ok)
+		ui.Text(p.done).Style(style.FontSize(fsMeta), style.FontWeight(620), style.TextColor(tk.Ok), style.NoShrink(true))
+		cut(muted("· " + strings.Join(parts, " · "))).Style(style.MinWidth(0))
+	})
+	return true
+}
+
+// pluginFailure is a failed read or write: the reason as a sentence, then the
+// code to look it up by.
+func pluginFailure(heading string, err error) {
+	strongC, soft := toneAttention.colors()
+	code := app.Classify(err).Code
+	text := strings.TrimSuffix(workErrorText(err), " · "+code)
+	ui.Row().Style(style.Gap(sp2+2), style.Padding(sp2+2, sp3), style.Radius(radiusControl), style.Background(soft), style.Align(style.Start)).Children(func() {
+		ico(toneAttention.icon(), 15, strongC).Style(style.Margin(1, 0, 0, 0))
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+			strong(heading).Style(style.TextColor(strongC))
+			body(sentence(text)).Selectable()
+			if code != "" {
+				monoMuted(code)
+			}
+		})
+	})
+}
+
+// sentence writes a message of the core, which starts in lower case and has
+// no full stop, as a sentence.
+func sentence(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
+	}
+	return string(unicode.ToUpper(first)) + strings.TrimSuffix(text[size:], ".") + "."
 }
 
 // doneView is the receipt of the last change.
@@ -745,12 +852,12 @@ func (p *pluginsState) doneView(d *desktop) {
 func (d *desktop) muteRow(v *app.DesktopPlugin) {
 	p := &d.plugins
 	name := v.Name
-	switchRow("Mute on this device", "Keeps it from every agent on "+valueOr(d.data.Device.Name, "this device")+", wherever it is on. Never synced", v.Muted, d.pluginsLocked(), "Mute "+name+" on this device", func(mute bool) {
+	switchRow("Mute on this device", "", toneNeutral, "Keeps it from every agent on "+valueOr(d.data.Device.Name, "this device")+", wherever it is on. Never synced", v.Muted, d.pluginsLocked(), "Mute "+name+" on this device", func(mute bool) {
 		p.at = atScopes
 		pluginWork(d, "mute", true, func(ctx context.Context) (app.PluginReceipt, error) {
 			return d.core.MutePlugin(ctx, name, mute, d.core.DataDir)
 		}, func(app.PluginReceipt) {
-			p.done, p.doneNote, p.doneSync = "Muted on this device", nextSession, false
+			p.done, p.doneNote, p.doneSync = "Muted on this device", "", false
 			if !mute {
 				p.done = "No longer muted on this device"
 			}
@@ -786,14 +893,16 @@ func (d *desktop) pluginSettings(v *app.DesktopPlugin) {
 		}
 		ui.Row().Style(style.Gap(sp3), style.Align(style.Center)).Children(func() {
 			strongC, _ := toneAttention.colors()
-			if text := waitingText(v.Unset, v.Context); text != "" {
-				body(text).Style(style.Grow(1), style.Shrink(1), style.TextColor(strongC))
-			} else {
-				ui.Spacer()
-			}
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				if text := waitingText(v.Unset, v.Context); !p.receipt(d, atSettings) && text != "" {
+					body(text).Style(style.TextColor(strongC))
+				}
+			})
 			legibleDisabled(ui.Button("Save settings"), typed(func() bool { return locked || !p.edited(v) })).OnClick(act(func() { d.savePluginSettings(v, names) }))
 		})
-		p.outcome(d, atSettings)
+		if p.at == atSettings && p.actionErr != nil {
+			pluginFailure("The settings were not saved", p.actionErr)
+		}
 	})
 }
 
@@ -818,7 +927,7 @@ func (d *desktop) savePluginSettings(v *app.DesktopPlugin, names []string) {
 	pluginWork(d, "settings", true, func(ctx context.Context) (app.PluginReceipt, error) {
 		return d.core.SetPlugin(ctx, name, pairs, d.core.DataDir)
 	}, func(app.PluginReceipt) {
-		p.done, p.doneNote, p.doneSync = "Settings saved", nextSession, false
+		p.done, p.doneNote, p.doneSync = "Settings saved", "", false
 	})
 }
 
@@ -1038,12 +1147,12 @@ func (d *desktop) pluginSourceForm() {
 		ui.Column().Style(style.Gap(sp1)).Children(func() {
 			strong("Tag or commit")
 			if p.updating == "" {
-				muted("Optional. Without one, the newest commit of the default branch is used and pinned.")
+				muted("Optional, for Git. Without one, the newest commit of the default branch is pinned. A plain folder is read as it is now.")
 			}
 			textInput(&p.ref, "plugins.ref").Placeholder("v1.2.0").Label("Tag or commit").Style(style.Width(style.Fill)).Disabled(reading)
 		})
 		if p.actionErr != nil {
-			workMessage("The plugin could not be read", p.actionErr)
+			pluginFailure("The plugin could not be read", p.actionErr)
 			if name, ok := strings.CutPrefix(app.Classify(p.actionErr).Message, "plugin "); ok && app.Classify(p.actionErr).Code == "plugin-exists" {
 				name, _, _ = strings.Cut(name, " ")
 				linkButton("Open "+name, icArrowR).Style(style.AlignSelf(style.Start)).OnClick(act(func() {
@@ -1169,7 +1278,7 @@ func (d *desktop) pluginPlanView() {
 		} else {
 			effects = append(effects, effect{toneNeutral, "Starts off", "Agents get nothing until you turn it on."})
 		}
-		effects = append(effects, effect{toneNeutral, "Cost when on", fmt.Sprintf("At most %s characters at session start. One plugin may add %s.", groupedDigits(plan.Characters), groupedDigits(app.PluginTextLimit))})
+		effects = append(effects, effect{toneNeutral, "Cost when on", fmt.Sprintf("At most %s characters at session start. The limit for a plugin is %s characters.", groupedDigits(plan.Characters), groupedDigits(app.PluginTextLimit))})
 		if len(plan.Discarded) > 0 {
 			effects = append(effects, effect{toneAttention, "Settings lost", "The new version has no " + strings.Join(plan.Discarded, ", ") + ". The value here is deleted."})
 		}
@@ -1207,7 +1316,7 @@ func (d *desktop) pluginPlanView() {
 			note("In the source but not stored or used: " + names + ".")
 		}
 		if p.actionErr != nil {
-			workMessage("Nothing was stored", p.actionErr)
+			pluginFailure("Nothing was stored", p.actionErr)
 		}
 		if p.busy == "store" {
 			confirm = "Storing…"
@@ -1346,7 +1455,7 @@ func (d *desktop) confirmPluginShare() {
 		return d.core.SharePlugin(ctx, name, confirm)
 	}, func(app.PluginShare) {
 		p.leave()
-		p.done, p.doneNote, p.doneSync = "Shared "+name, "From now on, changes to it are for every device.", true
+		p.done, p.doneNote, p.doneSync = "Shared "+name, "Turning it on or off, updating and removing it now apply to every device.", true
 	})
 }
 
@@ -1386,12 +1495,16 @@ func (d *desktop) pluginShareView() {
 		}
 		effectRows([]effect{
 			{toneNeutral, "Text", fmt.Sprintf("%s, %s, readable by anyone with access to the sync repository.", plural(len(share.Plugin.Files), "file", "files"), artifactSize(int64(size)))},
-			{toneNeutral, "Where it is on", where + ". From now on a change is for every device."},
+			{toneNeutral, "Where it is on", where + ", and the same on every device."},
 			{toneNeutral, "Source", source},
 			stays,
 			{toneAttention, "Same name elsewhere", "A device that already has its own plugin named " + share.Plugin.Name + " gets this text and these places instead. It keeps its settings and mute."},
-			{toneAttention, "No way back", "You can remove a shared plugin, but not unshare it."},
+			{toneAttention, "From now on", "Turning it on or off, updating it and removing it apply to every device. It cannot be unshared."},
 		})
+		token := share.Confirm
+		if share.First && !p.ack {
+			token = "" // The footer says what is missing instead.
+		}
 		planSection("TEXT THAT BECOMES SHARED")
 		facts(func() {
 			for _, f := range share.Plugin.Files {
@@ -1408,9 +1521,9 @@ func (d *desktop) pluginShareView() {
 			note("This Workspace has no sync repository yet. Nothing leaves this device until you set one up in Sync.")
 		}
 		if p.actionErr != nil {
-			workMessage("The plugin was not shared", p.actionErr)
+			pluginFailure("The plugin was not shared", p.actionErr)
 		}
-		d.pluginFooter(share.Confirm, "", "Share "+share.Plugin.Name, false, d.pluginsLocked() || share.First && !p.ack, d.confirmPluginShare)
+		d.pluginFooter(token, "Confirm above that your devices are up to date.", "Share "+share.Plugin.Name, false, d.pluginsLocked() || share.First && !p.ack, d.confirmPluginShare)
 	})
 }
 
@@ -1442,7 +1555,7 @@ func (d *desktop) pluginRemoveView() {
 		h2("Remove " + name)
 		where := "It is not on anywhere."
 		if len(v.Enabled) > 0 {
-			where = "It is on: " + pluginPlaces(v.Enabled) + ". Agents there stop getting it in new sessions."
+			where = "Stop getting it in new sessions. On now: " + pluginPlaces(v.Enabled) + "."
 		}
 		effects := []effect{{toneNeutral, "Agents", where}}
 		confirm := "Remove " + name
@@ -1453,7 +1566,7 @@ func (d *desktop) pluginRemoveView() {
 			}
 		}
 		if len(set) > 0 {
-			effects = append(effects, effect{toneNeutral, "Settings here", strings.Join(set, ", ") + ". Deleted with the plugin."})
+			effects = append(effects, effect{toneNeutral, "Settings here", "The value of " + strings.Join(set, " and ") + " is deleted with the plugin."})
 		}
 		if shared {
 			confirm = "Remove from all devices"
@@ -1462,7 +1575,7 @@ func (d *desktop) pluginRemoveView() {
 		effects = append(effects, effect{toneNeutral, "Files", "None. A plugin writes nothing outside CtxFerry."})
 		effectRows(effects)
 		if p.actionErr != nil {
-			workMessage("The plugin was not removed", p.actionErr)
+			pluginFailure("The plugin was not removed", p.actionErr)
 		}
 		d.pluginFooter("", "Added again, it starts off and without settings.", confirm, true, d.pluginsLocked() || shared && d.pluginConflict(name), func() {
 			pluginWork(d, "store", true, func(ctx context.Context) (app.PluginRemoval, error) {

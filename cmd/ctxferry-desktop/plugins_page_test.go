@@ -112,16 +112,16 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	requireLabels(t, w, "Text of howto", "Close howto")
 	clickDesktopControl(t, w, "Add demo")
 	const unset = "Agents do not get all.md until you set host."
-	requireLabels(t, w, "Added demo", "demo 1.0.0", "No value", "Needs a setting", unset)
+	requireLabels(t, w, "Added demo", "demo 1.0.0", "No value", "Needs host", unset)
 	if v := storedPlugin(t, d, "demo"); v.Name == "" || v.Reason != app.PluginOff {
 		t.Fatalf("%+v", v)
 	}
 
 	clickDesktopControl(t, w, "demo everywhere")
-	requireLabels(t, w, "On everywhere", "Active here", "Needs a setting")
+	requireLabels(t, w, "On everywhere", "Active here", "Needs host")
 	typeInto(t, w, "host", "https://u:p4ssw0rd@box/")
 	clickDesktopControl(t, w, "Save settings")
-	requireLabels(t, w, "The plugin was not changed")
+	requireLabels(t, w, "The settings were not saved")
 	if got := *d.plugins.values["host"]; got != "https://u:p4ssw0rd@box/" {
 		t.Fatalf("a refused value was dropped: %q", got)
 	}
@@ -135,7 +135,7 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	clickDesktopControl(t, w, "Mute demo on this device")
 	clickDesktopControl(t, w, "Save settings")
 	requireLabels(t, w, "Settings saved", "Active here")
-	forbidLabels(t, w, unset, "Needs a setting")
+	forbidLabels(t, w, unset, "Needs host")
 	if got := *d.plugins.values["host"]; got != "box-1" {
 		t.Fatalf("after saving, the field shows %q", got)
 	}
@@ -154,7 +154,7 @@ func TestPluginScopesAreSeparateSwitches(t *testing.T) {
 	d, w := pluginsDesktop(t, core)
 	clickDesktopControl(t, w, "demo in sample")
 	clickDesktopControl(t, w, "demo everywhere")
-	requireLabels(t, w, "On everywhere", "This Project · already covered by Everywhere")
+	requireLabels(t, w, "On everywhere", "On through Everywhere", "This Project. Stays on without Everywhere")
 	clickDesktopControl(t, w, "demo everywhere")
 	requireLabels(t, w, "Off everywhere", "Active here")
 	v := storedPlugin(t, d, "demo")
