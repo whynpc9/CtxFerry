@@ -110,13 +110,9 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	}
 	clickDesktopControl(t, w, "Read howto")
 	requireLabels(t, w, "Text of howto", "Close howto")
-	clickDesktopControl(t, w, "Add plugin")
-	const unset = "host has no value here. Agents do not get all.md until you set it."
+	clickDesktopControl(t, w, "Add demo")
+	const unset = "Agents do not get all.md until you set host."
 	requireLabels(t, w, "Added demo", "demo 1.0.0", "No value", "Needs a setting", unset)
-	clickDesktopControl(t, w, "Set host")
-	if !w.Focused("host") {
-		t.Fatal("Set host does not lead to the field")
-	}
 	if v := storedPlugin(t, d, "demo"); v.Name == "" || v.Reason != app.PluginOff {
 		t.Fatalf("%+v", v)
 	}
@@ -131,12 +127,12 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	}
 	typeInto(t, w, "host", "box-1")
 	// Another change rereads the page and must not take the draft along.
-	clickDesktopControl(t, w, "Use demo on this device")
+	clickDesktopControl(t, w, "Mute demo on this device")
 	requireLabels(t, w, "Muted on this device")
 	if got := *d.plugins.values["host"]; got != "box-1" {
 		t.Fatalf("the draft is now %q", got)
 	}
-	clickDesktopControl(t, w, "Use demo on this device")
+	clickDesktopControl(t, w, "Mute demo on this device")
 	clickDesktopControl(t, w, "Save settings")
 	requireLabels(t, w, "Settings saved", "Active here")
 	forbidLabels(t, w, unset, "Needs a setting")
@@ -191,12 +187,14 @@ func TestPluginUpdateAndRemoveAreReviewed(t *testing.T) {
 		t.Fatalf("Cancel stored %s", v.Version)
 	}
 	clickDesktopControl(t, w, "Check for an update")
-	clickDesktopControl(t, w, "Update plugin")
+	clickDesktopControl(t, w, "Show all of the new text of all.md")
+	requireLabels(t, w, "Text of all.md")
+	clickDesktopControl(t, w, "Update demo")
 	requireLabels(t, w, "Updated to demo 2.0.0", "demo 2.0.0")
 
 	clickDesktopControl(t, w, "Remove…")
 	requireLabels(t, w, "Remove demo", "It is not on anywhere.")
-	clickDesktopControl(t, w, "Remove plugin")
+	clickDesktopControl(t, w, "Remove demo")
 	requireLabels(t, w, "No plugins yet", "Removed demo")
 	if storedPlugin(t, d, "demo").Name != "" {
 		t.Fatal("the plugin is still stored")
@@ -214,12 +212,12 @@ func TestFirstPluginShareNeedsThePerson(t *testing.T) {
 	if b, ok := w.AccessNamed("Cancel"); !ok || b.Disabled {
 		t.Fatal("Cancel waits for the acknowledgement")
 	}
-	if b, ok := w.AccessNamed("Share plugin"); !ok || !b.Disabled {
+	if b, ok := w.AccessNamed("Share demo"); !ok || !b.Disabled {
 		t.Fatal("the first share does not wait for the acknowledgement")
 	}
 	clickDesktopControl(t, w, "CtxFerry is up to date on all my devices")
 	t.Setenv("CLAUDECODE", "1")
-	clickDesktopControl(t, w, "Share plugin")
+	clickDesktopControl(t, w, "Share demo")
 	requireLabels(t, w, "The plugin was not shared")
 	if storedPlugin(t, d, "demo").Shared {
 		t.Fatal("an agent's desktop shared the Workspace's first plugin")
@@ -272,8 +270,13 @@ func TestPluginWithoutRoomIsOnHome(t *testing.T) {
 	if v := d.plugins.selected(); !slices.Equal(v.MakeRoom, []string{"aa", "bb", "cc"}) {
 		t.Fatalf("%v", v.MakeRoom)
 	}
+	clickDesktopControl(t, w, "bb · frees 1,265")
+	requireLabels(t, w, "bb 1.0.0", "Back to dd")
+	clickDesktopControl(t, w, "bb everywhere")
+	clickDesktopControl(t, w, "Back to dd")
+	requireLabels(t, w, "dd 1.0.0", "Active here", "Back to Home")
 
 	d.navigate(desktopRoute{Page: pageProjects, ProjectID: project, Checkout: snap.Bindings[0].Path, Section: projectContext})
 	redraw(w)
-	requireLabels(t, w, "Plugins active here: aa, bb, cc.")
+	requireLabels(t, w, "Plugins active here: aa, cc, dd.")
 }

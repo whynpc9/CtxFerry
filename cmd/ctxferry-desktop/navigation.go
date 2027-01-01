@@ -176,6 +176,9 @@ func (d *desktop) routeLabel(route desktopRoute) string {
 	case pageArtifacts:
 		return "Artifacts · " + artifactSections[min(route.Section, len(artifactSections)-1)]
 	case pagePlugins:
+		if d.route.Page == pagePlugins && route.RecordID != "" {
+			return route.RecordID // from one plugin to another
+		}
 		return "Plugins"
 	case pageDevice:
 		return "This device · " + deviceSections[min(route.Section, len(deviceSections)-1)]

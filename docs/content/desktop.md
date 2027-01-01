@@ -124,8 +124,10 @@ Plugins does what [`ctxferry plugin`](plugins.md) does, except writing one.
 
 **Seen from** chooses a subscribed Project, or **Outside any Project**. The list shows each plugin's state there, and how much of the 4,096 characters the active ones use. Select a plugin to see why agents get it or not, and the exact text.
 
+- **Settings** come first, if the plugin has any. They stay on this device. A setting without a value is named with the text that waits for it.
 - **Where it is on** has a switch for everywhere, for this Project, and for each other Project or tag. A switch saves at once and applies to new sessions. Unlike `plugin disable`, it turns off only that one place. For a shared plugin, it changes every device after the next sync.
-- **On this device** mutes the plugin here and holds its settings. Neither is ever synced.
+- **Mute on this device** keeps the plugin from every agent here, wherever it is on. It is never synced.
+- A plugin with no room says how much it needs and links to those that would make room for it.
 - **Add plugin…** and **Check for an update** read the source and show all of the text, or what changed in it, before anything is stored.
 - **Share with your devices…** and **Remove…** say first what happens on your other devices. The first share of a Workspace asks you to confirm that CtxFerry is up to date on all of them, and a desktop started by an agent refuses it.
 

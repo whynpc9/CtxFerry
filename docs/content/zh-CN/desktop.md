@@ -124,8 +124,10 @@ Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择�
 
 在 **Seen from** 中选择一个已订阅的 Project，或 **Outside any Project**。列表显示每个插件在那里的状态，以及生效的插件在 4,096 个字符中占用了多少。选中一个插件，可以看到 Agent 是否收到它、原因，以及确切的文本。
 
+- **Settings** 排在最前（如果插件有设置）。设置只保存在本机。没有值的设置会标出，并说明哪些文本在等待它。
 - **Where it is on** 为所有位置、当前 Project，以及其他每个 Project 或标签各提供一个开关。开关立即保存，对新会话生效。与 `plugin disable` 不同，它只关闭对应的那一处。对于共享的插件，更改会在下次同步后作用于每台设备。
-- **On this device** 用于在本机静音插件并保存其设置。两者都不会同步。
+- **Mute on this device** 让本机上的所有 Agent 都收不到该插件，无论它在哪里启用。静音状态不会同步。
+- 放不下的插件会说明它需要多少字符，并链接到关闭后能腾出空间的插件。
 - **Add plugin…** 和 **Check for an update** 会读取来源，并在保存任何内容之前显示全部文本或其中的变更。
 - **Share with your devices…** 和 **Remove…** 会先说明其他设备上会发生什么。Workspace 首次共享时，需要你确认所有设备上的 CtxFerry 都是最新版本；由 Agent 启动的桌面应用会拒绝首次共享。
 
