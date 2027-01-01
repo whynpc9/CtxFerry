@@ -132,7 +132,6 @@ func TestLibraryRouteRevealsNamedArtifact(t *testing.T) {
 	}
 }
 
-
 func TestLibrarySearchSortPinDateAndLatestOnly(t *testing.T) {
 	now := time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
 	mk := func(id, name, kind, summary, created string, bytes int64, runLabel string) app.Artifact {
@@ -257,7 +256,6 @@ func TestInspectorShowsVersionHistoryAndCachedPreview(t *testing.T) {
 	}
 }
 
-
 func TestInspectorPartiallyCachedFilesAndPinErrorRollback(t *testing.T) {
 	item := app.Artifact{
 		ID: "44444444-aaaa", ProjectID: "p1", State: "stored", URL: "https://reports.example.com/r/44444444/index.html",
@@ -299,7 +297,6 @@ func TestInspectorPartiallyCachedFilesAndPinErrorRollback(t *testing.T) {
 		t.Fatal("failed pin write did not record actionErr")
 	}
 }
-
 
 func TestPinToggleCoalescesOverlappingWrites(t *testing.T) {
 	core := app.App{DataDir: t.TempDir()}
