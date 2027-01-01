@@ -161,6 +161,55 @@ func TestSharedPluginReachesAnotherDevice(t *testing.T) {
 	settled(t, a, b)
 }
 
+// One device removes an enabled plugin while the other updates it and enables
+// it somewhere new. Either side can be chosen.
+func TestSharedPluginRemovalConflict(t *testing.T) {
+	a, b, _ := syncedPair(t)
+	dir := filepath.Join(t.TempDir(), "demo")
+	resolveLocal := func(h *testcli.Harness) {
+		t.Helper()
+		var conflicts []app.ConflictInfo
+		status := h.Run(t, "sync", "status", "--json").Success(t)
+		if err := json.Unmarshal(status.Data["conflicts"], &conflicts); err != nil || len(conflicts) != 1 {
+			t.Fatalf("%s %v", status.Data["conflicts"], err)
+		}
+		h.Run(t, "sync", "resolve", conflicts[0].ID, "--if-conflict", conflicts[0].ConflictID, "--take", "local", "--json").Success(t)
+	}
+	for _, removal := range []bool{true, false} {
+		writePlugin(t, dir, "demo", "BEFORE")
+		addPlugin(t, a, dir)
+		a.Run(t, "plugin", "enable", "demo", "--tag", "go", "--json").Success(t)
+		a.Run(t, "plugin", "enable", "demo", "--tag", "web", "--json").Success(t)
+		sharePlugin(t, a, "demo")
+		syncAll(t, a, b)
+
+		b.Run(t, "plugin", "remove", "demo", "--json").Success(t)
+		writePlugin(t, dir, "demo", "AFTER")
+		plan := pluginData[app.PluginPlan](t, a.Run(t, "plugin", "update", "demo", "--json"))
+		a.Run(t, "plugin", "update", "demo", "--confirm", plan.Confirm, "--json").Success(t)
+		a.Run(t, "plugin", "enable", "demo", "--tag", "new", "--json").Success(t)
+		if removal {
+			syncAll(t, a, b)
+			resolveLocal(b)
+			syncAll(t, b, a)
+			if len(plugins(t, a))+len(plugins(t, b)) != 0 {
+				t.Fatal("the chosen removal did not apply")
+			}
+		} else {
+			syncAll(t, b, a)
+			resolveLocal(a)
+			syncAll(t, a, b)
+			for _, h := range []*testcli.Harness{a, b} {
+				v := pluginData[app.PluginDetail](t, h.Run(t, "plugin", "show", "demo", "--json"))
+				if !strings.Contains(v.Text, "AFTER") || !slices.Equal(v.Enabled, []string{"tag:new"}) {
+					t.Fatalf("%+v", v)
+				}
+			}
+		}
+		settled(t, a, b)
+	}
+}
+
 // Schema v21 stored another digest for a manifest with "settings": {}. Such a
 // plugin can still be shared.
 func TestSharePluginAddedByV21(t *testing.T) {

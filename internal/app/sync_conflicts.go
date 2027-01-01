@@ -602,6 +602,11 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 				return e
 			}
 		}
+		if take == "local" && r.Deleted {
+			if e = includePendingDeletions(ctx, c, f, r.ID); e != nil {
+				return e
+			}
+		}
 		if e = applyExplicit(ctx, c, f, r.publishedEnvelope, remote, epoch); e != nil {
 			return e
 		}
@@ -656,6 +661,54 @@ func includePendingDependencies(ctx context.Context, c *sql.Conn, files map[stri
 			}
 			if !record.Deleted {
 				queue = append(queue, dependencies(record)...)
+			}
+		}
+	}
+	return nil
+}
+
+// includePendingDeletions does the same for a chosen deletion: the records that
+// depend on it, such as the scopes of a removed plugin, are pending deletions
+// while the published ones are still live.
+func includePendingDeletions(ctx context.Context, c *sql.Conn, files map[string][]byte, root string) error {
+	// The last round may have deleted dependents that it had just fetched.
+	if err := queueChanges(ctx, c); err != nil {
+		return err
+	}
+	rows, err := c.QueryContext(ctx, `SELECT base,proposed FROM sync_outbox o
+		WHERE NOT EXISTS(SELECT 1 FROM sync_conflicts s WHERE s.id=o.id AND s.active=1)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type deletion struct {
+		remoteRecord
+		raw []byte
+	}
+	var pending []deletion
+	for rows.Next() {
+		var base, proposed []byte
+		if err := rows.Scan(&base, &proposed); err != nil {
+			return err
+		}
+		r, err := decodeRecord(proposed)
+		if err != nil {
+			return err
+		}
+		if r.Deleted && bytes.Equal(base, files[recordPath(r.ID)]) {
+			pending = append(pending, deletion{r, proposed})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	seen := map[string]bool{root: true}
+	for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+		for _, d := range pending {
+			if !seen[d.ID] && slices.Contains(dependencies(d.remoteRecord), queue[0]) {
+				seen[d.ID] = true
+				files[recordPath(d.ID)] = d.raw
+				queue = append(queue, d.ID)
 			}
 		}
 	}
