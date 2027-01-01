@@ -245,6 +245,9 @@ func renderPluginPlan(p *textPage, r app.PluginPlan) {
 	if len(r.Discarded) > 0 {
 		p.line("The new version has no %s, so %s here is lost", wordSettings(r.Discarded), map[bool]string{true: "its value", false: "their values"}[len(r.Discarded) == 1])
 	}
+	if r.Before != nil && r.Status == "preview" && len(r.Unset) > 0 {
+		p.line("No value here for %s: text that needs it is left out until you set it", wordSettings(r.Unset))
+	}
 	if r.Status == "added" || r.Status == "updated" || r.Status == "unchanged" {
 		p.line("\nThe plugin is %s.", r.Status)
 		if r.Status == "added" {

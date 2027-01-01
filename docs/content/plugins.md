@@ -8,7 +8,7 @@ A plugin adds third-party instructions to what your agents receive from
 [`context inject`](context.md#the-private-agentsmd-overlay): a few lines at the
 start of every session, and guides an agent reads only when it needs one. You
 choose where it is on. While it is off, the context is exactly what it was
-before.
+before. The [desktop](desktop.md#plugins) does the same on its Plugins page.
 
 A plugin holds text only. CtxFerry does not store or run its scripts, hooks or
 MCP servers, and writes nothing into an agent's own directories. For a procedure

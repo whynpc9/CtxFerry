@@ -4,7 +4,7 @@ title: 原生桌面应用
 
 [English](../desktop.md) · 简体中文
 
-CtxFerry 桌面应用只使用原生 MyGo 控件，打开与 CLI 相同的本地 Workspace。它有五个目的地。Home 回答哪些事项需要关注。Projects 解释 Project 使用什么，每个关注点一个标签页。Artifacts 汇集跨 Project 的报告、运行记录和 Artifact 存储。This device 保存只属于本机的内容。Sync 显示哪些内容可以传到另一台设备。
+CtxFerry 桌面应用只使用原生 MyGo 控件，打开与 CLI 相同的本地 Workspace。它有六个目的地。Home 回答哪些事项需要关注。Projects 解释 Project 使用什么，每个关注点一个标签页。Artifacts 汇集跨 Project 的报告、运行记录和 Artifact 存储。Plugins 是你的 Agent 收到的第三方指令。This device 保存只属于本机的内容。Sync 显示哪些内容可以传到另一台设备。
 
 ## 启动应用
 
@@ -45,6 +45,7 @@ Home 的 **Attention** 列表按负责方分组需要决定的事项，每一项
 - **Sync：** 冲突、阻塞记录和等待发布的记录，分别打开带有相应筛选条件的 Sync → Queue。冲突不会同时计入阻塞或等待。
 - **Trust：** 已审核执行定义发生变化（`execution-definition-changed`）的 Checkout，打开该 Project 在该 Checkout 上的 Environment 标签页。
 - **Artifacts：** 上传失败的排队 Artifact，以及最近一次隐私检查未通过的报告站点。
+- **Plugins：** 已为本机检出的 Project 启用、但其上下文放不下的插件。
 - **This device** 按条统计待审批的命令和信任请求，点 **Approvals** 即可查看。这里也会提示已关闭或未在 PATH 中生效的 shim。
 
 本机尚未完成设置时，Attention 上方会出现 **Finish setting up this device**，引导你绑定 Checkout、安装 Agent 所需的文件。Recent reports 显示最多五个报告名称的最新版本。Bound Projects 列出每个 Checkout 的变体和信任状态。This device 分别显示 catalog 兼容性、自动同步和系统同步服务的状态。
@@ -89,6 +90,8 @@ env 和规则与 Project 的每台设备共享。写入会在本地排队，直�
 
 要创建 overlay，请选择 **New overlay document…**，并在 **Applies to** 下选择作用域。Project、其标签和全局作用域是共享的。**This device only (never synced)** 选择 `device` 作用域，它在此设备上生效，即使不在已绑定 Project 中。选择 **Review change**，然后选择 **Save overlay**。
 
+overlay 卡片还会列出在此 Project 中生效的插件，并提供前往 Plugins 的链接。
+
 ![Context 在注入的 AGENTS.md overlay 预览旁列出文档](../assets/desktop-context.png)
 
 ![device 作用域中 workstation-rules overlay 的审核，显示仅本机存储](../assets/desktop-device-overlay-review.png)
@@ -114,6 +117,17 @@ Artifacts 覆盖所有已订阅 Project，或通过 **Project** 筛选器选择�
 ![Library 覆盖已订阅 Project，latency-review 有托管报告页面](../assets/desktop-library.png)
 
 ![Runs 显示失败的 latency-bench 运行、其来源信息和采集结果](../assets/desktop-runs.png)
+
+## Plugins
+
+除了编写插件，Plugins 可以完成 [`ctxferry plugin`](plugins.md) 的全部操作。
+
+在 **Seen from** 中选择一个已订阅的 Project，或 **Outside any Project**。列表显示每个插件在那里的状态，以及生效的插件在 4,096 个字符中占用了多少。选中一个插件，可以看到 Agent 是否收到它、原因，以及确切的文本。
+
+- **Where it is on** 为所有位置、当前 Project，以及其他每个 Project 或标签各提供一个开关。开关立即保存，对新会话生效。与 `plugin disable` 不同，它只关闭对应的那一处。对于共享的插件，更改会在下次同步后作用于每台设备。
+- **On this device** 用于在本机静音插件并保存其设置。两者都不会同步。
+- **Add plugin…** 和 **Check for an update** 会读取来源，并在保存任何内容之前显示全部文本或其中的变更。
+- **Share with your devices…** 和 **Remove…** 会先说明其他设备上会发生什么。Workspace 首次共享时，需要你确认所有设备上的 CtxFerry 都是最新版本；由 Agent 启动的桌面应用会拒绝首次共享。
 
 ## This device
 
@@ -173,7 +187,7 @@ Sync 有三个区域：
 
 ## Backup 内容和恢复
 
-每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、队列状态，以及存在时的已确认 Git 历史。选择 local-only 选项后，还会包含 `device` 作用域及其他仅限本机的 Context、Checkout 绑定、端点覆盖、订阅，以及尚未进入 Artifact 存储的 Artifact。
+每个备份都包含 Workspace 和共享 catalog 记录、共享 Context 和 Project env、Skill pin 和来源、共享的插件、队列状态，以及存在时的已确认 Git 历史。选择 local-only 选项后，还会包含 `device` 作用域及其他仅限本机的 Context、Checkout 绑定、端点覆盖、订阅、未共享的插件、插件设置，以及尚未进入 Artifact 存储的 Artifact。
 
 Provider 持有的凭据值、Provider 会话、Git 身份验证和执行信任绝不包含在内。Skill 安装回执和已安装 Skill 文件也被排除。
 

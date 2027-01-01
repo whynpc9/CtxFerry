@@ -4,7 +4,7 @@ title: 插件
 
 [English](../plugins.md) · 简体中文
 
-插件会向 Agent 从 [`context inject`](context.md) 收到的内容中加入第三方指令：每个会话开始时的几行文字，以及 Agent 需要时才读取的指南。你决定在哪里启用它。关闭时，上下文与添加插件之前完全相同。
+插件会向 Agent 从 [`context inject`](context.md) 收到的内容中加入第三方指令：每个会话开始时的几行文字，以及 Agent 需要时才读取的指南。你决定在哪里启用它。关闭时，上下文与添加插件之前完全相同。[桌面应用](desktop.md#plugins)的 Plugins 页面提供同样的操作。
 
 插件只包含文本。CtxFerry 不保存也不运行其中的脚本、hook 或 MCP 服务器，也不会向 Agent 自己的目录写入任何内容。带脚本的流程请使用 [Skill](skills-and-artifacts.md)。
 

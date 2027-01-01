@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,7 +111,12 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	clickDesktopControl(t, w, "Read howto")
 	requireLabels(t, w, "Text of howto", "Close howto")
 	clickDesktopControl(t, w, "Add plugin")
-	requireLabels(t, w, "Added demo", "demo 1.0.0", "No value")
+	const unset = "host has no value here. Agents do not get all.md until you set it."
+	requireLabels(t, w, "Added demo", "demo 1.0.0", "No value", "Needs a setting", unset)
+	clickDesktopControl(t, w, "Set host")
+	if !w.Focused("host") {
+		t.Fatal("Set host does not lead to the field")
+	}
 	if v := storedPlugin(t, d, "demo"); v.Name == "" || v.Reason != app.PluginOff {
 		t.Fatalf("%+v", v)
 	}
@@ -133,6 +139,7 @@ func TestPluginAddedSetAndTurnedOn(t *testing.T) {
 	clickDesktopControl(t, w, "Use demo on this device")
 	clickDesktopControl(t, w, "Save settings")
 	requireLabels(t, w, "Settings saved", "Active here")
+	forbidLabels(t, w, unset, "Needs a setting")
 	if got := *d.plugins.values["host"]; got != "box-1" {
 		t.Fatalf("after saving, the field shows %q", got)
 	}
@@ -178,7 +185,7 @@ func TestPluginUpdateAndRemoveAreReviewed(t *testing.T) {
 	requireLabels(t, w, "Up to date")
 	writeTestPlugin(t, dir, "demo", "2.0.0", "TWO")
 	clickDesktopControl(t, w, "Check for an update")
-	requireLabels(t, w, "Update demo from 1.0.0 to 2.0.0", "Changes to all.md", "Settings lost", "Sent in every session. Before: only when host has a value")
+	requireLabels(t, w, "Update demo from 1.0.0 to 2.0.0", "Changes to all.md", "Settings lost", "Change to when all.md is sent", "Sent in every session")
 	clickDesktopControl(t, w, "Cancel")
 	if v := storedPlugin(t, d, "demo"); v.Version != "1.0.0" {
 		t.Fatalf("Cancel stored %s", v.Version)
@@ -202,6 +209,11 @@ func TestFirstPluginShareNeedsThePerson(t *testing.T) {
 	d, w := pluginsDesktop(t, core)
 	clickDesktopControl(t, w, "Share with your devices…")
 	requireLabels(t, w, "Share demo with your devices", "Update CtxFerry everywhere first")
+	clickDesktopControl(t, w, "Read context/all.md")
+	requireLabels(t, w, "Text of context/all.md")
+	if b, ok := w.AccessNamed("Cancel"); !ok || b.Disabled {
+		t.Fatal("Cancel waits for the acknowledgement")
+	}
 	if b, ok := w.AccessNamed("Share plugin"); !ok || !b.Disabled {
 		t.Fatal("the first share does not wait for the acknowledgement")
 	}
@@ -256,7 +268,10 @@ func TestPluginWithoutRoomIsOnHome(t *testing.T) {
 		t.Fatalf("%+v", d.route)
 	}
 	redraw(w)
-	requireLabels(t, w, "dd 1.0.0", "Left out", "Back to Home")
+	requireLabels(t, w, "dd 1.0.0", "Left out", "Back to Home", "No room in sample")
+	if v := d.plugins.selected(); !slices.Equal(v.MakeRoom, []string{"aa", "bb", "cc"}) {
+		t.Fatalf("%v", v.MakeRoom)
+	}
 
 	d.navigate(desktopRoute{Page: pageProjects, ProjectID: project, Checkout: snap.Bindings[0].Path, Section: projectContext})
 	redraw(w)

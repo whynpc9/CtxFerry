@@ -34,6 +34,9 @@ type DesktopPlugin struct {
 	Scopes []PluginScopeView
 	// Unset are the settings without a value on this device.
 	Unset []string
+	// MakeRoom are the active plugins that each leave enough room for this one,
+	// which is left out, if they are turned off.
+	MakeRoom []string
 	// Applies tells, for each context fragment, whether its conditions hold.
 	Applies []bool
 	// Files is the stored text by path.

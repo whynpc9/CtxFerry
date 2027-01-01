@@ -62,6 +62,7 @@ type pluginsState struct {
 	ack                 bool
 	scopeChoice         string
 	values              map[string]*string
+	focus               string // the setting whose field takes the focus next
 	opened              map[string]bool
 }
 
@@ -127,7 +128,7 @@ func (d *desktop) enterPlugins(refresh bool) {
 func (p *pluginsState) choose(name string) {
 	p.name = name
 	p.leave()
-	p.done, p.values, p.scopeChoice, p.opened = "", nil, "", nil
+	p.done, p.values, p.focus, p.scopeChoice, p.opened = "", nil, "", "", nil
 }
 
 // leave returns to the selected plugin and drops the work in flight, unless
@@ -245,10 +246,17 @@ func (d *desktop) pluginsPage() {
 		left = 0.66
 	}
 	split(left, right, func() {
-		stack(sp3, d.pluginList)
+		list := stack(sp3, d.pluginList)
+		if len(p.data.Plugins) <= mostHeld { // A longer list scrolls with the page.
+			list.Style(style.Position(style.Sticky), style.Top(sp4))
+		}
 		stack(sp3, d.pluginWorkView)
 	})
 }
+
+// mostHeld is how many plugins fit beside the page as it scrolls, in the
+// smallest window.
+const mostHeld = 6
 
 // pluginWorkView is the selected plugin, or the form or review in its place.
 func (d *desktop) pluginWorkView() {
@@ -327,7 +335,7 @@ func pluginStateChip(reason string) ui.Element {
 	case app.PluginMuted:
 		return chip(toneNeutral, icBan, "Muted on this device")
 	case app.PluginElsewhere:
-		return chip(toneNeutral, icDashed, "On elsewhere")
+		return chip(toneNeutral, icRoute, "On elsewhere")
 	case app.PluginLeftOut:
 		return chip(toneAttention, icAlert, "Left out")
 	case app.PluginNothingApplies:
@@ -370,13 +378,16 @@ func (d *desktop) pluginList() {
 							cut(strong(name)).Style(style.MinWidth(0))
 							cut(muted(v.Version)).Style(style.NoShrink(true))
 							ui.Spacer()
+							if v.Reason == app.PluginLeftOut {
+								muted("needs " + groupedDigits(v.Characters)).Style(style.NoShrink(true))
+							}
 							if v.Active {
 								muted(groupedDigits(v.Characters)).Style(style.NoShrink(true)).Tooltip(characterCount(v.Characters) + " at session start " + p.inPlace())
 							}
 						})
 						ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
 							pluginStateChip(v.Reason)
-							if v.Reason != app.PluginOff && v.Reason != app.PluginMuted && len(v.Unset) > 0 {
+							if v.Reason != app.PluginMuted && len(v.Unset) > 0 {
 								chip(toneAttention, icSliders, "Needs a setting")
 							}
 							if v.Shared {
@@ -417,7 +428,10 @@ func (d *desktop) pluginBudget() {
 				ui.Box().Style(style.Width(style.Percent(max(used*100, 1))), style.Height(6), style.Radius(3), style.Background(tk.Accent))
 			}
 		})
-		total := "All of the context agents get here: " + characterCount(p.data.Context) + "."
+		total := "Whole context here: " + groupedDigits(p.data.Context)
+		if p.data.Characters > 0 {
+			total = "Includes a heading · whole context here: " + groupedDigits(p.data.Context)
+		}
 		if p.data.Context > app.PluginContextLimit {
 			toneNote(toneAttention, "", fmt.Sprintf("All of the context here has %s characters. Some agents show only part of anything over %s.", groupedDigits(p.data.Context), groupedDigits(app.PluginContextLimit)))
 			return
@@ -462,7 +476,14 @@ func (d *desktop) pluginHeader(v *app.DesktopPlugin) {
 	locked := d.pluginsLocked()
 	card().Children(func() {
 		cardHeader(icPuzzle, pluginTitle(v.Name, v.Version), v.Description, func() { pluginStateChip(v.Reason) })
-		body(d.pluginReason(v))
+		if v.Reason == app.PluginLeftOut {
+			toneNote(toneAttention, "No room "+p.inPlace(), p.roomNote(v))
+		} else {
+			body(d.pluginReason(v))
+		}
+		if v.Reason != app.PluginMuted && len(v.Unset) > 0 {
+			d.unsetNote(v)
+		}
 		ui.Row().Style(style.Gap(sp2), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			if v.Source != "" {
 				label := "Check for an update"
@@ -500,12 +521,57 @@ func (d *desktop) pluginReason(v *app.DesktopPlugin) string {
 		return "It is muted, so agents on this device do not get it anywhere."
 	case app.PluginElsewhere:
 		return "It is on, but not " + here + "."
-	case app.PluginLeftOut:
-		return "It is on, but there is no room for it " + here + ". Plugins go in by name, and one that does not fit is left out. Turn off one that you need less."
 	case app.PluginNothingApplies:
 		return "It is on, but none of its text fits this device's tags and settings."
 	}
 	return "It is off. Agents do not see anything of it."
+}
+
+// roomNote says what a plugin that is left out needs, and what to turn off.
+func (p *pluginsState) roomNote(v *app.DesktopPlugin) string {
+	text := "It is on, but it needs " + characterCount(v.Characters) + " and " + groupedDigits(max(app.PluginBudget-p.data.Characters, 0)) + " are left. Plugins go in by name."
+	if len(v.MakeRoom) == 0 {
+		return text + " Turning off one of the active plugins is not enough to make room for it."
+	}
+	return text + " To make room, turn off " + alternatives(v.MakeRoom) + "."
+}
+
+func alternatives(names []string) string {
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
+// unsetNote names the text that waits for a setting and leads to its field.
+func (d *desktop) unsetNote(v *app.DesktopPlugin) {
+	p := &d.plugins
+	key := v.Unset[0]
+	strongC, soft := toneAttention.colors()
+	ui.Row().Style(style.Gap(sp2+2), style.Padding(sp2+2, sp3), style.Radius(radiusControl), style.Background(soft), style.Align(style.Center)).Children(func() {
+		ico(icSliders, 15, strongC)
+		body(unsetText(v.Unset, v.Context)).Style(style.Grow(1), style.Shrink(1))
+		linkButton("Set "+key, icArrowR).Style(style.NoShrink(true)).OnClick(act(func() { p.focus = key }))
+	})
+}
+
+// unsetText says what agents miss while settings have no value.
+func unsetText(unset []string, fragments []app.PluginFragment) string {
+	var waiting []string
+	for _, f := range fragments {
+		if slices.ContainsFunc(f.When.Settings, func(key string) bool { return slices.Contains(unset, key) }) {
+			waiting = append(waiting, path.Base(f.File))
+		}
+	}
+	verb, it := " has no value here", "it"
+	if len(unset) > 1 {
+		verb, it = " have no value here", "them"
+	}
+	text := strings.Join(unset, " and ") + verb
+	if len(waiting) == 0 {
+		return text + "."
+	}
+	return text + ". Agents do not get " + strings.Join(waiting, " and ") + " until you set " + it + "."
 }
 
 // switchRow is a switch with what it covers. change gets the new state.
@@ -716,7 +782,11 @@ func (d *desktop) pluginDevice(v *app.DesktopPlugin) {
 					}
 				})
 				muted(v.Settings[key].Description)
-				textInput(p.values[key], "plugin."+v.Name+"."+key).Label(key).Style(style.Width(style.Fill)).Disabled(locked)
+				field := textInput(p.values[key], "plugin."+v.Name+"."+key).Label(key).Style(style.Width(style.Fill)).Disabled(locked)
+				if p.focus == key {
+					p.focus = ""
+					field.AutoFocus()
+				}
 			})
 		}
 		ui.Row().Style(style.Gap(sp3), style.Align(style.Center)).Children(func() {
@@ -754,17 +824,25 @@ func (d *desktop) savePluginSettings(v *app.DesktopPlugin, names []string) {
 
 // ---------- Text and source ----------
 
-func markdownWell(label, text string, height float32) {
-	box := ui.ScrollView().Style(style.Width(style.Fill), style.Background(tk.Sunken), style.Radius(radiusControl), style.MaxHeight(height)).Label(label)
-	box.Children(func() {
+// textWell holds text in full, so that reviewing it needs no second scroll
+// bar. Only a guide can be so long that it gets one.
+func textWell(label, text string) ui.Element {
+	if len(text) > 20_000 {
+		return ui.ScrollView().Style(style.Width(style.Fill), style.Background(tk.Sunken), style.Radius(radiusControl), style.MaxHeight(480)).Label(label)
+	}
+	return ui.Column().Style(style.Width(style.Fill), style.Background(tk.Sunken), style.Radius(radiusControl)).Role(ui.RoleGroup).Label(label)
+}
+
+func markdownWell(label, text string) {
+	textWell(label, text).Children(func() {
 		mono(strings.TrimRight(text, "\n")).Multiline(true).Selectable().Style(style.Padding(sp3), style.LineHeight(1.5))
 	})
 }
 
 // diffWell shows a line diff of the core, whose lines start with "- ", "+ "
 // or two spaces.
-func diffWell(label, diff string, height float32) {
-	ui.ScrollView().Style(style.Width(style.Fill), style.Background(tk.Sunken), style.Radius(radiusControl), style.MaxHeight(height)).Label(label).Children(func() {
+func diffWell(label, diff string) {
+	textWell(label, diff).Children(func() {
 		ui.Column().Style(style.Padding(sp2, 0)).Children(func() {
 			for i, line := range strings.Split(strings.TrimRight(diff, "\n"), "\n") {
 				mark, text := "", line
@@ -800,7 +878,7 @@ func (d *desktop) pluginText(v *app.DesktopPlugin) {
 		if v.Text == "" {
 			muted("Nothing: no text fits this device's tags and settings.")
 		} else {
-			markdownWell("Text of "+v.Name, v.Text, 220)
+			markdownWell("Text of "+v.Name, v.Text)
 		}
 		for i, f := range v.Context {
 			if i < len(v.Applies) && !v.Applies[i] {
@@ -849,9 +927,9 @@ func (d *desktop) pluginFileRow(name, detail, text, diff, badge string) {
 		})
 		switch {
 		case open && diff != "":
-			diffWell("Changes to "+name, diff, 320)
+			diffWell("Changes to "+name, diff)
 		case open:
-			markdownWell("Text of "+name, text, 320)
+			markdownWell("Text of "+name, text)
 		}
 	})
 }
@@ -1068,6 +1146,9 @@ func (d *desktop) pluginPlanView() {
 		if len(plan.Discarded) > 0 {
 			effects = append(effects, effect{toneAttention, "Settings lost", "The new version has no " + strings.Join(plan.Discarded, ", ") + ". The value here is deleted."})
 		}
+		if len(plan.Unset) > 0 {
+			effects = append(effects, effect{toneAttention, "Needs a setting", unsetText(plan.Unset, plan.Plugin.Context)})
+		}
 		effectRows(effects)
 		kvGrid(pluginSourceRows(plan.Plugin)).Style(style.Columns(style.Tracks(style.Fixed(planLabel), style.Fr(1))))
 		if len(plan.Plugin.Settings) > 0 {
@@ -1083,6 +1164,9 @@ func (d *desktop) pluginPlanView() {
 						}
 					})
 					muted(plan.Plugin.Settings[key].Description).Style(style.Grow(1), style.Shrink(1))
+					if slices.Contains(plan.Unset, key) {
+						chip(toneAttention, icSliders, "No value")
+					}
 				})
 			}
 		}
@@ -1098,11 +1182,30 @@ func (d *desktop) pluginPlanView() {
 		if p.actionErr != nil {
 			workMessage("Nothing was stored", p.actionErr)
 		}
-		confirmToken(confirmSpec{tokenLabel: "this exact text", token: plan.Confirm})
 		if p.busy == "store" {
 			confirm = "Storing…"
 		}
-		reviewFooter("Cancel stores nothing.", "Cancel", confirm, d.pluginsLocked(), p.leave, d.confirmPluginPlan)
+		d.pluginFooter(plan.Confirm, "", confirm, false, d.pluginsLocked(), d.confirmPluginPlan)
+	})
+}
+
+// pluginFooter stays at the bottom of the window while the review above it
+// scrolls. It names what the confirm is bound to, or says text.
+func (d *desktop) pluginFooter(token, text, confirm string, danger, busy bool, onConfirm func()) {
+	ui.Row().Style(style.Position(style.Sticky), style.Bottom(0), style.Gap(sp2), style.Padding(sp3, 0), style.Background(tk.Surface),
+		style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		if token != "" {
+			confirmToken(confirmSpec{tokenLabel: "this exact text", token: token})
+		} else {
+			muted(text)
+		}
+		ui.Spacer()
+		legibleDisabled(ui.Button("Cancel"), d.plugins.busy != "").OnClick(act(d.plugins.leave))
+		button := legiblePrimary(ui.PrimaryButton(confirm), busy)
+		if danger && !busy {
+			button.Style(style.Background(tk.Blocked), style.BorderColor(tk.Blocked), style.Hover(style.Background(tk.Blocked.Alpha(0.88))))
+		}
+		button.OnClick(act(onConfirm))
 	})
 }
 
@@ -1115,7 +1218,7 @@ func planSection(title string) { overline(title).Style(style.Padding(sp2, 0, 0, 
 
 // dashedCard is the frame of a preview whose content is its own.
 func dashedCard(fn func()) {
-	ui.Column().Style(style.Gap(sp3), style.Padding(sp4), style.Radius(radiusCard), style.Background(tk.Surface), style.BorderWidth(1.5), style.BorderColor(tk.BorderStrong), style.BorderStyle(style.Dashed)).Children(fn)
+	ui.Column().Style(style.Gap(sp3), style.Padding(sp4, sp4, sp1, sp4), style.Radius(radiusCard), style.Background(tk.Surface), style.BorderWidth(1.5), style.BorderColor(tk.BorderStrong), style.BorderStyle(style.Dashed)).Children(fn)
 }
 
 // pluginPlanFiles shows everything that would be stored. Session text is
@@ -1161,18 +1264,19 @@ func (d *desktop) pluginPlanFiles(plan app.PluginPlan) {
 					}
 				})
 				if f.When != nil {
-					text := "Sent " + pluginCondition(*f.When)
+					now := "Sent " + pluginCondition(*f.When)
 					if f.Was != nil {
-						text += ". Before: " + pluginCondition(*f.Was)
+						diffWell("Change to when "+path.Base(f.File)+" is sent", "- Sent "+pluginCondition(*f.Was)+"\n+ "+now)
+					} else {
+						muted(now).Style(style.Margin(-4, 0, 0, 0))
 					}
-					muted(text)
 				}
 				switch {
 				case f.Change == "removed":
 				case updating && f.Diff != "":
-					diffWell("Changes to "+path.Base(f.File), f.Diff, 260)
+					diffWell("Changes to "+path.Base(f.File), f.Diff)
 				default:
-					markdownWell("Text of "+path.Base(f.File), f.Body, 260)
+					markdownWell("Text of "+path.Base(f.File), f.Body)
 				}
 			})
 		}
@@ -1196,7 +1300,10 @@ func (d *desktop) previewPluginShare(name string) {
 	p := &d.plugins
 	p.leave()
 	pluginWork(d, "share", false, func(ctx context.Context) (app.PluginShare, error) { return d.core.SharePlugin(ctx, name, "") }, func(share app.PluginShare) {
-		p.share, p.mode = share, pluginShare
+		p.share, p.mode, p.opened = share, pluginShare, nil
+		if v := p.selected(); v == nil || v.Digest != share.Plugin.Digest {
+			d.loadPlugins() // The review shows the text of this digest.
+		}
 	})
 }
 
@@ -1217,6 +1324,10 @@ func (d *desktop) confirmPluginShare() {
 
 func (d *desktop) pluginShareView() {
 	p := &d.plugins
+	v := p.selected()
+	if v == nil {
+		return
+	}
 	share := p.share
 	size := 0
 	for _, f := range share.Plugin.Files {
@@ -1234,6 +1345,10 @@ func (d *desktop) pluginShareView() {
 		previewBadge()
 		h2("Share " + share.Plugin.Name + " with your devices")
 		muted("Your other devices give this text to their agents after their next sync, without asking again.")
+		if share.First {
+			toneNote(toneAttention, "Update CtxFerry everywhere first", "This is the Workspace's first shared plugin. A device with an older CtxFerry stops syncing until it is updated, even if you remove the plugin later. It loses nothing.")
+			ui.Checkbox(bindValue(&p.ack), "CtxFerry is up to date on all my devices").Disabled(p.busy != "")
+		}
 		effectRows([]effect{
 			{toneNeutral, "Text", fmt.Sprintf("%s, %s, readable by anyone with access to the sync repository.", plural(len(share.Plugin.Files), "file", "files"), artifactSize(int64(size)))},
 			{toneNeutral, "Where it is on", where + ". From now on a change is for every device."},
@@ -1242,18 +1357,25 @@ func (d *desktop) pluginShareView() {
 			{toneAttention, "Same name elsewhere", "A device that already has its own plugin named " + share.Plugin.Name + " gets this text and these places instead. It keeps its settings and mute."},
 			{toneAttention, "No way back", "You can remove a shared plugin, but not unshare it."},
 		})
+		planSection("TEXT THAT BECOMES SHARED")
+		facts(func() {
+			for _, f := range share.Plugin.Files {
+				detail := artifactSize(int64(f.Size))
+				if i := slices.IndexFunc(share.Plugin.Context, func(c app.PluginFragment) bool { return c.File == f.File }); i >= 0 {
+					detail += " · sent " + pluginCondition(share.Plugin.Context[i].When)
+				} else {
+					detail += " · guide, read on demand"
+				}
+				d.pluginFileRow(f.File, detail, v.Files[f.File], "", "")
+			}
+		})
 		if !share.Syncing {
 			note("This Workspace has no sync repository yet. Nothing leaves this device until you set one up in Sync.")
-		}
-		if share.First {
-			toneNote(toneAttention, "Update CtxFerry everywhere first", "This is the Workspace's first shared plugin. A device with an older CtxFerry stops syncing until it is updated, even if you remove the plugin later. It loses nothing.")
-			ui.Checkbox(bindValue(&p.ack), "CtxFerry is up to date on all my devices").Disabled(p.busy != "")
 		}
 		if p.actionErr != nil {
 			workMessage("The plugin was not shared", p.actionErr)
 		}
-		confirmToken(confirmSpec{tokenLabel: "this exact text", token: share.Confirm})
-		reviewFooter("Cancel shares nothing.", "Cancel", "Share plugin", d.pluginsLocked() || share.First && !p.ack, p.leave, d.confirmPluginShare)
+		d.pluginFooter(share.Confirm, "", "Share plugin", false, d.pluginsLocked() || share.First && !p.ack, d.confirmPluginShare)
 	})
 }
 
@@ -1288,6 +1410,7 @@ func (d *desktop) pluginRemoveView() {
 			where = "It is on: " + pluginPlaces(v.Enabled) + ". Agents there stop getting it in new sessions."
 		}
 		effects := []effect{{toneNeutral, "Agents", where}}
+		confirm := "Remove plugin"
 		set := []string{}
 		for _, key := range slices.Sorted(maps.Keys(v.Values)) {
 			if v.Values[key] != "" {
@@ -1298,6 +1421,7 @@ func (d *desktop) pluginRemoveView() {
 			effects = append(effects, effect{toneNeutral, "Settings here", strings.Join(set, ", ") + ". Deleted with the plugin."})
 		}
 		if shared {
+			confirm = "Remove from all devices"
 			effects = append(effects, effect{toneAttention, "Other devices", "Lose the plugin and their settings for it at their next sync. If one of them updates it before that, you choose which change to keep."})
 		}
 		effects = append(effects, effect{toneNeutral, "Files", "None. A plugin writes nothing outside CtxFerry."})
@@ -1305,7 +1429,7 @@ func (d *desktop) pluginRemoveView() {
 		if p.actionErr != nil {
 			workMessage("The plugin was not removed", p.actionErr)
 		}
-		reviewFooter("You can add it again from its source.", "Cancel", "Remove plugin", d.pluginsLocked() || shared && d.pluginConflict(name), p.leave, func() {
+		d.pluginFooter("", "You can add it again from its source.", confirm, true, d.pluginsLocked() || shared && d.pluginConflict(name), func() {
 			pluginWork(d, "store", true, func(ctx context.Context) (app.PluginRemoval, error) {
 				return d.core.RemoveReviewedPlugin(ctx, name, digest, shared)
 			}, func(app.PluginRemoval) {

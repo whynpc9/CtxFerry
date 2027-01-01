@@ -359,6 +359,9 @@ func TestPluginUpdateShowsConditionsAndLostSettings(t *testing.T) {
 	writeSkillFixture(t, filepath.Join(dir, "plugin.json"), manifest(`{"context":[{"file":"context/all.md","when":{"deviceTags":["lab"]}}]}`), 0o600)
 	plan := pluginData[app.PluginPlan](t, h.Run(t, "plugin", "update", "demo", "--json"))
 	all := plan.Files[0]
+	if len(plan.Unset) != 0 {
+		t.Fatalf("no setting is left, but %v have no value", plan.Unset)
+	}
 	if all.File != "context/all.md" || all.Change != "modified" || all.Diff != "" || all.Was == nil || len(all.Was.DeviceTags) != 0 || !slices.Equal(plan.Discarded, []string{"host"}) || plan.Shared {
 		t.Fatalf("%+v", plan)
 	}

@@ -107,6 +107,9 @@ type PluginPlan struct {
 	// Discarded are settings that have a value here and that the new version
 	// no longer declares. Their values are lost.
 	Discarded []string `json:"discarded,omitempty"`
+	// Unset are the settings without a value here. Text that needs one is
+	// left out until it has one.
+	Unset []string `json:"unset,omitempty"`
 	// Characters is the most always-on text the plugin can add.
 	Characters int                 `json:"characters"`
 	Files      []PluginPreviewFile `json:"files"`
@@ -169,12 +172,13 @@ func planPlugin(old *installedPlugin, shared bool, p pluginContent) PluginPlan {
 	if plan.Unused == nil {
 		plan.Unused = []string{}
 	}
+	here := installedPlugin{pluginContent: p}
 	var before map[string]string
 	wasWhen := map[string]*PluginWhen{}
 	token := []string{"ctxferry-plugin-v1", p.Source, p.Subdir, p.Ref, p.Commit, p.Digest}
 	if old != nil {
 		pkg := old.PluginPackage
-		plan.Before, before = &pkg, old.files
+		plan.Before, before, here.settings = &pkg, old.files, old.settings
 		token = append(token, old.Commit, old.Digest)
 		if shared {
 			token = append(token, "shared")
@@ -188,6 +192,7 @@ func planPlugin(old *installedPlugin, shared bool, p pluginContent) PluginPlan {
 			}
 		}
 	}
+	plan.Unset = here.unset()
 	when := map[string]*PluginWhen{}
 	files := []string{}
 	for _, f := range p.Context {
@@ -678,6 +683,19 @@ func renderPlugins(plugins []installedPlugin, project *Project, tags []string) p
 	return out
 }
 
+// makeRoom lists the active plugins that leave enough room for the plugin name
+// if that one alone is turned off.
+func makeRoom(plugins []installedPlugin, project *Project, tags []string, name string, active []string) []string {
+	var out []string
+	for _, off := range active {
+		rest := slices.DeleteFunc(slices.Clone(plugins), func(p installedPlugin) bool { return p.Name == off })
+		if slices.Contains(renderPlugins(rest, project, tags).included, name) {
+			out = append(out, off)
+		}
+	}
+	return out
+}
+
 // activePlugins renders the plugin block for a Project, or outside any.
 func activePlugins(ctx context.Context, q projectReader, project *Project, device Device) (pluginBlock, error) {
 	plugins, err := queryPlugins(ctx, q, pluginColumns+" ORDER BY name")
@@ -748,6 +766,7 @@ func describePlugins(ctx context.Context, db *sql.DB, project *Project) ([]Deskt
 		case !p.enabledFor(project):
 			v.Reason, v.State = PluginElsewhere, "not enabled for this directory"
 		case slices.Contains(block.omitted, p.Name):
+			v.MakeRoom = makeRoom(plugins, project, tags, p.Name, block.included)
 			v.Reason, v.State = PluginLeftOut, fmt.Sprintf("left out: active plugins have more than %d characters together", PluginBudget)
 		default:
 			v.Reason, v.State = PluginNothingApplies, "nothing applies on this device"
