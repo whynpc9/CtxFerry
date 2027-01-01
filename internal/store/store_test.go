@@ -189,3 +189,20 @@ func TestV20IdentifiesExistingRequests(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+// A catalog from before plugins opens with none, and keeps its data.
+func TestV21AddsPlugins(t *testing.T) {
+	root := legacyCatalog(t, 20, `INSERT INTO projects(id,slug,created_at) VALUES('id','slug','time');`)
+	db, err := Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v, projects, plugins int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM projects),(SELECT count(*) FROM plugins)+(SELECT count(*) FROM plugin_scopes)").Scan(&projects, &plugins); err != nil || projects != 1 || plugins != 0 {
+		t.Fatal(projects, plugins, err)
+	}
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != SchemaVersion {
+		t.Fatal(v, err)
+	}
+}

@@ -142,7 +142,7 @@ func RunWithServices(ctx context.Context, args []string, stdout, stderr io.Write
 		result = map[string]any{"help": cmd.UsageString()}
 		return nil
 	}
-	root.AddCommand(skillCommand(ctx, invoke))
+	root.AddCommand(skillCommand(ctx, invoke), pluginCommand(ctx, invoke, &projectSelector))
 	rejectUnknownSubcommands(root, root.RunE)
 	root.SetContext(ctx)
 	command, err := root.ExecuteC()
@@ -245,6 +245,8 @@ func render(w io.Writer, result any) error {
 				return err
 			}
 		}
+	case app.PluginPlan, app.PluginList, app.PluginDetail, app.PluginReceipt, app.PluginRemoval, app.PluginGuideText:
+		return renderPlugin(w, r)
 	case app.DoctorReport:
 		return renderDoctor(w, r)
 	case app.InitResult:

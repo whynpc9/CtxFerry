@@ -19,7 +19,7 @@ const (
 	backupArtifacts = "artifacts"
 	backupManifest  = "manifest.json"
 	backupRef       = "refs/ctxferry/backup"
-	backupBoundary  = "Plaintext backup. Protect the destination. Provider-held credential values, provider sessions, Git authentication, execution trust, Skill installation receipts and installed Skill files are excluded. Git history and user-authored content can contain pasted secrets; review them before writing."
+	backupBoundary  = "Plaintext backup. Protect the destination. Provider-held credential values, provider sessions, Git authentication, execution trust, Skill installation receipts, installed Skill files and plugins are excluded. Git history and user-authored content can contain pasted secrets; review them before writing."
 )
 
 type WorkspaceBackup struct {

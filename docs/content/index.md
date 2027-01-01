@@ -33,6 +33,8 @@ device keeps its own provider login and execution-trust decisions.
 - [Install Skills and keep Artifacts](skills-and-artifacts.md): preview a Skill
   projection, publish reports to your own site, and record runs, results,
   traces and fixtures in Cloudflare R2.
+- [Add plugins](plugins.md): give agents third-party instructions, such as how
+  to use your T3OS machines, and turn them on only where they help.
 
 ### Work across devices
 

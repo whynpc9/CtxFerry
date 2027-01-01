@@ -119,6 +119,7 @@ export const landingCopy = {
             ["env-and-resources", "Env, service addresses and exec"],
             ["credentials", "Vault references and approvals"],
             ["skills-and-artifacts", "Skills, runs and hosted reports"],
+            ["plugins", "Third-party instructions you can switch off"],
           ]
         },
         {
@@ -258,6 +259,7 @@ export const landingCopy = {
             ["env-and-resources", "环境变量、服务地址与 exec"],
             ["credentials", "凭据引用与执行信任"],
             ["skills-and-artifacts", "Skill、运行记录与托管报告"],
+            ["plugins", "可随时关闭的第三方指令"],
           ]
         },
         {

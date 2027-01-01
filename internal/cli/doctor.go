@@ -34,7 +34,7 @@ func renderDoctor(w io.Writer, r app.DoctorReport) error {
 		{"Path resolution", r.PathResolution.DoctorCheck}, {"Checkout resolution", r.PathResolution.CheckoutResolution},
 		{"Git authentication", r.GitAuth.DoctorCheck}, {"Provider profiles", r.ProviderAuth.DoctorCheck},
 		{"Last sync", r.LastSync.DoctorCheck}, {"Secure credential storage", r.CredentialStore}, {"Background sync", r.BackgroundSync},
-		{"Resources", r.Resources.DoctorCheck}, {"Agent delivery", r.AgentDelivery.DoctorCheck},
+		{"Resources", r.Resources.DoctorCheck}, {"Agent delivery", r.AgentDelivery.DoctorCheck}, {"Plugins", r.Plugins},
 	} {
 		if err := line(item.label, item.check); err != nil {
 			return err

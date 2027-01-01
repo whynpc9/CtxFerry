@@ -1,0 +1,146 @@
+---
+title: Plugins
+---
+
+English · [简体中文](zh-CN/plugins.md)
+
+A plugin adds third-party instructions to what your agents receive from
+[`context inject`](context.md#the-private-agentsmd-overlay): a few lines at the
+start of every session, and guides an agent reads only when it needs one. You
+choose where it is on. While it is off, the context is exactly what it was
+before.
+
+A plugin holds text only. CtxFerry does not store or run its scripts, hooks or
+MCP servers, and writes nothing into an agent's own directories. For a procedure
+with scripts, use a [Skill](skills-and-artifacts.md).
+
+## Add a plugin
+
+Preview it first. The preview prints all the text, including parts that do not
+apply to this device, and the most it can add to a session:
+
+```sh
+ctxferry plugin add https://github.com/whynpc9/CtxFerry --subdir plugins/t3os
+```
+
+Repeat the command with the token from the preview to store exactly that text:
+
+```sh
+ctxferry plugin add https://github.com/whynpc9/CtxFerry --subdir plugins/t3os --confirm <token>
+```
+
+The source is a Git URL or a local directory. Git sources are pinned to a
+commit: the default branch's current one, or the tag or full commit hash you
+pass with `--ref`.
+
+## Turn it on and off
+
+Adding does not enable. Choose where the plugin is on:
+
+```sh
+ctxferry plugin enable t3os                       # everywhere
+ctxferry plugin enable t3os --project my-project
+ctxferry plugin enable t3os --tag web             # Projects with this tag
+ctxferry plugin disable t3os                      # nowhere
+ctxferry plugin mute t3os                         # off on this device; unmute undoes it
+```
+
+Scopes only add. To keep a plugin out of one Project, enable it for the others
+by Project or tag instead of everywhere. A change applies to new sessions.
+
+Some plugins have settings, which stay on this device. They go into agents'
+context, so never put a secret in one:
+
+```sh
+ctxferry plugin set t3os hosts="my-box, my-other-box"
+```
+
+## See what it costs
+
+```sh
+ctxferry plugin list          # state here and characters
+ctxferry plugin show t3os     # the exact text it injects here
+```
+
+One plugin can add at most 1,500 characters, and all of them together 4,096. A
+plugin that does not fit is left out whole; the context, `plugin list` and
+`doctor` say so.
+
+## Update or remove
+
+`plugin update` shows what changed and, like `add`, needs the token of that
+preview. A plugin you pinned with `--ref` needs a new `--ref`. Updates never
+happen by themselves.
+
+```sh
+ctxferry plugin update t3os
+ctxferry plugin remove t3os
+```
+
+Plugins stay on this device. They do not [sync](sync.md) yet and are not part of
+a [workspace backup](recovery.md), so add them on each machine.
+
+## Use T3OS machines from every agent
+
+[T3OS](https://github.com/pingdotgg/t3os) turns a spare x86-64 PC into a
+headless Ubuntu machine for agents. With the `t3os` plugin, agents on your other
+machines use it like a shared printer: they send code over SSH, run a build or
+test there, and bring the result back. The T3OS machine needs no CtxFerry and no
+GitHub login.
+
+On each machine whose agents should use it, check that `ssh <name>` works
+without a password prompt. Then add the plugin as above, and run:
+
+```sh
+ctxferry plugin set t3os hosts=<name>
+ctxferry plugin enable t3os
+```
+
+With several T3OS machines, list them all. A short note helps agents choose, and
+they skip a machine that does not answer:
+
+```sh
+ctxferry plugin set t3os hosts="t3os-1 (32 GB RAM), t3os-2 (GPU)"
+```
+
+## Write a plugin
+
+```text
+plugin.json              the manifest
+context/<name>.md        text for every session
+skills/<name>/SKILL.md   a guide: one Markdown file with name and description in its front matter
+```
+
+`plugin.json` follows the portable [Agent Plugins](https://agent-plugins.org)
+format. CtxFerry's part is under `extensions`:
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "description": "What it is for",
+  "extensions": {
+    "io.github.whynpc9.ctxferry": {
+      "settings": { "host": { "description": "SSH name of the machine" } },
+      "context": [
+        { "file": "context/use.md", "when": { "settings": ["host"] } },
+        { "file": "context/mac.md", "when": { "deviceTags": ["darwin"] } }
+      ]
+    }
+  }
+}
+```
+
+- A file in `context/` is used only if the manifest lists it. Every condition in
+  `when` must hold: `deviceTags` are tags of the device, including `<os>` and
+  `<os>/<arch>`, and `settings` must have a value.
+- `{{host}}` inserts a setting. The fragment must require it in `when`.
+- A guide must be complete in its one file, and its `name` must match its
+  directory. Agents decide from the description whether to read it.
+- The stored text may have 256 KiB. Hidden characters are refused.
+
+## Next steps
+
+- [Deliver the context to agents](context.md#deliver-the-overlay-to-agents)
+- [CLI reference](cli-reference.md#plugin)

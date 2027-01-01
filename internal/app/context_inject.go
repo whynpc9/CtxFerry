@@ -24,12 +24,14 @@ type ContextInjection struct {
 	Project string `json:"project,omitempty"`
 	// Overlays name the documents included, as <scope>/<name>.
 	Overlays []string `json:"overlays"`
+	// Plugins name the plugins included.
+	Plugins []string `json:"plugins,omitempty"`
 }
 
 // InjectContext renders the private AGENTS.md overlay for cwd (ADR 0003). It
 // opens the catalog read-only, never creates, migrates or writes anything and
 // makes no network call. Outside a bound, subscribed Project it renders only
-// global overlays, and before init it renders nothing, so a session hook can
+// global overlays and plugins, and before init it renders nothing, so a session hook can
 // run it from any directory.
 func (a App) InjectContext(ctx context.Context, cwd string) (ContextInjection, error) {
 	return a.injectContext(ctx, cwd, "")
@@ -45,16 +47,8 @@ func (a App) injectContext(ctx context.Context, cwd, warning string) (ContextInj
 		return out, err
 	}
 	defer db.Close()
-	var project *Project
-	r, err := resolveProject(ctx, db, "", cwd)
-	switch {
-	case err == nil:
-		if err := requireSubscription(ctx, db, r.Project.ID); err == nil {
-			project = r.Project
-		} else if Classify(err).Code != "not-subscribed" {
-			return out, err
-		}
-	case isStoreFailure(err):
+	project, err := injectionProject(ctx, db, cwd)
+	if err != nil {
 		return out, err
 	}
 	return renderInjection(ctx, db, project, cwd, a.ShimDir(), warning)
@@ -129,6 +123,13 @@ func renderInjection(ctx context.Context, db *sql.DB, project *Project, cwd, shi
 		}
 		out.Overlays = append(out.Overlays, ref)
 		fmt.Fprintf(&b, "<!-- ctxferry overlay: %s -->\n%s\n\n", ref, strings.TrimRight(d.body, "\n"))
+	}
+	plugins, err := activePlugins(ctx, tx, project, device)
+	if err != nil {
+		return out, err
+	}
+	if out.Plugins = plugins.included; plugins.text != "" {
+		b.WriteString(plugins.text + "\n")
 	}
 	if project != nil {
 		block, err := injectionFacts(ctx, tx, *project, cwd, shimDir, warning)

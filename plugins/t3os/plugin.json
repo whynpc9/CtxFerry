@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "t3os",
+  "version": "0.1.0",
+  "description": "Use your T3OS machines from any agent on your other machines",
+  "homepage": "https://github.com/pingdotgg/t3os",
+  "license": "MIT",
+  "extensions": {
+    "io.github.whynpc9.ctxferry": {
+      "settings": {
+        "hosts": { "description": "SSH names of your T3OS machines, such as: t3os, t3os-2" }
+      },
+      "context": [
+        { "file": "context/client.md", "when": { "settings": ["hosts"] } }
+      ]
+    }
+  }
+}

@@ -84,6 +84,8 @@ ctxferry context inject
 
 Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into the user-level instruction file of each agent found on the device, telling it to run `context inject` at the start of work. `ctxferry hook install <agent>` instead has the agent run it for every session, through a hook, extension or plugin. Supported agents are `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` and `cursor`; see [which delivery each one supports](docs/content/context.md#deliver-the-overlay-to-agents). CtxFerry never installs a hook unasked.
 
+[Plugins](docs/content/plugins.md) add third-party instructions to that context, such as how to use your T3OS machines. Each one can be enabled everywhere, per Project or per tag, and adds nothing while it is off.
+
 `context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and the env variant that applies, topology, the env and variants, the other devices, and paginated indexes of Resources and documents. See the [context guide](docs/content/context.md).
 
 ## Resources
