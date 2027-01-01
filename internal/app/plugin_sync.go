@@ -282,7 +282,7 @@ func installPlugin(ctx context.Context, c *sql.Conn, files map[string][]byte, r 
 	if p.Source == "" && local.Source != "" {
 		// Only the device that holds the source can update from it.
 		p.Source, p.Git, p.Subdir, p.Ref = local.Source, local.Git, local.Subdir, local.Ref
-		if local.Digest == p.Digest {
+		if local.digest() == p.Digest { // Not the stored one; see shared.
 			p.Commit = local.Commit
 		}
 	}

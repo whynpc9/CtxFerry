@@ -217,7 +217,11 @@ func TestSharePluginAddedByV21(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "demo")
 	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
 	writeSkillFixture(t, filepath.Join(dir, "plugin.json"), manifest(`{"settings":{},"context":[{"file":"context/all.md"}]}`), 0600)
-	addPlugin(t, a, dir)
+	git(t, a, "init", dir)
+	git(t, a, "-C", dir, "add", ".")
+	git(t, a, "-C", dir, "commit", "-m", "v1")
+	commit := git(t, a, "-C", dir, "rev-parse", "HEAD")
+	addPlugin(t, a, dir, "--ref", commit)
 	db, err := store.Open(t.Context(), a.DataDir, false)
 	if err != nil {
 		t.Fatal(err)
@@ -230,6 +234,9 @@ func TestSharePluginAddedByV21(t *testing.T) {
 	sharePlugin(t, a, "demo")
 	syncAll(t, a, b)
 	settled(t, a, b)
+	if v := plugins(t, a)["demo"]; v.Commit != commit || v.Ref != commit || v.Source == "" {
+		t.Fatalf("sharing lost the pinned source: %+v", v)
+	}
 	if !strings.Contains(injected(t, b), "ALWAYS-TEXT") {
 		t.Fatal("the plugin did not arrive")
 	}
