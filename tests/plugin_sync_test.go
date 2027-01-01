@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/whynpc9/CtxFerry/internal/app"
+	"github.com/whynpc9/CtxFerry/internal/store"
 	"github.com/whynpc9/CtxFerry/internal/testcli"
 )
 
@@ -158,6 +159,31 @@ func TestSharedPluginReachesAnotherDevice(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	settled(t, a, b)
+}
+
+// Schema v21 stored another digest for a manifest with "settings": {}. Such a
+// plugin can still be shared.
+func TestSharePluginAddedByV21(t *testing.T) {
+	a, b, _ := syncedPair(t)
+	dir := filepath.Join(t.TempDir(), "demo")
+	writePlugin(t, dir, "demo", "ALWAYS-TEXT")
+	writeSkillFixture(t, filepath.Join(dir, "plugin.json"), manifest(`{"settings":{},"context":[{"file":"context/all.md"}]}`), 0600)
+	addPlugin(t, a, dir)
+	db, err := store.Open(t.Context(), a.DataDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE plugins SET package=json_set(package,'$.digest',?)", strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	a.Run(t, "plugin", "enable", "demo", "--json").Success(t)
+	sharePlugin(t, a, "demo")
+	syncAll(t, a, b)
+	settled(t, a, b)
+	if !strings.Contains(injected(t, b), "ALWAYS-TEXT") {
+		t.Fatal("the plugin did not arrive")
+	}
 }
 
 // publishedText is every file of the published snapshot.

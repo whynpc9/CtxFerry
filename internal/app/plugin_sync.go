@@ -54,7 +54,9 @@ type pluginScopePayload struct {
 
 // shared returns the payload and the objects that publish p.
 func (p pluginContent) shared() (SharedPlugin, map[string][]byte) {
-	out := SharedPlugin{Name: p.Name, Version: p.Version, Description: p.Description, Digest: p.Digest,
+	// The digest is computed again: schema v21 stored a different one for a
+	// manifest with an empty settings object.
+	out := SharedPlugin{Name: p.Name, Version: p.Version, Description: p.Description, Digest: p.digest(),
 		Settings: p.Settings, Context: p.Context, Guides: p.Guides}
 	if p.Git && validPublicSkillURL(p.Source) {
 		out.Source, out.Subdir, out.Ref, out.Commit = p.Source, p.Subdir, p.Ref, p.Commit
