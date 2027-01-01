@@ -77,8 +77,40 @@ ctxferry plugin update t3os
 ctxferry plugin remove t3os
 ```
 
-Plugins stay on this device. They do not [sync](sync.md) yet and are not part of
-a [workspace backup](recovery.md), so add them on each machine.
+## Share with your other devices
+
+A plugin stays on this device until you share it. Sharing uses your private
+[sync](sync.md) repository, so the other devices never contact the plugin's
+source.
+
+**Update CtxFerry, including the desktop app, on every device first.** Once a
+workspace has shared a plugin, a version without `plugin share` stops syncing
+with `unsupported-schema` until you update it. It keeps its local work.
+
+```sh
+ctxferry plugin share t3os                      # preview
+ctxferry plugin share t3os --confirm <token>
+ctxferry sync
+```
+
+Run the first share of a workspace yourself, in your own terminal: an agent's
+session refuses it. After that an agent may share a plugin too.
+
+From then on:
+
+- The plugin's text and where it is enabled are the same on every device.
+  `enable`, `disable`, `update` and `remove` apply to all of them after a sync.
+- Settings and `mute` stay on each device. Set `hosts` again on each one.
+- A device that already had the plugin switches to the shared text and scopes,
+  and keeps its settings and mute.
+- Other devices inject the text without another review. You reviewed it when you
+  added or updated it.
+- A plugin from a local directory or an SSH address can be updated only on the
+  device that knows the source, which is not shared.
+- You can remove a shared plugin, but not unshare it.
+
+If two devices update the plugin to different versions, sync reports a
+[conflict](recovery.md) and shows both texts.
 
 ## Use T3OS machines from every agent
 
@@ -95,6 +127,9 @@ without a password prompt. Then add the plugin as above, and run:
 ctxferry plugin set t3os hosts=<name>
 ctxferry plugin enable t3os
 ```
+
+If you [share the plugin](#share-with-your-other-devices), the other machines need
+only the SSH check and `plugin set`.
 
 With several T3OS machines, list them all. A short note helps agents choose, and
 they skip a machine that does not answer:

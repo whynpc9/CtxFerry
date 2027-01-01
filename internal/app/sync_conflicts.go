@@ -85,6 +85,11 @@ func samePayload(a, b remoteRecord) bool {
 	return reflect.DeepEqual(strip(a), strip(b))
 }
 
+func mergesEqual(current, proposed remoteRecord) bool {
+	kind, ok := lookupKind(proposed.Kind)
+	return ok && kind.mergeEqual && sameContent(current, proposed)
+}
+
 // Pending dependencies form commit units; unchanged parents do not couple unrelated edits.
 func planOperations(remote, local map[string][]byte, ops []operation) (map[string][]byte, []operation, map[string]bool, map[string]string, error) {
 	conflicts := map[string]bool{}
@@ -133,6 +138,8 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				conflicts[o.id] = true
 				blocked[o.id] = "record-conflict"
 			}
+		case baseRev != remoteRev && current != nil && mergesEqual(*current, r):
+			published[o.id] = true
 		case baseRev != remoteRev:
 			conflicts[o.id] = true
 			blocked[o.id] = "record-conflict"
@@ -450,6 +457,12 @@ func conflictView(b []byte, files map[string][]byte) (*ConflictVersion, error) {
 			hidden = append(hidden, "summary")
 		}
 	}
+	if list, ok := payload["files"].([]any); ok && r.Kind == pluginKind && !r.Deleted {
+		// The text is what a person compares, not its hash.
+		for i, f := range r.Plugin.Files {
+			list[i].(map[string]any)["text"] = string(files["objects/"+f.SHA256])
+		}
+	}
 	r.Payload = payload
 	return &ConflictVersion{r.publishedEnvelope, hidden}, nil
 }
@@ -589,6 +602,11 @@ func (a App) Resolve(ctx context.Context, id, token, take string, input []byte) 
 				return e
 			}
 		}
+		if take == "local" && r.Deleted {
+			if e = includePendingDeletions(ctx, c, f, r.ID); e != nil {
+				return e
+			}
+		}
 		if e = applyExplicit(ctx, c, f, r.publishedEnvelope, remote, epoch); e != nil {
 			return e
 		}
@@ -643,6 +661,54 @@ func includePendingDependencies(ctx context.Context, c *sql.Conn, files map[stri
 			}
 			if !record.Deleted {
 				queue = append(queue, dependencies(record)...)
+			}
+		}
+	}
+	return nil
+}
+
+// includePendingDeletions does the same for a chosen deletion: the records that
+// depend on it, such as the scopes of a removed plugin, are pending deletions
+// while the published ones are still live.
+func includePendingDeletions(ctx context.Context, c *sql.Conn, files map[string][]byte, root string) error {
+	// The last round may have deleted dependents that it had just fetched.
+	if err := queueChanges(ctx, c); err != nil {
+		return err
+	}
+	rows, err := c.QueryContext(ctx, `SELECT base,proposed FROM sync_outbox o
+		WHERE NOT EXISTS(SELECT 1 FROM sync_conflicts s WHERE s.id=o.id AND s.active=1)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type deletion struct {
+		remoteRecord
+		raw []byte
+	}
+	var pending []deletion
+	for rows.Next() {
+		var base, proposed []byte
+		if err := rows.Scan(&base, &proposed); err != nil {
+			return err
+		}
+		r, err := decodeRecord(proposed)
+		if err != nil {
+			return err
+		}
+		if r.Deleted && bytes.Equal(base, files[recordPath(r.ID)]) {
+			pending = append(pending, deletion{r, proposed})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	seen := map[string]bool{root: true}
+	for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+		for _, d := range pending {
+			if !seen[d.ID] && slices.Contains(dependencies(d.remoteRecord), queue[0]) {
+				seen[d.ID] = true
+				files[recordPath(d.ID)] = d.raw
+				queue = append(queue, d.ID)
 			}
 		}
 	}

@@ -19,7 +19,7 @@ const (
 	backupArtifacts = "artifacts"
 	backupManifest  = "manifest.json"
 	backupRef       = "refs/ctxferry/backup"
-	backupBoundary  = "Plaintext backup. Protect the destination. Provider-held credential values, provider sessions, Git authentication, execution trust, Skill installation receipts, installed Skill files and plugins are excluded. Git history and user-authored content can contain pasted secrets; review them before writing."
+	backupBoundary  = "Plaintext backup. Protect the destination. Provider-held credential values, provider sessions, Git authentication, execution trust, Skill installation receipts, and installed Skill files are excluded, as are unshared plugins unless local-only content is included. Git history and user-authored content can contain pasted secrets; review them before writing."
 )
 
 type WorkspaceBackup struct {
@@ -114,6 +114,9 @@ func (a App) copyBackupCatalog(ctx context.Context, source *sql.DB, destination 
 			if _, err := conn.ExecContext(ctx, statement); err != nil {
 				return err
 			}
+		}
+		if err := backupPlugins(ctx, conn, includeLocal); err != nil {
+			return err
 		}
 		if includeLocal {
 			// The catalog write lock also excludes artifact additions and

@@ -245,7 +245,7 @@ func render(w io.Writer, result any) error {
 				return err
 			}
 		}
-	case app.PluginPlan, app.PluginList, app.PluginDetail, app.PluginReceipt, app.PluginRemoval, app.PluginGuideText:
+	case app.PluginPlan, app.PluginList, app.PluginDetail, app.PluginReceipt, app.PluginRemoval, app.PluginShare, app.PluginGuideText:
 		return renderPlugin(w, r)
 	case app.DoctorReport:
 		return renderDoctor(w, r)

@@ -10,11 +10,11 @@ title: 跨设备私有同步
 
 使用专用的私有仓库，不要使用业务源码仓库。任何能够读取同步仓库的人或设备，都可以读取整个已发布 Workspace，与 Project 订阅无关。私有仓库访问权限不等于端到端内容加密。
 
-类型化导出包括 Project 及其远程地址、标签、关联、env 和变体，设备摘要（名称、操作系统、架构和标签），命名 Provider，Context 文档（包括叠加层），Resource，凭据引用，共享 Skill pin 和组，以及 Artifact 和运行记录。Artifact 字节保存在你的 Cloudflare R2 存储桶中，绝不进入仓库（见 [Artifact](skills-and-artifacts.md#artifact)）。尤其要注意：
+类型化导出包括 Project 及其远程地址、标签、关联、env 和变体，设备摘要（名称、操作系统、架构和标签），命名 Provider，Context 文档（包括叠加层），Resource，凭据引用，共享 Skill pin 和组，共享[插件](plugins.md#与其他设备共享)及其启用位置，以及 Artifact 和运行记录。Artifact 字节保存在你的 Cloudflare R2 存储桶中，绝不进入仓库（见 [Artifact](skills-and-artifacts.md#artifact)）。尤其要注意：
 
 - Context 文档会发布其**完整正文**，除非它是用 `--local` 写入的。
 - SecretBinding 包含 Provider 和定位器元数据，绝不包含凭据值或 Provider 会话。
-- 本地文档和 Resource、Checkout 路径和绑定、端点覆盖、执行信任和授权、SQLite 文件、索引、凭据存储和身份验证材料都会被排除。
+- 未共享的插件、插件设置、本地文档和 Resource、Checkout 路径和绑定、端点覆盖、执行信任和授权、SQLite 文件、索引、凭据存储和身份验证材料都会被排除。
 - Git 历史保留已发布明文，包括后来从当前快照删除的内容。
 
 扫描和允许列表无法发现粘贴到散文中的所有凭据。发布前请检查原始共享材料。不能托管在 GitHub 上的内容必须保持 local-only。

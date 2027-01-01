@@ -55,8 +55,10 @@ type remoteRecord struct {
 	// legacyEnv one published before ADR 0003.
 	legacyProject bool
 	legacyEnv     bool
-	SkillPin      SkillPackage `json:"-"`
-	SkillGroup    SkillGroup   `json:"-"`
+	SkillPin      SkillPackage       `json:"-"`
+	SkillGroup    SkillGroup         `json:"-"`
+	Plugin        SharedPlugin       `json:"-"`
+	PluginScope   pluginScopePayload `json:"-"`
 }
 
 // publishedObjectPaths are the Git objects a record needs. Artifact bytes
@@ -65,7 +67,7 @@ func (r remoteRecord) publishedObjectPaths() []string {
 	if r.Value.Body != nil {
 		return []string{"objects/" + r.Value.Body.SHA256}
 	}
-	return r.skillObjects()
+	return append(r.skillObjects(), r.pluginObjects()...)
 }
 
 func strictJSON(b []byte, v any) error {

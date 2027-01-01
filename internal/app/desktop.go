@@ -191,7 +191,7 @@ SELECT q.id,q.pending,q.conflict,q.blocked,coalesce(p.id,''),coalesce(p.slug,'')
        coalesce(r.kind,CASE WHEN q.id=p.id THEN 'project'
                             WHEN pv.id IS NOT NULL THEN 'provider'
                             WHEN dv.id IS NOT NULL THEN 'device' END,''),
-	       coalesce(nullif(CASE WHEN json_valid(r.metadata) THEN coalesce(json_extract(r.metadata,'$.title'),json_extract(r.metadata,'$.payload.identity'),json_extract(r.metadata,'$.payload.alias')) END,''),
+	       coalesce(nullif(CASE WHEN json_valid(r.metadata) THEN coalesce(json_extract(r.metadata,'$.title'),json_extract(r.metadata,'$.payload.identity'),json_extract(r.metadata,'$.payload.alias'),json_extract(r.metadata,'$.payload.plugin')) END,''),
 	                CASE WHEN json_valid(CAST(o.proposed AS TEXT)) THEN
 	                  coalesce(json_extract(CAST(o.proposed AS TEXT),'$.payload.title'),
 	                           json_extract(CAST(o.proposed AS TEXT),'$.payload.name')) END,pv.name,''),

@@ -34,6 +34,9 @@ type recordKind struct {
 	// may already break (data from before the constraint existed). Sync
 	// still holds a pending record that would add a collision.
 	heldKeys func(r remoteRecord) []string
+	// mergeEqual lets two devices make the same edit: a pending record that
+	// leaves the state another device already published is no conflict.
+	mergeEqual bool
 	// install writes the local projection of r.
 	install func(ctx context.Context, c *sql.Conn, files map[string][]byte, r remoteRecord) error
 	// exportIdentity tracks the exported revision in export_identities.
@@ -50,6 +53,7 @@ func init() {
 	recordKinds = []recordKind{
 		projectKind, deviceRecordKind, providerKind, artifactStoreRecordKind, contextKind,
 		resourceKind, secretBindingRecordKind, runRecordKind, artifactRecordKind, skillPinRecordKind, skillGroupRecordKind,
+		pluginRecordKind, pluginScopeRecordKind,
 	}
 }
 

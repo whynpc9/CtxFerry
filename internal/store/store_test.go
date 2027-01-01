@@ -190,6 +190,24 @@ func TestV20IdentifiesExistingRequests(t *testing.T) {
 	}
 }
 
+// Builds that would change a shared plugin without its records stay out.
+func TestV22KeepsPlugins(t *testing.T) {
+	root := legacyCatalog(t, 21, `INSERT INTO plugins(name,package,files) VALUES('demo','{}','{}');
+ INSERT INTO plugin_scopes VALUES('demo','tag','web');`)
+	db, err := Open(t.Context(), root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v, plugins int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM plugins)+(SELECT count(*) FROM plugin_scopes)").Scan(&plugins); err != nil || plugins != 2 {
+		t.Fatal(plugins, err)
+	}
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 22 {
+		t.Fatal(v, err)
+	}
+}
+
 // A catalog from before plugins opens with none, and keeps its data.
 func TestV21AddsPlugins(t *testing.T) {
 	root := legacyCatalog(t, 20, `INSERT INTO projects(id,slug,created_at) VALUES('id','slug','time');`)

@@ -99,7 +99,7 @@ ctxferry sync status --json
 | 工具 `request_approval` 返回 `dialog-unavailable` | `ctxferry mcp` 尚未在此 Harness 中测试过，或该 Harness 无法显示表单 | 用 `trust watch` 或 `trust grant <token>` 批准 |
 | `approval-denied` | 有人拒绝了该命令或持久信任请求：在 `exec` 的提示中拒绝，或在最近两分钟内运行了 `trust deny` | 不要重试。如需批准，由人运行 `trust grant <token>` 或 `trust enable` |
 | `approval-stale` | `--request` 指定的请求已被批准或拒绝 | 用 `trust pending` 查看当前请求 |
-| `human-required` | 在编码 Agent 的会话中运行了 `trust enable`、`trust grant`、`trust deny` 或 `trust watch` | 在 Agent 之外、你自己的终端中运行 |
+| `human-required` | 在编码 Agent 的会话中运行了 `trust enable`、`trust grant`、`trust deny` 或 `trust watch`，或 Workspace 的第一次 `plugin share` | 在 Agent 之外、你自己的终端中运行 |
 | `artifact add` 的 `secret-detected` | 某个文件包含令牌、私钥，或 env 文件中的凭据字段 | 移除 Secret，或对已检查的文件传入 `--accept-file <path>` |
 | `conflict` | 一条或多条记录具有保留的 base/local/remote 版本 | 按照[解决记录冲突](recovery.md#解决记录冲突)处理 |
 | `branch-exists` | 首次初始化发现同步分支已存在 | 检查并验证该 Workspace；要加入它，使用全新数据根目录，不要覆盖分支 |
