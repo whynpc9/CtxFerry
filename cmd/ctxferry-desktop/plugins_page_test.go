@@ -239,6 +239,23 @@ func TestPluginResultIsDroppedAfterLeaving(t *testing.T) {
 	}
 }
 
+func TestPluginAddedWhileAnotherPageIsOpen(t *testing.T) {
+	core, _, _ := setupPerfWorkspace(t)
+	d, _ := pluginsDesktop(t, core)
+	dir := filepath.Join(t.TempDir(), "aa")
+	writeTestPlugin(t, dir, "aa", "1.0.0", "AA")
+	d.plugins.source = dir
+	d.previewPluginAdd()
+	d.navigate(desktopRoute{Page: pageArtifacts, RecordID: "a-report"})
+	d.confirmPluginPlan()
+	if d.route.Page != pageArtifacts || d.route.RecordID != "a-report" {
+		t.Errorf("the other page lost its selection: %+v", d.route)
+	}
+	if storedPlugin(t, d, "aa").Name != "aa" || d.plugins.name != "aa" {
+		t.Errorf("not stored or not selected: %q, %v", d.plugins.name, d.plugins.actionErr)
+	}
+}
+
 func TestPluginWithoutRoomIsOnHome(t *testing.T) {
 	core, _, snap := setupPerfWorkspace(t)
 	project := snap.Bindings[0].ProjectID

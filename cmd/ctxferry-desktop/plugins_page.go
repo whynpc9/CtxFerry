@@ -1248,7 +1248,9 @@ func (d *desktop) confirmPluginPlan() {
 		return d.core.AddPlugin(ctx, in)
 	}, func(app.PluginPlan) {
 		p.choose(name)
-		d.route.RecordID = name
+		if d.route.Page == pagePlugins { // The write goes on while the user looks elsewhere.
+			d.route.RecordID = name
+		}
 		p.doneSync = plan.Shared
 		if updating != "" {
 			p.done, p.doneNote = "Updated to "+pluginTitle(name, plan.Plugin.Version), nextSession
