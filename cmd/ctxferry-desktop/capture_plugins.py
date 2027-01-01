@@ -321,6 +321,7 @@ def main():
         w.nav("Plugins")
         w.label_prefix("t3os, ")
         w.click_prefix("t3os, ")
+        top(w)  # Takes the pointer, and with it the tooltip, off the sidebar.
         w.capture(root, "C1-plugin", "Compact 1024x680, t3os shared and active, three plugins")
         w.click("Add plugin…")
         w.set_value("Git URL or folder", str(sources / "release-train"))

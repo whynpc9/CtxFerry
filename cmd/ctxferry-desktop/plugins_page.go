@@ -388,10 +388,10 @@ func (d *desktop) pluginList() {
 							cut(muted(v.Version)).Style(style.NoShrink(true))
 							ui.Spacer()
 							if v.Reason == app.PluginLeftOut {
-								muted("needs " + groupedDigits(v.Characters)).Style(style.NoShrink(true))
+								muted("needs " + characterCount(v.Characters)).Style(style.NoShrink(true))
 							}
 							if v.Active {
-								muted(groupedDigits(v.Characters)).Style(style.NoShrink(true)).Tooltip(characterCount(v.Characters) + " at session start " + p.inPlace())
+								muted(characterCount(v.Characters)).Style(style.NoShrink(true))
 							}
 						})
 						ui.Row().Style(style.Gap(sp2), style.Align(style.Center), style.Wrap(true)).Children(func() {
@@ -615,7 +615,15 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 			if !p.receipt(d, atScopes) {
 				muted(reach)
 			}
-		}, nil)
+		}, func() {
+			// The receipt takes the place of reach, so what a switch covers is
+			// also said where it always stays.
+			if v.Shared {
+				chip(toneNeutral, icSync, "All devices")
+			} else {
+				chipLocal()
+			}
+		})
 		if p.at == atScopes && p.actionErr != nil {
 			pluginFailure("The plugin was not changed", p.actionErr)
 		}
@@ -625,9 +633,10 @@ func (d *desktop) pluginScopes(v *app.DesktopPlugin) {
 		set := func(scope app.Scope, label string) func(bool) {
 			return func(on bool) { d.setPluginScope(v, scope, label, on) }
 		}
-		covered := toneOk
-		if v.Muted {
-			covered = toneNeutral
+		// A wider place is good news only where agents get the plugin from it.
+		covered := toneNeutral
+		if v.Reason == app.PluginActive || v.Reason == app.PluginElsewhere {
+			covered = toneOk
 		}
 		facts(func() {
 			switchRow("Everywhere", "", covered, "Every Project, and directories outside one", on("workspace", ""), locked, v.Name+" everywhere", set(app.Scope{Kind: "workspace"}, "everywhere"))
@@ -961,7 +970,7 @@ func diffWell(label, diff string) {
 				if len(line) >= 2 && line[1] == ' ' {
 					mark, text = line[:1], line[2:]
 				}
-				row := ui.Row().Key(i).Style(style.Gap(sp2), style.Padding(1, sp3), style.Align(style.Start))
+				row := ui.Row().Key(i).Style(style.Gap(sp3), style.Padding(1, sp3), style.Align(style.Start))
 				col := tk.Text
 				switch mark {
 				case "+":
@@ -1141,7 +1150,7 @@ func (d *desktop) pluginSourceForm() {
 			ui.Column().Style(style.Gap(sp1)).Children(func() {
 				strong("Folder inside the source")
 				muted("Optional. Where plugin.json is, if not at the top.")
-				textInput(&p.subdir, "plugins.subdir").Placeholder("plugins/example").Label("Folder inside the source").Style(style.Width(style.Fill)).Disabled(reading)
+				textInput(&p.subdir, "plugins.subdir").Placeholder("e.g. plugins/example").Label("Folder inside the source").Style(style.Width(style.Fill)).Disabled(reading)
 			})
 		}
 		ui.Column().Style(style.Gap(sp1)).Children(func() {
@@ -1149,7 +1158,7 @@ func (d *desktop) pluginSourceForm() {
 			if p.updating == "" {
 				muted("Optional, for Git. Without one, the newest commit of the default branch is pinned. A plain folder is read as it is now.")
 			}
-			textInput(&p.ref, "plugins.ref").Placeholder("v1.2.0").Label("Tag or commit").Style(style.Width(style.Fill)).Disabled(reading)
+			textInput(&p.ref, "plugins.ref").Placeholder("e.g. v1.2.0").Label("Tag or commit").Style(style.Width(style.Fill)).Disabled(reading)
 		})
 		if p.actionErr != nil {
 			pluginFailure("The plugin could not be read", p.actionErr)
@@ -1483,7 +1492,7 @@ func (d *desktop) pluginShareView() {
 	}
 	stays := effect{toneNeutral, "Stays here", "Settings and mute. Each device sets its own."}
 	if text := waitingText(slices.Sorted(maps.Keys(share.Plugin.Settings)), share.Plugin.Context); text != "" {
-		stays = effect{toneAttention, "Set on each device", "Settings and mute stay here. On the other devices too: " + strings.ToLower(text[:1]) + text[1:]}
+		stays = effect{toneNeutral, "Set on each device", "Settings and mute stay here. On the other devices too: " + strings.ToLower(text[:1]) + text[1:]}
 	}
 	dashedCard(func() {
 		previewBadge()
@@ -1570,7 +1579,8 @@ func (d *desktop) pluginRemoveView() {
 		}
 		if shared {
 			confirm = "Remove from all devices"
-			effects = append(effects, effect{toneAttention, "Other devices", "Lose the plugin and their settings for it at their next sync. If one of them updates it before that, you choose which change to keep."})
+			effects = append(effects, effect{toneAttention, "Other devices", "Lose the plugin and their settings for it at their next sync. If one of them updates it before that, you choose which change to keep."},
+				effect{toneAttention, "Older CtxFerry", "A device that stopped syncing because its CtxFerry is too old for plugins still needs the update."})
 		}
 		effects = append(effects, effect{toneNeutral, "Files", "None. A plugin writes nothing outside CtxFerry."})
 		effectRows(effects)
