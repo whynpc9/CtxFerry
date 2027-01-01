@@ -128,7 +128,7 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `dialog-unavailable` from the tool `request_approval` | `ctxferry mcp` has not been tested with this harness, or the harness cannot show a form | Approve with `trust watch` or `trust grant <token>` |
 | `approval-denied` | Someone declined this command or trust review, at the prompt of `exec` or with `trust deny` in the last two minutes | Do not retry it. To approve it after all, a human runs `trust grant <token>` or `trust enable` |
 | `approval-stale` | The request passed with `--request` was already granted or denied | Review the current one with `trust pending` |
-| `human-required` | `trust enable`, `trust grant`, `trust deny` or `trust watch` ran inside a coding agent's session | Run it in your own terminal, outside the agent |
+| `human-required` | `trust enable`, `trust grant`, `trust deny` or `trust watch`, or a workspace's first `plugin share`, ran inside a coding agent's session | Run it in your own terminal, outside the agent |
 | `secret-detected` from `artifact add` | A file holds a token, a private key, or an env file's credential fields | Remove the secret, or pass `--accept-file <path>` for a file you checked |
 | `conflict` | One or more records have preserved base/local/remote versions | Follow [Resolve a record conflict](recovery.md#resolve-a-record-conflict) |
 | `branch-exists` | First initialization found an existing sync branch | Inspect and validate that Workspace; to join it, use a fresh data root rather than overwriting the branch |

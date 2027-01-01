@@ -155,7 +155,7 @@ ctxferry workspace backup --to /protected/ctxferry-device-backup \
   --include-local-only --json
 ```
 
-This adds local-only records, checkout bindings, subscriptions, Resource
+This adds local-only records, unshared plugins, plugin settings, checkout bindings, subscriptions, Resource
 endpoint overrides, and artifacts that have not reached the artifact store,
 with their verified bytes. Both modes exclude credential stores, provider
 sessions, Git authentication, and execution trust. Secret references and

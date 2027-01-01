@@ -19,7 +19,7 @@ var ErrUnsupportedSchema = errors.New("unsupported local schema")
 var ErrMigrationRequired = errors.New("local schema requires migration")
 
 // SchemaVersion is the catalog schema this build reads and writes.
-const SchemaVersion = 21
+const SchemaVersion = 22
 
 const schemaVersion = SchemaVersion
 
@@ -36,7 +36,7 @@ const legacyVersion = 14
 // version created it, and then runs data. Migration tests outside this package
 // use it to build the catalogs an upgrade starts from.
 func CreateLegacy(ctx context.Context, root string, version int, data string) error {
-	if version < 1 || version > 20 {
+	if version < 1 || version > 21 {
 		return ErrUnsupportedSchema
 	}
 	path := Path(root)
@@ -86,6 +86,11 @@ func CreateLegacy(ctx context.Context, root string, version int, data string) er
 	}
 	if version >= 20 {
 		if _, err = db.ExecContext(ctx, approvalRequestSchema); err != nil {
+			return err
+		}
+	}
+	if version >= 21 {
+		if _, err = db.ExecContext(ctx, pluginSchema); err != nil {
 			return err
 		}
 	}
@@ -182,7 +187,7 @@ func OpenCatalog(ctx context.Context, path string, create bool) (*sql.DB, error)
 	for _, step := range []struct {
 		version int
 		script  string
-	}{{19, deviceApprovalSchema}, {20, approvalRequestSchema}, {21, pluginSchema}} {
+	}{{19, deviceApprovalSchema}, {20, approvalRequestSchema}, {21, pluginSchema}, {22, sharedPluginSchema}} {
 		if version < step.version {
 			if err = applySchema(ctx, db, step.version, step.script); err != nil {
 				return fail(err)
@@ -271,6 +276,10 @@ CREATE TABLE plugin_scopes (
  PRIMARY KEY(plugin,kind,id)
 );
 PRAGMA user_version=21;`
+
+// sharedPluginSchema keeps out builds from before plugins could be shared. They
+// would change a shared plugin without changing its records.
+const sharedPluginSchema = `PRAGMA user_version=22;`
 
 // migrateV17 applies ADR 0004: a Project carries its auto-exec rules.
 func migrateV17(ctx context.Context, db *sql.DB) error {

@@ -177,13 +177,14 @@ projection and confirmation examples.
 | --- | --- | --- |
 | `ctxferry plugin add <git-url\|directory>` | `--subdir <path>`, `--ref <tag-or-commit>`, `--confirm <token>` | Preview a plugin; store it only with the token from that exact preview. Adding does not enable it. |
 | `ctxferry plugin update <name>` | `--ref <tag-or-commit>`, `--confirm <token>` | Preview what a new version changes, or store the previewed one. |
-| `ctxferry plugin enable\|disable <name>` | `--project <project>`, `--tag <tag>` | Turn a plugin on or off everywhere, or for one Project or Project tag. |
+| `ctxferry plugin enable\|disable <name>` | `--project <project>`, `--tag <tag>` | Turn a plugin on or off everywhere, or for one Project or Project tag. Applies to all devices if the plugin is shared. |
 | `ctxferry plugin mute\|unmute <name>` | — | Turn a plugin off on this device only, or undo that. |
 | `ctxferry plugin set <name> <key>=<value>...` | — | Set a plugin's settings on this device. An empty value clears one. |
 | `ctxferry plugin list` | — | List plugins, whether each is active here, and its characters. |
 | `ctxferry plugin show <name>` | — | Show a plugin and the text it injects here. |
 | `ctxferry plugin read <name>/<guide>` | — | Print a plugin's guide. Works outside a Project. |
-| `ctxferry plugin remove <name>` | — | Delete a plugin and its settings from this device. |
+| `ctxferry plugin share <name>` | `--confirm <token>` | Preview, then start syncing a plugin and where it is enabled. Update CtxFerry on every device first; a workspace's first share is refused inside an agent's session. |
+| `ctxferry plugin remove <name>` | — | Delete a plugin and its settings from this device, and from your other devices if it is shared. |
 
 See [Plugins](plugins.md) for the package format and limits.
 

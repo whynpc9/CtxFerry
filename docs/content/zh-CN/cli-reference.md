@@ -147,13 +147,14 @@ shim 运行 PATH 中位于 shim 目录之后的真实程序。当工作目录所
 | --- | --- | --- |
 | `ctxferry plugin add <git-url\|directory>` | `--subdir <path>`、`--ref <tag-or-commit>`、`--confirm <token>` | 预览插件；只有提供该精确预览的 token 才会保存。添加不会启用它。 |
 | `ctxferry plugin update <name>` | `--ref <tag-or-commit>`、`--confirm <token>` | 预览新版本的变更，或保存已预览的版本。 |
-| `ctxferry plugin enable\|disable <name>` | `--project <project>`、`--tag <tag>` | 在所有位置，或为一个 Project 或 Project 标签启用或关闭插件。 |
+| `ctxferry plugin enable\|disable <name>` | `--project <project>`、`--tag <tag>` | 在所有位置，或为一个 Project 或 Project 标签启用或关闭插件。插件已共享时对所有设备生效。 |
 | `ctxferry plugin mute\|unmute <name>` | — | 仅在此设备上关闭插件，或撤销关闭。 |
 | `ctxferry plugin set <name> <key>=<value>...` | — | 在此设备上设置插件的设置。空值会清除该设置。 |
 | `ctxferry plugin list` | — | 列出插件、各插件在此处是否生效及其字符数。 |
 | `ctxferry plugin show <name>` | — | 显示插件及其在此处注入的文本。 |
 | `ctxferry plugin read <name>/<guide>` | — | 打印插件的指南。在 Project 之外也可使用。 |
-| `ctxferry plugin remove <name>` | — | 从此设备删除插件及其设置。 |
+| `ctxferry plugin share <name>` | `--confirm <token>` | 预览，然后开始同步插件及其启用位置。请先在每台设备上更新 CtxFerry；Workspace 的第一次共享在 Agent 会话中会被拒绝。 |
+| `ctxferry plugin remove <name>` | — | 从此设备删除插件及其设置；如果已共享，也会从其他设备删除。 |
 
 包格式和限制请参阅[插件](plugins.md)。
 

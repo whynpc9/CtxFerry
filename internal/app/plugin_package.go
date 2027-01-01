@@ -253,13 +253,6 @@ func parsePlugin(pkg PluginPackage, raw rawPlugin) (pluginContent, error) {
 	if !distinctMembers(manifest) || json.Unmarshal(manifest, &m) != nil {
 		return out, invalidPlugin("plugin.json is not valid JSON or names a member twice")
 	}
-	if len(m.Name) > 64 || !validSlug.MatchString(m.Name) {
-		return out, invalidPlugin("the name in plugin.json must be lowercase letters, digits and single hyphens, at most 64")
-	}
-	if m.Version != "" && (!fieldText(m.Version) || len(m.Version) > 64) || m.Description != "" && !fieldText(m.Description) ||
-		strings.ContainsFunc(m.Version+m.Description, hiddenRune) {
-		return out, invalidPlugin("the version and description in plugin.json must each be one line of text")
-	}
 	pkg.Name, pkg.Version, pkg.Description = m.Name, m.Version, m.Description
 	var own struct {
 		Settings map[string]PluginSetting `json:"settings"`
@@ -268,45 +261,18 @@ func parsePlugin(pkg PluginPackage, raw rawPlugin) (pluginContent, error) {
 	if ext, ok := m.Extensions[pluginExtension]; ok && strictJSON(ext, &own) != nil {
 		return out, invalidPlugin("extensions.%s in plugin.json has an unknown or malformed member; this plugin may need a newer CtxFerry", pluginExtension)
 	}
-	pkg.Settings = own.Settings
-	for name, s := range pkg.Settings {
-		if !pluginSettingName.MatchString(name) || !fieldText(s.Description) || strings.ContainsFunc(s.Description, hiddenRune) {
-			return out, invalidPlugin("setting %q needs a lowercase name and a one-line description", name)
-		}
+	if len(own.Settings) > 0 {
+		pkg.Settings = own.Settings
 	}
-	keep := func(file string) error {
-		text := string(raw.files[file])
-		if err := pluginText(file, text); err != nil {
-			return err
-		}
-		out.files[file] = strings.ReplaceAll(text, "\r\n", "\n")
-		return nil
+	keep := func(file string) {
+		out.files[file] = strings.ReplaceAll(string(raw.files[file]), "\r\n", "\n")
 	}
 	pkg.Context = []PluginFragment{}
 	for _, f := range own.Context {
 		if _, ok := raw.files[f.File]; !ok || !fragmentPath.MatchString(f.File) {
 			return out, invalidPlugin("context file %q must be an existing context/<name>.md", f.File)
 		}
-		if _, repeated := out.files[f.File]; repeated {
-			return out, invalidPlugin("context file %q is listed twice", f.File)
-		}
-		if !validCapabilityTags(f.When.DeviceTags) {
-			return out, invalidPlugin("%s has an invalid device tag condition", f.File)
-		}
-		for _, name := range f.When.Settings {
-			if _, ok := pkg.Settings[name]; !ok {
-				return out, invalidPlugin("%s depends on setting %q, which the plugin does not declare", f.File, name)
-			}
-		}
-		if err := keep(f.File); err != nil {
-			return out, err
-		}
-		// A value that may be missing would leave a hole in an instruction.
-		for _, match := range pluginPlaceholder.FindAllStringSubmatch(out.files[f.File], -1) {
-			if !slices.Contains(f.When.Settings, match[1]) {
-				return out, invalidPlugin("%s uses {{%s}}, which must be one of its when.settings", f.File, match[1])
-			}
-		}
+		keep(f.File)
 		pkg.Context = append(pkg.Context, f)
 	}
 	pkg.Guides = []PluginGuide{}
@@ -314,9 +280,7 @@ func parsePlugin(pkg PluginPackage, raw rawPlugin) (pluginContent, error) {
 		name := guideName(file)
 		switch {
 		case name != "":
-			if err := keep(file); err != nil {
-				return out, err
-			}
+			keep(file)
 			description, err := guideFrontMatter(name, out.files[file])
 			if err != nil {
 				return out, err
@@ -326,16 +290,76 @@ func parsePlugin(pkg PluginPackage, raw rawPlugin) (pluginContent, error) {
 			raw.skip(file) // A fragment the manifest does not list.
 		}
 	}
-	if len(pkg.Context)+len(pkg.Guides) == 0 {
-		return out, invalidPlugin("the plugin has no context fragments and no guides for CtxFerry to use")
-	}
 	out.PluginPackage, out.unused = pkg, raw.unused
 	slices.Sort(out.unused)
 	out.Digest = out.digest()
-	if size := out.mostCharacters(); size > PluginTextLimit {
-		return out, Fail("size-limit", fmt.Sprintf("the plugin's always-on text can reach %d characters, counting %d for each setting it inserts; the limit is %d. Move some of it to a guide", size, pluginSettingLimit, PluginTextLimit))
+	return out, out.check()
+}
+
+// check validates everything about a package but where it came from. A shared
+// plugin passes it again on each device.
+func (p pluginContent) check() error {
+	if !validPluginName(p.Name) {
+		return invalidPlugin("the name in plugin.json must be lowercase letters, digits and single hyphens, at most 64")
 	}
-	return out, nil
+	if p.Version != "" && (!fieldText(p.Version) || len(p.Version) > 64) || p.Description != "" && !fieldText(p.Description) ||
+		strings.ContainsFunc(p.Version+p.Description, hiddenRune) {
+		return invalidPlugin("the version and description in plugin.json must each be one line of text")
+	}
+	for name, s := range p.Settings {
+		if !pluginSettingName.MatchString(name) || !fieldText(s.Description) || strings.ContainsFunc(s.Description, hiddenRune) {
+			return invalidPlugin("setting %q needs a lowercase name and a one-line description", name)
+		}
+	}
+	for _, file := range slices.Sorted(maps.Keys(p.files)) {
+		if err := pluginText(file, p.files[file]); err != nil {
+			return err
+		}
+	}
+	used := map[string]bool{}
+	for _, f := range p.Context {
+		if _, ok := p.files[f.File]; !ok || !fragmentPath.MatchString(f.File) {
+			return invalidPlugin("context file %q must be an existing context/<name>.md", f.File)
+		}
+		if used[f.File] {
+			return invalidPlugin("context file %q is listed twice", f.File)
+		}
+		used[f.File] = true
+		if !validCapabilityTags(f.When.DeviceTags) {
+			return invalidPlugin("%s has an invalid device tag condition", f.File)
+		}
+		for _, name := range f.When.Settings {
+			if _, ok := p.Settings[name]; !ok {
+				return invalidPlugin("%s depends on setting %q, which the plugin does not declare", f.File, name)
+			}
+		}
+		// A value that may be missing would leave a hole in an instruction.
+		for _, match := range pluginPlaceholder.FindAllStringSubmatch(p.files[f.File], -1) {
+			if !slices.Contains(f.When.Settings, match[1]) {
+				return invalidPlugin("%s uses {{%s}}, which must be one of its when.settings", f.File, match[1])
+			}
+		}
+	}
+	for _, g := range p.Guides {
+		description, err := guideFrontMatter(g.Name, p.files[g.File])
+		if err != nil {
+			return err
+		}
+		if guideName(g.File) != g.Name || used[g.File] || description != g.Description {
+			return invalidPlugin("guide %q does not match its file", g.Name)
+		}
+		used[g.File] = true
+	}
+	if len(used) == 0 {
+		return invalidPlugin("the plugin has no context fragments and no guides for CtxFerry to use")
+	}
+	if len(used) != len(p.files) {
+		return invalidPlugin("the plugin holds files that it does not use")
+	}
+	if size := p.mostCharacters(); size > PluginTextLimit {
+		return Fail("size-limit", fmt.Sprintf("the plugin's always-on text can reach %d characters, counting %d for each setting it inserts; the limit is %d. Move some of it to a guide", size, pluginSettingLimit, PluginTextLimit))
+	}
+	return nil
 }
 
 // pluginText refuses text a reviewer could not see as the agent reads it.

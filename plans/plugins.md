@@ -1,6 +1,6 @@
 # Plan: plugins for CtxFerry
 
-Status: proposed, 2027-01-01. Reviewed by GPT-6.3 Astra and Gemini 4 Neon over three rounds (rework, approve with changes, approve). The user approved it the same day and decided to treat T3OS machines as external devices, like a printer. Phase 1 is implemented; see [ADR 0008](../docs/adr/0008-plugins.md).
+Status: proposed, 2027-01-01. Reviewed by GPT-6.3 Astra and Gemini 4 Neon over three rounds (rework, approve with changes, approve). The user approved it the same day and decided to treat T3OS machines as external devices, like a printer. Phases 1 and 2 are implemented; see [ADR 0008](../docs/adr/0008-plugins.md).
 
 ## Outcome
 
@@ -66,7 +66,7 @@ ctxferry plugin list | show <name>                       state, why it is or is 
 ctxferry plugin read    <name>/<guide>                   works outside a Project
 ctxferry plugin update  <name> [--ref r]                 diff, then --confirm <token>
 ctxferry plugin remove  <name>
-ctxferry plugin share   <name>                           phase 2
+ctxferry plugin share   <name>                           preview, then --confirm <token>
 ```
 
 - Scopes only add. A plugin is active when it is enabled everywhere, for one of the Project's tags or for the Project, and not muted on this device. There are no negative rules, so there is no precedence. Disabling one Project of a plugin that is enabled everywhere fails and says to enable it by tag or Project instead.

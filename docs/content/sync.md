@@ -18,14 +18,14 @@ not end-to-end content encryption.
 The typed export includes Projects with their remotes, tags, links, env and
 variants, device summaries (name, OS, architecture and tags), named providers,
 Context documents (overlays included), Resources, credential references, shared Skill pins and
-groups, and artifact and run records. Artifact bytes go to your Cloudflare R2
+groups, shared [plugins](plugins.md#share-with-your-other-devices) and where they are enabled, and artifact and run records. Artifact bytes go to your Cloudflare R2
 bucket, never to the repository (see [Artifacts](skills-and-artifacts.md#artifacts)). In particular:
 
 - A Context document publishes its **complete body** unless it was written
   with `--local`.
 - SecretBindings contain provider and locator metadata, never the credential
   value or provider session.
-- Local documents and Resources, checkout paths and bindings, endpoint
+- Unshared plugins, plugin settings, local documents and Resources, checkout paths and bindings, endpoint
   overrides, execution trust and grants, SQLite files, indexes, credential stores, and
   authentication material are excluded.
 - Git history retains published plaintext, including content later deleted from

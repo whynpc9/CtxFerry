@@ -62,7 +62,30 @@ ctxferry plugin update t3os
 ctxferry plugin remove t3os
 ```
 
-插件只保存在此设备上，目前不参与[同步](sync.md)，也不包含在 [Workspace 备份](recovery.md)中，因此需要在每台机器上分别添加。
+## 与其他设备共享
+
+在你共享之前，插件只保存在此设备上。共享使用你的私有[同步](sync.md)仓库，因此其他设备从不访问插件的来源。
+
+**请先在每台设备上更新 CtxFerry，包括桌面应用。** Workspace 一旦共享过插件，没有 `plugin share` 命令的版本就会停止同步并报告 `unsupported-schema`，直到更新为止。它的本地工作会保留。
+
+```sh
+ctxferry plugin share t3os                      # 预览
+ctxferry plugin share t3os --confirm <token>
+ctxferry sync
+```
+
+Workspace 的第一次共享需要你在自己的终端中运行：Agent 会话会拒绝执行。之后 Agent 也可以共享插件。
+
+共享之后：
+
+- 插件的文本和启用位置在每台设备上都相同。`enable`、`disable`、`update` 和 `remove` 在同步后对所有设备生效。
+- 设置和 `mute` 保留在各自的设备上。请在每台设备上重新设置 `hosts`。
+- 已有该插件的设备会改用共享的文本和启用位置，并保留自己的设置和 mute 状态。
+- 其他设备无需再次审阅即可注入文本，因为你在添加或更新时已经审阅过。
+- 来自本地目录或 SSH 地址的插件，只能在知道来源的设备上更新；来源不会共享。
+- 共享的插件可以移除，但不能取消共享。
+
+如果两台设备把插件更新到不同版本，同步会报告[冲突](recovery.md)并显示两份文本。
 
 ## 让所有 Agent 使用 T3OS 机器
 
@@ -74,6 +97,8 @@ ctxferry plugin remove t3os
 ctxferry plugin set t3os hosts=<name>
 ctxferry plugin enable t3os
 ```
+
+如果你[共享了插件](#与其他设备共享)，其他机器只需确认 SSH 并运行 `plugin set`。
 
 如果有多台 T3OS 机器，请全部列出。简短的备注有助于 Agent 选择；没有响应的机器会被跳过：
 

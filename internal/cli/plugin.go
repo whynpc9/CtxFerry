@@ -19,7 +19,8 @@ scripts, hooks or secrets and write nothing into an agent's own directories.
   ctxferry plugin add https://github.com/whynpc9/CtxFerry --subdir plugins/t3os
   ctxferry plugin add … --confirm <token>      after reviewing the preview
   ctxferry plugin set t3os hosts=my-box
-  ctxferry plugin enable t3os                  everywhere, or with --project or --tag`
+  ctxferry plugin enable t3os                  everywhere, or with --project or --tag
+  ctxferry plugin share t3os                   also on your other devices`
 
 func pluginCommand(ctx context.Context, invoke invoker, selector *string) *cobra.Command {
 	group := &cobra.Command{Use: "plugin", Short: "Add, enable and disable third-party instructions for agents", Long: pluginHelp}
@@ -73,7 +74,33 @@ func pluginCommand(ctx context.Context, invoke invoker, selector *string) *cobra
 		func(a app.App, cwd string, args []string) (any, error) { return a.ShowPlugin(ctx, args[0], cwd) })
 	command("read <name>/<guide>", "Print a plugin's guide", cobra.ExactArgs(1),
 		func(a app.App, _ string, args []string) (any, error) { return a.ReadPluginGuide(ctx, args[0]) })
-	command("remove <name>", "Delete a plugin and its settings from this device", cobra.ExactArgs(1),
+	var shareConfirm string
+	share := command("share <name>", "Preview or start syncing a plugin to your other devices", cobra.ExactArgs(1),
+		func(a app.App, _ string, args []string) (any, error) {
+			if shareConfirm != "" {
+				plan, err := a.SharePlugin(ctx, args[0], "")
+				if err != nil {
+					return nil, err
+				}
+				if plan.First {
+					if err := requireHuman("sharing a workspace's first plugin"); err != nil {
+						return nil, err
+					}
+				}
+			}
+			return a.SharePlugin(ctx, args[0], shareConfirm)
+		})
+	share.Long = `Preview what sharing a plugin sends to your other devices, then share it with
+--confirm. Its text and where it is enabled sync from then on, and enable,
+disable, update and remove apply to every device. Settings and mute stay on each
+device. A shared plugin cannot become unshared, only removed.
+
+Update CtxFerry on every device first. Once a workspace has shared a plugin, a
+version without this command stops syncing with unsupported-schema until it is
+updated. It loses nothing. For that reason a workspace's first share is a
+human's decision and fails with human-required inside a coding agent's session.`
+	share.Flags().StringVar(&shareConfirm, "confirm", "", "Token from the preview of exactly this content")
+	command("remove <name>", "Delete a plugin: from this device, or from all of them if it is shared", cobra.ExactArgs(1),
 		func(a app.App, _ string, args []string) (any, error) { return a.RemovePlugin(ctx, args[0]) })
 	return group
 }
@@ -111,6 +138,11 @@ func renderPlugin(w io.Writer, result any) error {
 		p.field("Warning", r.Warning)
 	case app.PluginRemoval:
 		p.line("Removed %s.", r.Name)
+		if r.Shared {
+			p.line("It was shared, so your other devices lose it at their next sync.")
+		}
+	case app.PluginShare:
+		renderPluginShare(&p, r)
 	case app.PluginGuideText:
 		p.WriteString(strings.TrimRight(r.Body, "\n") + "\n")
 	}
@@ -131,6 +163,9 @@ func renderPluginPackage(p *textPage, pkg app.PluginPackage) {
 	}
 	p.line("%s", strings.TrimSpace(title+" "+dash(pkg.Description)))
 	source := oneLine(pkg.Source)
+	if source == "" {
+		source = "known only on the device that shared it"
+	}
 	if pkg.Subdir != "" {
 		source += " in " + pkg.Subdir
 	}
@@ -143,6 +178,9 @@ func renderPluginView(p *textPage, v app.PluginView) {
 	renderPluginPackage(p, v.PluginPackage)
 	p.field("State", v.State)
 	p.field("Enabled", strings.Join(v.Enabled, ", "))
+	if v.Shared {
+		p.line("Shared: yes, with where it is enabled; settings and mute stay on this device")
+	}
 	p.line("Size here: %s", pluginCount(v.Characters))
 	for _, name := range slices.Sorted(maps.Keys(v.Settings)) {
 		value := "(not set)"
@@ -150,6 +188,43 @@ func renderPluginView(p *textPage, v app.PluginView) {
 			value = set
 		}
 		p.line("Setting %s = %s — %s", name, value, v.Settings[name].Description)
+	}
+}
+
+func renderPluginShare(p *textPage, r app.PluginShare) {
+	p.line("%s", strings.TrimSpace(r.Plugin.Name+" "+r.Plugin.Version+" "+dash(r.Plugin.Description)))
+	if r.Status == "unchanged" {
+		p.line("It is already shared.")
+		return
+	}
+	size := 0
+	for _, f := range r.Plugin.Files {
+		size += f.Size
+	}
+	p.line("Text: %d files, %d bytes; ctxferry plugin show and plugin read print it", len(r.Plugin.Files), size)
+	source := oneLine(r.Plugin.Source)
+	if source == "" {
+		source = "not shared; only this device can update the plugin"
+	}
+	p.field("Source", source)
+	enabled := strings.Join(r.Enabled, ", ")
+	if enabled == "" {
+		enabled = "nowhere yet"
+	}
+	p.field("Enabled", enabled)
+	if r.Status == "shared" {
+		p.line("\nThe plugin is shared. Your other devices get it at their next sync.")
+	} else {
+		p.line("\nSharing makes your other devices inject this text after their next sync. From then on, enable, disable, update and remove apply to all of them. Settings and mute stay on each device. You can remove a shared plugin, but not unshare it.")
+		if r.First {
+			p.line("\nThis is the workspace's first shared plugin. Update CtxFerry on every device before you confirm: an older version stops syncing with unsupported-schema until it is updated. It loses nothing. An agent cannot confirm this one; run it yourself.")
+		}
+	}
+	if !r.Syncing {
+		p.line("\nThis workspace is not synced yet, so nothing leaves this device until you run ctxferry sync enable.")
+	}
+	if r.Confirm != "" {
+		p.line("\nNothing is shared yet. To share exactly this, repeat the command with --confirm %s", r.Confirm)
 	}
 }
 

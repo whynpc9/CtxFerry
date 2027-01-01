@@ -32,6 +32,9 @@ The Markdown `context inject` renders for a directory: the visible overlay docum
 A pinned package of third-party text: context fragments that `context inject` renders while the plugin is active, and guides. It holds nothing that runs and writes nothing outside the catalog (`internal/app/plugin.go`). See [ADR 0008](docs/adr/0008-plugins.md).
 _Avoid_: extension, integration.
 
+**Shared plugin**
+A plugin whose text and scopes sync as `plugin` and `plugin-scope` records (`internal/app/plugin_sync.go`). Its rows in the catalog are a projection of them. Settings and mute stay on each device.
+
 **Fragment**
 A plugin's always-on text, `context/<name>.md`, with optional conditions on device tags and settings.
 

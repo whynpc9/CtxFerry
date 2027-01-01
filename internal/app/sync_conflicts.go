@@ -85,6 +85,11 @@ func samePayload(a, b remoteRecord) bool {
 	return reflect.DeepEqual(strip(a), strip(b))
 }
 
+func mergesEqual(current, proposed remoteRecord) bool {
+	kind, ok := lookupKind(proposed.Kind)
+	return ok && kind.mergeEqual && sameContent(current, proposed)
+}
+
 // Pending dependencies form commit units; unchanged parents do not couple unrelated edits.
 func planOperations(remote, local map[string][]byte, ops []operation) (map[string][]byte, []operation, map[string]bool, map[string]string, error) {
 	conflicts := map[string]bool{}
@@ -133,6 +138,8 @@ func planOperations(remote, local map[string][]byte, ops []operation) (map[strin
 				conflicts[o.id] = true
 				blocked[o.id] = "record-conflict"
 			}
+		case baseRev != remoteRev && current != nil && mergesEqual(*current, r):
+			published[o.id] = true
 		case baseRev != remoteRev:
 			conflicts[o.id] = true
 			blocked[o.id] = "record-conflict"
@@ -448,6 +455,12 @@ func conflictView(b []byte, files map[string][]byte) (*ConflictVersion, error) {
 		if r.Policy.AgentDisclosure == "reference" || r.Policy.AgentDisclosure == "local-tool" {
 			delete(payload, "summary")
 			hidden = append(hidden, "summary")
+		}
+	}
+	if list, ok := payload["files"].([]any); ok && r.Kind == pluginKind && !r.Deleted {
+		// The text is what a person compares, not its hash.
+		for i, f := range r.Plugin.Files {
+			list[i].(map[string]any)["text"] = string(files["objects/"+f.SHA256])
 		}
 	}
 	r.Payload = payload
