@@ -4,7 +4,7 @@ title: Native desktop
 
 English · [简体中文](zh-CN/desktop.md)
 
-CtxFerry desktop opens the same local Workspace as the CLI, using native MyGo widgets only. It has five destinations. Home answers what needs attention. Projects explain what a Project uses, one tab per concern. Artifacts collects reports, runs and the artifact store across Projects. This device holds what belongs to this machine alone. Sync shows what can travel to another device.
+CtxFerry desktop opens the same local Workspace as the CLI, using native MyGo widgets only. It has six destinations. Home answers what needs attention. Projects explain what a Project uses, one tab per concern. Artifacts collects reports, runs and the artifact store across Projects. Plugins are the third-party instructions your agents get. This device holds what belongs to this machine alone. Sync shows what can travel to another device.
 
 ## Start the app
 
@@ -45,6 +45,7 @@ Home's **Attention** list groups what needs a decision by owner, and each item o
 - **Sync:** conflicts, blocked records and records waiting for publication, each opening Sync → Queue with the matching filter. A conflict is not also counted as blocked or waiting.
 - **Trust:** a Checkout whose reviewed execution definition changed (`execution-definition-changed`) opens that Project's Environment tab on that Checkout.
 - **Artifacts:** a queued upload that failed, and a report site whose last privacy check did not pass.
+- **Plugins:** a plugin that is on for a Project checked out here, but has no room in its context.
 - **This device** counts pending commands and trust reviews individually. Choose **Approvals** to inspect them. This group also flags shims that are off or missing from PATH.
 
 **Finish setting up this device** appears above Attention when setup is incomplete. It covers binding a Checkout and installing agent delivery. Recent reports lists the newest version of up to five report names. Bound Projects shows each Checkout with its variant and trust state. This device reports catalog compatibility, auto-sync and the OS sync service separately.
@@ -89,6 +90,8 @@ The env and rules are shared with every device of the Project. A write is queued
 
 To create an overlay, choose **New overlay document…** and select a scope under **Applies to**. The Project, its tags and global scopes are shared. **This device only (never synced)** selects the `device` scope, which applies on this device even outside a bound Project. Choose **Review change**, then **Save overlay**.
 
+The overlay card also names the plugins active in the Project and links to them.
+
 ![Context listing documents beside the injected AGENTS.md overlay preview](assets/desktop-context.png)
 
 ![Review of the workstation-rules overlay in the device scope, showing local-only storage](assets/desktop-device-overlay-review.png)
@@ -114,6 +117,21 @@ Artifacts works across every subscribed Project, or one chosen with the **Projec
 ![Library across subscribed Projects with a hosted page for latency-review](assets/desktop-library.png)
 
 ![Runs showing the failed latency-bench run, its provenance and collected results](assets/desktop-runs.png)
+
+## Plugins
+
+Plugins does what [`ctxferry plugin`](plugins.md) does, except writing one.
+
+**Seen from** chooses a subscribed Project, or **Outside any Project**. The list shows each plugin's state there, and how much of the 4,096 characters the active ones use. Select a plugin to see why agents get it or not, and the exact text.
+
+- **Settings** come first, if the plugin has any. They stay on this device. A setting without a value is named with the text that waits for it.
+- **Where it is on** has a switch for everywhere, for this Project, and for each other Project or tag. A switch saves at once and applies to new sessions. Unlike `plugin disable`, it turns off only that one place. For a shared plugin, it changes every device after the next sync.
+- **Mute on this device** keeps the plugin from every agent here, wherever it is on. It is never synced.
+- A plugin with no room says how much it needs and links to those that would make room for it.
+- **Add plugin…** and **Check for an update** read the source and show all of the text, or what changed in it, before anything is stored.
+- **Share with your devices…** and **Remove…** say first what happens on your other devices. The first share of a Workspace asks you to confirm that CtxFerry is up to date on all of them, and a desktop started by an agent refuses it.
+
+![Plugins seen from atlas-api: two plugins active, one muted, and browser-checks on for atlas-web only](assets/desktop-plugins.png)
 
 ## This device
 
@@ -173,7 +191,7 @@ Conflict resolution compares base, local and remote evidence. Keep a whole side,
 
 ## Backup contents and recovery
 
-Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, queue state, and confirmed Git history when present. Device-scoped and other local-only Context, Checkout bindings, endpoint overrides, subscriptions, and artifacts not yet in the artifact store are included with the local-only option.
+Every backup includes the Workspace and shared catalog records, shared Context and Project env, Skill pins and sources, shared plugins, queue state, and confirmed Git history when present. Device-scoped and other local-only Context, Checkout bindings, endpoint overrides, subscriptions, plugins you have not shared, plugin settings, and artifacts not yet in the artifact store are included with the local-only option.
 
 Provider-held credential values, provider sessions, Git authentication and execution trust are never included. Skill installation receipts and installed Skill files are also excluded.
 
@@ -195,6 +213,7 @@ The native capture scenario creates isolated data through real CLI/core operatio
 ```sh
 python3 capture_redesign.py /tmp/ctxferry-desktop-capture
 python3 -B capture_approvals.py /tmp/ctxferry-approvals --revision "$(git rev-parse HEAD:cmd/ctxferry-desktop)"
+python3 -B capture_plugins.py /tmp/ctxferry-plugins --revision "$(git rev-parse HEAD)"
 ```
 
-The second command assumes a clean checkout. It captures Home, Approvals, Agent delivery, Sync and Project entry points against a synthetic catalog and a local Git remote. See the [approval and sync review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md) and the earlier [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).
+The last two commands assume a clean checkout. The second captures Home, Approvals, Agent delivery, Sync and Project entry points against a synthetic catalog and a local Git remote. The third captures Plugins. See the [plugins review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-plugins.md), the [approval and sync review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-approvals.md) and the earlier [desktop reform review](https://github.com/whynpc9/CtxFerry/blob/main/docs/development/desktop/review-reform.md).

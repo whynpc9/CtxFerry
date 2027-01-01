@@ -127,7 +127,7 @@ func (d *desktop) backupScope() {
 		ui.Box().Style(style.Columns(style.Tracks(style.Fr(1.2), style.Fr(1), style.Fr(1))), style.GapX(sp4), style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Gap(sp2)).Children(func() {
 				overline("ALWAYS INCLUDED")
-				backupScopeLine(icDatabase, "Workspace, Projects with their env, providers, shared Context and other shared records")
+				backupScopeLine(icDatabase, "Workspace, Projects with their env, providers, shared Context and plugins, and other shared records")
 				backupScopeLine(icSkill, "Skill pins, approvals and sources")
 				backupScopeLine(icSync, "Queue state, conflicts, blocked records and tombstones")
 				backupScopeLine(icCommit, "Git history to "+valueOr(shortCommit(d.data.Sync.Head), "the confirmed head, when one exists"))
@@ -137,7 +137,7 @@ func (d *desktop) backupScope() {
 				ui.Checkbox(bindValue(&s.includeLocal), "Local-only data on "+d.data.Device.Name).Disabled(s.backupReview).OnChange(act(func() {
 					s.backupReview, s.backupAck = false, false
 				}))
-				muted("Local-only Context, Checkout bindings and paths, subscriptions, endpoint overrides, run records and available artifact bytes.")
+				muted("Local-only Context, plugins that are not shared, plugin settings, Checkout bindings and paths, subscriptions, endpoint overrides, run records and available artifact bytes.")
 			})
 			ui.Column().Style(style.Gap(sp2)).Children(func() {
 				overline("NEVER INCLUDED")

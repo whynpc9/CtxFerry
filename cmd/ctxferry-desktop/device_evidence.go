@@ -45,6 +45,8 @@ type deviceEvidence struct {
 	devicesErr   error
 	providers    app.ProviderList
 	providersErr error
+	pluginGaps   []app.PluginGap
+	gapsErr      error
 }
 
 func (d *desktop) loadEvidence() {
@@ -65,6 +67,7 @@ func (d *desktop) loadEvidence() {
 		out.cache, out.cacheErr = core.ReadArtifactCache(ctx)
 		out.devices, out.devicesErr = core.ListDevices(ctx)
 		out.providers, out.providersErr = core.ListProviders(ctx)
+		out.pluginGaps, out.gapsErr = core.ReadPluginGaps(ctx)
 		out.readAt = time.Now()
 		return out, nil
 	}, func(out deviceEvidence, _ error) {
@@ -107,7 +110,7 @@ func cliShimTarget() string {
 
 // attentionItem is one line of Home's Attention list.
 type attentionItem struct {
-	owner         string // Sync, Trust, Artifacts, This device
+	owner         string // Sync, Trust, Artifacts, Plugins, This device
 	tone          tone
 	icon          *ui.SVG
 	title, reason string
@@ -117,7 +120,7 @@ type attentionItem struct {
 	open          func()
 }
 
-var attentionOwners = []string{"Sync", "Trust", "Artifacts", "This device"}
+var attentionOwners = []string{"Sync", "Trust", "Artifacts", "Plugins", "This device"}
 
 // A row may summarize several requests, records or programs. Count the
 // underlying items everywhere, including the compact Home shortcut.
@@ -201,6 +204,20 @@ func (d *desktop) attention() []attentionItem {
 			add(attentionItem{owner: "Artifacts", tone: toneAttention, icon: icGlobe, count: 1, title: "Report site: " + siteStateLabel(e.site),
 				reason: reason, target: "Store",
 				open: func() { d.crossLink(desktopRoute{Page: pageArtifacts, Section: artifactsStore}) }})
+		}
+	}
+	if e.gapsErr == nil {
+		for _, g := range e.pluginGaps {
+			g := g
+			names := make([]string, len(g.Projects))
+			for i, project := range g.Projects {
+				names[i] = project.Slug
+			}
+			add(attentionItem{owner: "Plugins", tone: toneAttention, icon: icPuzzle, count: 1, title: "No room for " + g.Plugin,
+				reason: "It is on for " + strings.Join(names, ", ") + ", but the other plugins there fill the limit, so agents do not get it.",
+				target: "Plugins", open: func() {
+					d.crossLink(desktopRoute{Page: pagePlugins, ProjectID: g.Projects[0].ID, RecordID: g.Plugin})
+				}})
 		}
 	}
 	if e.shimsErr == nil && len(e.shims.Shims) > 0 {
@@ -344,6 +361,8 @@ func (d *desktop) attentionByPage() map[string]int {
 			out[pageProjects] += item.count
 		case "Artifacts":
 			out[pageArtifacts] += item.count
+		case "Plugins":
+			out[pagePlugins] += item.count
 		case "This device":
 			out[pageDevice] += item.count
 		}

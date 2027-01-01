@@ -1,0 +1,131 @@
+{
+  "revision": "58f8b7fcb58197086c468247e17546746fb3ec3f",
+  "images": {
+    "01-empty": {
+      "sha256": "b9cd4eb176d98f62b2856047f15bab9e865d216c324a00fd763c17ff91274d66",
+      "width": 1280,
+      "height": 763,
+      "state": "No plugins; sync repository configured"
+    },
+    "02-add-failed": {
+      "sha256": "ea3d14cc353a485c86e2b2cd4f9d8f1580d7e7c9176ee73482976804853bc6db",
+      "width": 1280,
+      "height": 763,
+      "state": "The folder does not exist; the form keeps what was typed"
+    },
+    "03-add-preview": {
+      "sha256": "aed90a7ae8a8b78f39226554e5b5fcda7e485edbaeb1a6c76b7c19133b3ab0ab",
+      "width": 1280,
+      "height": 763,
+      "state": "Preview of the shipped T3OS plugin from its folder; nothing stored"
+    },
+    "04-add-preview-end": {
+      "sha256": "facbef31bf9c2f2fc04bb72cf57bef6f5b9be3155e1bed5a36de10961b0aba7f",
+      "width": 1280,
+      "height": 763,
+      "state": "The same preview, scrolled to the confirm, one guide open"
+    },
+    "05-added": {
+      "sha256": "863a2f913db7791732ac2a5b7c9ad8195c81362fcd9a82225f360a7f7739feaf",
+      "width": 1280,
+      "height": 763,
+      "state": "t3os stored and off; hosts has no value"
+    },
+    "06-active": {
+      "sha256": "bf5a2c403ce7faadb6456c9d9446024756a07b26ca7d0e372f82c39bffc420a9",
+      "width": 1280,
+      "height": 763,
+      "state": "t3os on everywhere with hosts set, seen from atlas-api; not shared"
+    },
+    "07-active-text": {
+      "sha256": "d877e380ae223afd9b4a62e0084226b0ff5e72178ab1da2060a935b9df8e448f",
+      "width": 1280,
+      "height": 763,
+      "state": "The same plugin, scrolled to its exact text, guides and source"
+    },
+    "08-elsewhere": {
+      "sha256": "59d18e59b98a479ddeaba0745c089166a1c4124ff71cc137314ffc8089877870",
+      "width": 1280,
+      "height": 763,
+      "state": "Four plugins; browser-checks is on for atlas-web only and seen from atlas-api"
+    },
+    "09-muted": {
+      "sha256": "dfb77c98bbee9be2240005081ed5f3a4c2576099dc3e5741cd10b0b8019500da",
+      "width": 1280,
+      "height": 763,
+      "state": "release-train is on everywhere and muted on this device"
+    },
+    "10-home": {
+      "sha256": "ba7ea21b8f3a74bf34d6c9f69ce9ab60709fe554ebf3a1ef1129d41c5a26a0d2",
+      "width": 1280,
+      "height": 763,
+      "state": "Four active plugins are more than fits in atlas-api; release-train is left out"
+    },
+    "11-left-out": {
+      "sha256": "ec77d57ae5270079aa288590cf27140b061f2b184266e5946a82e2120bd6879b",
+      "width": 1280,
+      "height": 763,
+      "state": "release-train selected from Home's item; Back returns to Home"
+    },
+    "11b-make-room": {
+      "sha256": "24007132519cfb7f3f89e22fe6c2b05bddfb28ccc1aaaa1d297157da5f8a5946",
+      "width": 1280,
+      "height": 763,
+      "state": "browser-checks reached from that notice; Back returns to release-train"
+    },
+    "12-share": {
+      "sha256": "c484fb59ca6fcade26d167a3732202039fa6a6a1a269852c2e58b802ff0751cf",
+      "width": 1280,
+      "height": 763,
+      "state": "First share in the Workspace, acknowledgement open; source is a folder"
+    },
+    "12b-share-end": {
+      "sha256": "62a82d6c6718ce294e6276fa44774e69fa3bee19e1617cb6f47290e9ddf3e3c6",
+      "width": 1280,
+      "height": 763,
+      "state": "The same review, scrolled to its end, acknowledged, one of its files open"
+    },
+    "13-shared": {
+      "sha256": "086186efedc44c1e862f398bcb38c012f87727b806f3e3ad1820e73edf3eb1b6",
+      "width": 1280,
+      "height": 763,
+      "state": "t3os shared and waiting for a sync"
+    },
+    "14-update": {
+      "sha256": "aac31808670bd387f9bc7f30aeeafccdf072c3483879aeb787ea6dd5dd4ea56e",
+      "width": 1280,
+      "height": 763,
+      "state": "An update that changes text and its condition, and adds a guide and a setting"
+    },
+    "14b-update-end": {
+      "sha256": "7b81325b2d23949d65ee297a293f7f91216ce7296652f3594d46bb26f56eb824",
+      "width": 1280,
+      "height": 763,
+      "state": "The same preview, scrolled to its end"
+    },
+    "15-remove": {
+      "sha256": "b867345b0ad92cc0cd69e601b5e0f090da1554eaafa0a0d1b314e948f38aaf18",
+      "width": 1280,
+      "height": 763,
+      "state": "Removing the shared plugin; nothing removed yet"
+    },
+    "16-context": {
+      "sha256": "9d5ae8a2d4aa451f46568e00a9534cff8bc37a74c6cc45842d83380f2e4d1a09",
+      "width": 1280,
+      "height": 763,
+      "state": "Project \u00b7 Context with the link to Plugins seen from the Project"
+    },
+    "C1-plugin": {
+      "sha256": "0e8c8cf1e8171bbf2f4fc795926be05e4220057e40ca4626f9d11fd4fea374e4",
+      "width": 1024,
+      "height": 643,
+      "state": "Compact 1024x680, t3os shared and active, three plugins"
+    },
+    "C2-add-preview": {
+      "sha256": "a12bfef5a4d41c06e1198738268bbc9817ea14cd1fd4686097bb256d0312041f",
+      "width": 1024,
+      "height": 643,
+      "state": "Compact add preview, nothing stored"
+    }
+  }
+}

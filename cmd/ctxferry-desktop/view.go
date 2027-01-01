@@ -91,7 +91,7 @@ type navChromeKey struct {
 	syncHead     string
 	lastSync     string
 	primaryPage  string
-	badges       [5]navBadgeKey
+	badges       [6]navBadgeKey
 }
 
 func (d *desktop) navChromeKey(compact bool) navChromeKey {
@@ -138,7 +138,7 @@ func (d *desktop) topBarKey(compact bool) topBarKey {
 	if d.route.Page == pageProjects {
 		d.sig().project.Get()
 	}
-	if d.route.Page == pageSync || d.route.Page == pageConflict {
+	if d.route.Page == pageSync || d.route.Page == pageConflict || d.route.Page == pagePlugins {
 		d.sig().other.Get()
 	}
 	ready := !d.data.ReadAt.IsZero()
@@ -173,6 +173,8 @@ func (d *desktop) pageScrollKey() string {
 		if d.route.Page == pageDevice && d.route.Section == deviceApprovals {
 			key += "-" + d.route.Filter + "-" + d.route.ProjectID
 		}
+	case pagePlugins:
+		key += "-" + d.plugins.name + "-" + d.plugins.mode
 	case pageProjects:
 		key = fmt.Sprintf("%s-%s-%d", key, d.route.ProjectID, d.route.Section)
 	}

@@ -100,6 +100,8 @@ func (d *desktop) enterWorkPageWith(refresh, refreshEvidence bool) {
 		case artifactsRetention:
 			d.enterRetention(r.ProjectID)
 		}
+	case pagePlugins:
+		d.enterPlugins(refresh)
 	case pageDevice:
 		d.enterDeviceWith(r.Section, refresh, refreshEvidence)
 	}

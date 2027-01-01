@@ -521,6 +521,20 @@ func (p *projectPage) overlayCard() {
 			ui.Text("Overlay documents, in injection order").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))
 		}
 		p.overlayList()
+		if d := p.host; d != nil {
+			ui.Divider()
+			ui.Row().Style(s.Gap(sp2), s.Align(s.Center)).Children(func() {
+				ico(icPuzzle, 14, tk.Muted)
+				text := "No plugin is active here."
+				if names := p.env.Overlay.Plugins; len(names) > 0 {
+					text = "Plugins active here: " + strings.Join(names, ", ") + "."
+				}
+				body(text).Style(s.Grow(1), s.Shrink(1))
+				linkButton("Plugins", icArrowR).Style(s.NoShrink(true)).OnClick(act(func() {
+					d.crossLink(desktopRoute{Page: pagePlugins, ProjectID: p.target.ProjectID})
+				}))
+			})
+		}
 		if p.env.Overlay.Markdown != "" {
 			ui.Divider()
 			ui.Text("Injected Markdown").Style(s.FontSize(fsMeta), s.TextColor(tk.Muted))

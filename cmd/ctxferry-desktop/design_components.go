@@ -64,6 +64,15 @@ func well() ui.Element {
 
 // cardHeader: icon, title, optional subtitle, trailing content.
 func cardHeader(icon *ui.SVG, t, sub string, trailing func()) {
+	cardHeaderWith(icon, t, func() {
+		if sub != "" {
+			muted(sub)
+		}
+	}, trailing)
+}
+
+// cardHeaderWith is cardHeader with its own line below the title.
+func cardHeaderWith(icon *ui.SVG, t string, sub, trailing func()) {
 	ui.Row().Style(style.Gap(sp3), style.Align(style.Start)).Children(func() {
 		if icon != nil {
 			ui.Box().Style(style.Width(28), style.Height(28), style.Radius(radiusControl), style.Background(tk.AccentSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
@@ -72,9 +81,7 @@ func cardHeader(icon *ui.SVG, t, sub string, trailing func()) {
 		}
 		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 			h2(t)
-			if sub != "" {
-				muted(sub)
-			}
+			sub()
 		})
 		if trailing != nil {
 			ui.Row().Style(style.Gap(sp2), style.NoShrink(true)).Children(trailing)

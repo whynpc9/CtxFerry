@@ -93,6 +93,8 @@ type PluginPreviewFile struct {
 	// Change is added, modified, removed or unchanged.
 	Change string `json:"change"`
 	Diff   string `json:"diff,omitempty"`
+	// Was is set when an update changes a fragment's conditions.
+	Was *PluginWhen `json:"was,omitempty"`
 }
 
 // PluginPlan is the preview or the result of plugin add and plugin update.
@@ -100,6 +102,14 @@ type PluginPlan struct {
 	Status string         `json:"status"` // preview, added, updated or unchanged
 	Plugin PluginPackage  `json:"plugin"`
 	Before *PluginPackage `json:"before,omitempty"`
+	// Shared reports that an update reaches the other devices too.
+	Shared bool `json:"shared,omitempty"`
+	// Discarded are settings that have a value here and that the new version
+	// no longer declares. Their values are lost.
+	Discarded []string `json:"discarded,omitempty"`
+	// Unset are the settings without a value here. Text that needs one is
+	// left out until it has one.
+	Unset []string `json:"unset,omitempty"`
 	// Characters is the most always-on text the plugin can add.
 	Characters int                 `json:"characters"`
 	Files      []PluginPreviewFile `json:"files"`
@@ -119,7 +129,7 @@ func (a App) AddPlugin(ctx context.Context, in PluginAddInput) (PluginPlan, erro
 	if err != nil {
 		return PluginPlan{}, err
 	}
-	plan := planPlugin(nil, p)
+	plan := planPlugin(nil, false, p)
 	err = a.applyPlugin(ctx, &plan, p, in.Confirm, "added")
 	return plan, err
 }
@@ -127,7 +137,7 @@ func (a App) AddPlugin(ctx context.Context, in PluginAddInput) (PluginPlan, erro
 // UpdatePlugin does the same for a plugin's new version. Settings the new
 // version still declares keep their values.
 func (a App) UpdatePlugin(ctx context.Context, name, ref, confirm string) (PluginPlan, error) {
-	old, err := a.readPluginNamed(ctx, name)
+	old, shared, err := a.readPluginNamed(ctx, name)
 	if err != nil {
 		return PluginPlan{}, err
 	}
@@ -147,7 +157,7 @@ func (a App) UpdatePlugin(ctx context.Context, name, ref, confirm string) (Plugi
 	if p.Name != name {
 		return PluginPlan{}, invalidPlugin("the source now holds plugin %s, not %s; add it as a new plugin", p.Name, name)
 	}
-	plan := planPlugin(&old.pluginContent, p)
+	plan := planPlugin(&old, shared, p)
 	if old.Digest == p.Digest && old.Commit == p.Commit && old.Ref == p.Ref {
 		plan.Status, plan.Confirm = "unchanged", ""
 		return plan, nil
@@ -156,19 +166,33 @@ func (a App) UpdatePlugin(ctx context.Context, name, ref, confirm string) (Plugi
 	return plan, err
 }
 
-func planPlugin(old *pluginContent, p pluginContent) PluginPlan {
-	plan := PluginPlan{Status: "preview", Plugin: p.PluginPackage, Files: []PluginPreviewFile{}, Unused: p.unused,
+func planPlugin(old *installedPlugin, shared bool, p pluginContent) PluginPlan {
+	plan := PluginPlan{Status: "preview", Plugin: p.PluginPackage, Shared: shared, Files: []PluginPreviewFile{}, Unused: p.unused,
 		Characters: p.mostCharacters()}
 	if plan.Unused == nil {
 		plan.Unused = []string{}
 	}
+	here := installedPlugin{pluginContent: p}
 	var before map[string]string
+	wasWhen := map[string]*PluginWhen{}
 	token := []string{"ctxferry-plugin-v1", p.Source, p.Subdir, p.Ref, p.Commit, p.Digest}
 	if old != nil {
 		pkg := old.PluginPackage
-		plan.Before, before = &pkg, old.files
+		plan.Before, before, here.settings = &pkg, old.files, old.settings
 		token = append(token, old.Commit, old.Digest)
+		if shared {
+			token = append(token, "shared")
+		}
+		for _, f := range old.Context {
+			wasWhen[f.File] = &f.When
+		}
+		for _, name := range slices.Sorted(maps.Keys(old.settings)) {
+			if _, kept := p.Settings[name]; !kept && old.settings[name] != "" {
+				plan.Discarded = append(plan.Discarded, name)
+			}
+		}
 	}
+	plan.Unset = here.unset()
 	when := map[string]*PluginWhen{}
 	files := []string{}
 	for _, f := range p.Context {
@@ -184,6 +208,10 @@ func planPlugin(old *pluginContent, p pluginContent) PluginPlan {
 			item.Change = "unchanged"
 			if text != item.Body {
 				item.Change, item.Diff = "modified", lineDiff(text, item.Body)
+			}
+			if was, now := wasWhen[file], when[file]; was != nil && now != nil &&
+				(!slices.Equal(was.DeviceTags, now.DeviceTags) || !slices.Equal(was.Settings, now.Settings)) {
+				item.Change, item.Was = "modified", was
 			}
 		}
 		plan.Files = append(plan.Files, item)
@@ -224,6 +252,9 @@ func (a App) applyPlugin(ctx context.Context, plan *PluginPlan, p pluginContent,
 		if err != nil {
 			return false, err
 		}
+		if plan.Before != nil && shared != plan.Shared {
+			return false, pluginReachChanged(p.Name)
+		}
 		if shared {
 			if err := sharePlugin(ctx, c, workspace, p); err != nil {
 				return false, err
@@ -235,6 +266,12 @@ func (a App) applyPlugin(ctx context.Context, plan *PluginPlan, p pluginContent,
 		plan.Status, plan.Confirm = status, ""
 	}
 	return err
+}
+
+// pluginReachChanged stops a change reviewed for one device from reaching all
+// of them, or the other way round.
+func pluginReachChanged(name string) error {
+	return Fail("plugin-changed", "plugin "+name+" was shared, or stopped being shared, since that review; review it again")
 }
 
 // savePlugin stores a plugin's package. Of the settings, it keeps those the
@@ -323,7 +360,12 @@ func (a App) DisablePlugin(ctx context.Context, name, project, tag, cwd string) 
 // changePluginScopes turns a plugin on or off in the scopes that choose
 // returns, on every device if the plugin is shared.
 func (a App) changePluginScopes(ctx context.Context, name, cwd string, enable bool, choose func(*sql.Conn, installedPlugin) ([]Scope, error)) (PluginReceipt, error) {
-	return a.changePlugin(ctx, name, cwd, enable, a.mutateCatalog, func(c *sql.Conn, p installedPlugin) (changed, shared bool, err error) {
+	return a.changePlugin(ctx, name, cwd, enable, a.mutateCatalog, pluginScopeEdit(ctx, name, enable, choose))
+}
+
+// pluginScopeEdit turns a plugin on or off in the scopes that choose returns.
+func pluginScopeEdit(ctx context.Context, name string, enable bool, choose func(*sql.Conn, installedPlugin) ([]Scope, error)) func(*sql.Conn, installedPlugin) (changed, shared bool, err error) {
+	return func(c *sql.Conn, p installedPlugin) (changed, shared bool, err error) {
 		scopes, err := choose(c, p)
 		if err != nil || len(scopes) == 0 {
 			return false, false, err
@@ -347,7 +389,7 @@ func (a App) changePluginScopes(ctx context.Context, name, cwd string, enable bo
 			}
 		}
 		return true, shared, nil
-	})
+	}
 }
 
 // onDevice runs an edit that never leaves this device.
@@ -404,6 +446,11 @@ func (a App) SetPlugin(ctx context.Context, name string, pairs []string, cwd str
 }
 
 func (a App) RemovePlugin(ctx context.Context, name string) (PluginRemoval, error) {
+	return a.removePlugin(ctx, name, func(installedPlugin, bool) error { return nil })
+}
+
+// removePlugin removes a plugin that check accepts.
+func (a App) removePlugin(ctx context.Context, name string, check func(p installedPlugin, shared bool) error) (PluginRemoval, error) {
 	out := PluginRemoval{Name: name}
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
@@ -411,11 +458,15 @@ func (a App) RemovePlugin(ctx context.Context, name string) (PluginRemoval, erro
 	}
 	defer db.Close()
 	err = a.mutateCatalog(ctx, db, func(c *sql.Conn) (bool, error) {
-		if _, err := loadPlugin(ctx, c, name); err != nil {
+		p, err := loadPlugin(ctx, c, name)
+		if err != nil {
 			return false, err
 		}
 		workspace, shared, err := pluginState(ctx, c, name)
 		if err != nil {
+			return false, err
+		}
+		if err := check(p, shared); err != nil {
 			return false, err
 		}
 		if out.Shared = shared; !shared {
@@ -437,21 +488,8 @@ func (a App) changePlugin(ctx context.Context, name, cwd string, grows bool,
 	write func(context.Context, *sql.DB, func(*sql.Conn) (bool, error)) error,
 	edit func(*sql.Conn, installedPlugin) (changed, shared bool, err error)) (PluginReceipt, error) {
 	var out PluginReceipt
-	db, err := store.Open(ctx, a.DataDir, false)
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	err = write(ctx, db, func(c *sql.Conn) (bool, error) {
-		p, err := loadPlugin(ctx, c, name)
-		if err != nil {
-			return false, err
-		}
-		var shared bool
-		out.Changed, shared, err = edit(c, p)
-		return shared, err
-	})
-	if err != nil {
+	var err error
+	if out.Changed, err = a.editPlugin(ctx, name, write, edit); err != nil {
 		return out, err
 	}
 	detail, err := a.ShowPlugin(ctx, name, cwd)
@@ -467,6 +505,29 @@ func (a App) changePlugin(ctx context.Context, name, cwd string, grows bool,
 		}
 	}
 	return out, nil
+}
+
+// editPlugin runs one edit through write, as changePlugin does, and reports
+// whether it changed anything.
+func (a App) editPlugin(ctx context.Context, name string,
+	write func(context.Context, *sql.DB, func(*sql.Conn) (bool, error)) error,
+	edit func(*sql.Conn, installedPlugin) (changed, shared bool, err error)) (bool, error) {
+	db, err := store.Open(ctx, a.DataDir, false)
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	var changed bool
+	err = write(ctx, db, func(c *sql.Conn) (bool, error) {
+		p, err := loadPlugin(ctx, c, name)
+		if err != nil {
+			return false, err
+		}
+		var shared bool
+		changed, shared, err = edit(c, p)
+		return shared, err
+	})
+	return changed && err == nil, err
 }
 
 // pluginScope resolves the scope flags of enable and disable.
@@ -549,27 +610,36 @@ func pluginScopes(ctx context.Context, q projectReader, name string) ([]Scope, e
 	return out, rows.Err()
 }
 
-func (a App) readPluginNamed(ctx context.Context, name string) (installedPlugin, error) {
+func (a App) readPluginNamed(ctx context.Context, name string) (installedPlugin, bool, error) {
 	db, err := store.Open(ctx, a.DataDir, false)
 	if err != nil {
-		return installedPlugin{}, err
+		return installedPlugin{}, false, err
 	}
 	defer db.Close()
-	return loadPlugin(ctx, db, name)
+	p, err := loadPlugin(ctx, db, name)
+	if err != nil {
+		return p, false, err
+	}
+	_, shared, err := pluginState(ctx, db, name)
+	return p, shared, err
 }
 
 // enabledFor reports that one of the plugin's scopes covers the Project, or
 // every directory.
 func (p installedPlugin) enabledFor(project *Project) bool {
-	return slices.ContainsFunc(p.scopes, func(s Scope) bool {
-		switch s.Kind {
-		case "workspace":
-			return true
-		case "tag":
-			return project != nil && slices.Contains(project.Tags, s.ID)
-		}
-		return project != nil && s.ID == project.ID
-	})
+	return slices.ContainsFunc(p.scopes, func(s Scope) bool { return s.covers(project) })
+}
+
+// covers reports that a plugin enabled in the scope is on for the Project, or
+// outside any.
+func (s Scope) covers(project *Project) bool {
+	switch s.Kind {
+	case "workspace":
+		return true
+	case "tag":
+		return project != nil && slices.Contains(project.Tags, s.ID)
+	}
+	return project != nil && s.ID == project.ID
 }
 
 // pluginBlock is the plugins part of context inject.
@@ -613,6 +683,19 @@ func renderPlugins(plugins []installedPlugin, project *Project, tags []string) p
 	return out
 }
 
+// makeRoom lists the active plugins that leave enough room for the plugin name
+// if that one alone is turned off.
+func makeRoom(plugins []installedPlugin, project *Project, tags []string, name string, active []string) []string {
+	var out []string
+	for _, off := range active {
+		rest := slices.DeleteFunc(slices.Clone(plugins), func(p installedPlugin) bool { return p.Name == off })
+		if slices.Contains(renderPlugins(rest, project, tags).included, name) {
+			out = append(out, off)
+		}
+	}
+	return out
+}
+
 // activePlugins renders the plugin block for a Project, or outside any.
 func activePlugins(ctx context.Context, q projectReader, project *Project, device Device) (pluginBlock, error) {
 	plugins, err := queryPlugins(ctx, q, pluginColumns+" ORDER BY name")
@@ -630,11 +713,21 @@ func (a App) viewPlugins(ctx context.Context, cwd string) ([]PluginDetail, int, 
 		return nil, 0, err
 	}
 	defer db.Close()
-	device, err := readDevice(ctx, db)
+	project, err := injectionProject(ctx, db, cwd)
 	if err != nil {
 		return nil, 0, err
 	}
-	project, err := injectionProject(ctx, db, cwd)
+	plugins, size, err := describePlugins(ctx, db, project)
+	views := []PluginDetail{}
+	for _, p := range plugins {
+		views = append(views, p.PluginDetail)
+	}
+	return views, size, err
+}
+
+// describePlugins describes every plugin for a Project, or outside any.
+func describePlugins(ctx context.Context, db *sql.DB, project *Project) ([]DesktopPlugin, int, error) {
+	device, err := readDevice(ctx, db)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -644,48 +737,68 @@ func (a App) viewPlugins(ctx context.Context, cwd string) ([]PluginDetail, int, 
 	}
 	tags := currentDeviceTags(device)
 	block := renderPlugins(plugins, project, tags)
-	views := []PluginDetail{}
+	out := []DesktopPlugin{}
 	for _, p := range plugins {
-		text := p.render(p.matching(tags, p.settings), p.settings)
-		v := PluginView{PluginPackage: p.PluginPackage, Enabled: []string{}, Muted: p.muted, Values: p.settings,
-			Active: slices.Contains(block.included, p.Name), Characters: characters(text)}
-		if v.Enabled, err = pluginScopeNames(ctx, db, p.scopes); err != nil {
+		matching := p.matching(tags, p.settings)
+		text := p.render(matching, p.settings)
+		v := DesktopPlugin{PluginDetail: PluginDetail{PluginView{PluginPackage: p.PluginPackage, Muted: p.muted, Values: p.settings,
+			Active: slices.Contains(block.included, p.Name), Characters: characters(text)}, text}, Unset: p.unset(), Files: p.files}
+		if v.Scopes, err = pluginScopeViews(ctx, db, p.scopes, project); err != nil {
 			return nil, 0, err
+		}
+		v.Enabled = []string{}
+		for _, s := range v.Scopes {
+			v.Enabled = append(v.Enabled, s.Name)
+		}
+		for _, f := range p.Context {
+			v.Applies = append(v.Applies, slices.ContainsFunc(matching, func(m PluginFragment) bool { return m.File == f.File }))
 		}
 		if _, v.Shared, err = pluginState(ctx, db, p.Name); err != nil {
 			return nil, 0, err
 		}
 		switch {
 		case v.Active:
-			v.State = "active here"
+			v.Reason, v.State = PluginActive, "active here"
 		case len(v.Enabled) == 0:
-			v.State = "not enabled"
+			v.Reason, v.State = PluginOff, "not enabled"
 		case p.muted:
-			v.State = "muted on this device"
+			v.Reason, v.State = PluginMuted, "muted on this device"
 		case !p.enabledFor(project):
-			v.State = "not enabled for this directory"
+			v.Reason, v.State = PluginElsewhere, "not enabled for this directory"
 		case slices.Contains(block.omitted, p.Name):
-			v.State = fmt.Sprintf("left out: active plugins have more than %d characters together", PluginBudget)
+			v.MakeRoom = makeRoom(plugins, project, tags, p.Name, block.included)
+			v.Reason, v.State = PluginLeftOut, fmt.Sprintf("left out: active plugins have more than %d characters together", PluginBudget)
 		default:
-			v.State = "nothing applies on this device"
+			v.Reason, v.State = PluginNothingApplies, "nothing applies on this device"
 		}
-		if unset := p.unset(); len(unset) > 0 {
-			v.State += "; not set: " + strings.Join(unset, ", ")
+		if len(v.Unset) > 0 {
+			v.State += "; not set: " + strings.Join(v.Unset, ", ")
 		}
-		views = append(views, PluginDetail{v, text})
+		out = append(out, v)
 	}
-	return views, characters(block.text), nil
+	return out, characters(block.text), nil
 }
 
 // pluginScopeNames names scopes as the command line does.
 func pluginScopeNames(ctx context.Context, q projectReader, scopes []Scope) ([]string, error) {
+	views, err := pluginScopeViews(ctx, q, scopes, nil)
 	out := []string{}
+	for _, v := range views {
+		out = append(out, v.Name)
+	}
+	return out, err
+}
+
+// pluginScopeViews names scopes and tells which of them cover the Project.
+func pluginScopeViews(ctx context.Context, q projectReader, scopes []Scope, project *Project) ([]PluginScopeView, error) {
+	out := []PluginScopeView{}
 	for _, s := range scopes {
+		v := PluginScopeView{Scope: s, Here: s.covers(project)}
 		switch s.Kind {
 		case "workspace":
-			out = append(out, "everywhere")
+			v.Name = "everywhere"
 		case "tag":
-			out = append(out, "tag:"+s.ID)
+			v.Name = "tag:" + s.ID
 		case "project":
 			owner, err := selectProject(ctx, q, s.ID)
 			if err != nil {
@@ -694,8 +807,9 @@ func pluginScopeNames(ctx context.Context, q projectReader, scopes []Scope) ([]s
 				}
 				continue // The Project is gone.
 			}
-			out = append(out, "project:"+owner.Slug)
+			v.Name = "project:" + owner.Slug
 		}
+		out = append(out, v)
 	}
 	return out, nil
 }

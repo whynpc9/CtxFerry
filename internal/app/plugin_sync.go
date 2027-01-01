@@ -463,6 +463,8 @@ type PluginShare struct {
 	// Syncing reports that this workspace is synced.
 	Syncing bool   `json:"syncing"`
 	Confirm string `json:"confirm,omitempty"`
+	// Text is the content of Plugin.Files, by file, that Confirm covers.
+	Text map[string]string `json:"-"`
 }
 
 // SharePlugin publishes a plugin and where it is enabled to the workspace's
@@ -487,6 +489,7 @@ func (a App) SharePlugin(ctx context.Context, name, confirm string) (PluginShare
 			return false, err
 		}
 		out.Plugin, _ = p.shared()
+		out.Text = p.files
 		out.First, out.Syncing = records == 0, configured > 0
 		if out.Enabled, err = pluginScopeNames(ctx, c, p.scopes); err != nil {
 			return false, err
