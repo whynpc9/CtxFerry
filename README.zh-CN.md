@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home、Projects、Artifacts、This device 和 Sync 打开与 CLI 相同的本地 Workspace。Home 列出需要关注的事项，并打开解决它们的位置。Project 的标签页涵盖其 env 和变体、auto-exec 规则和信任、Context 和私有 AGENTS.md 叠加层、Resource、凭据、运行记录和 Artifact，以及 Skill。Artifacts 跨 Project 提供 Library、运行记录、上传、Artifact 存储和保留策略。This device 汇总 shim、Agent 交付、Provider 和本机记录。打开 **Approvals** 可审核待处理请求、复制终端命令或查看决策日志。Sync 分别展示自动同步和系统服务的状态，还可查看仓库、队列与备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
+Home、Projects、Artifacts、Plugins、This device 和 Sync 打开与 CLI 相同的本地 Workspace。Home 列出需要关注的事项，并打开解决它们的位置。Project 的标签页涵盖其 env 和变体、auto-exec 规则和信任、Context 和私有 AGENTS.md 叠加层、Resource、凭据、运行记录和 Artifact，以及 Skill。Artifacts 跨 Project 提供 Library、运行记录、上传、Artifact 存储和保留策略。Plugins 管理第三方指令、按作用域开关、本机设置、更新与共享。This device 汇总 shim、Agent 交付、Provider 和本机记录。打开 **Approvals** 可审核待处理请求、复制终端命令或查看决策日志。Sync 分别展示自动同步和系统服务的状态，还可查看仓库、队列与备份范围。参阅[图解桌面指南](docs/content/zh-CN/desktop.md)。
 
 ## Project 与拓扑
 
@@ -72,7 +72,7 @@ ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-标记为 `--overlay` 的文档是私有 `AGENTS.md` 的一部分。Agent 会遵循其中的约定，无需在仓库中保存文件。`ctxferry context inject` 依次打印 global、标签、Project 和 device 叠加层，再打印生效的 env 和 Resource 绑定别名等实时信息。在已绑定 Project 之外，它会打印 global 和 device 叠加层。
+标记为 `--overlay` 的文档是私有 `AGENTS.md` 的一部分。Agent 会遵循其中的约定，无需在仓库中保存文件。`ctxferry context inject` 依次打印 global、标签、Project 和 device 叠加层，接着输出生效的插件，再打印生效的 env 和 Resource 绑定别名等实时信息。在已绑定 Project 之外，它会打印 global 和 device 叠加层以及在所有位置启用的插件。
 
 ```sh
 ctxferry context put review --overlay --scope tag:gitlab-internal \
@@ -84,7 +84,7 @@ ctxferry context inject
 
 代理以你选择的两种方式之一收到叠加层。`ctxferry skill bootstrap install --instructions` 在此设备上每个代理的用户级指令文件中写入一段简短的托管说明，告诉代理在开始工作时运行 `context inject`。`ctxferry hook install <agent>` 则通过 hook、扩展或插件，让代理在每个会话中自行运行它。支持的代理为 `claude-code`、`codex`、`pi`、`opencode`、`gemini-cli`、`copilot-cli` 和 `cursor`，参见[各代理支持的交付方式](docs/content/zh-CN/context.md)。CtxFerry 从不在未经请求时安装 hook。
 
-[插件](docs/content/zh-CN/plugins.md)向这份上下文加入第三方指令，例如如何使用你的 T3OS 机器。每个插件都可以在所有位置、按 Project 或按标签启用，关闭时不增加任何内容。
+[插件](docs/content/zh-CN/plugins.md)向这份上下文加入第三方指令，例如如何使用你的 T3OS 机器。每个插件都可以在所有位置、按 Project 或按标签启用，关闭时不增加任何内容。插件在运行 `plugin share` 之前只保存在本机；设置和 `mute` 始终保留在各自本机。
 
 `context show` 是代理的入口页。它在 8 KiB 内报告 Project、此设备及其标签、当前分支和生效的 env 变体、拓扑、env 和变体、其他设备，以及分页的 Resource 和文档索引。参阅 [Context 指南](docs/content/zh-CN/context.md)。
 
@@ -197,7 +197,7 @@ ctxferry trust log                      # 最近的审批决定及其来源
 
 ## 同步
 
-`sync enable --remote <private-repo>`、`sync preview` 和 `sync init --preview <id>` 将 Workspace 发布到私有 Git 仓库；`join <remote>` 加入另一台设备。共享记录、文档正文、Project env 和 SecretBinding 引用以明文同步；检出目录、端点覆盖、本地文档、Provider 会话和信任从不离开设备。参阅[私有同步指南](docs/content/zh-CN/sync.md)。
+`sync enable --remote <private-repo>`、`sync preview` 和 `sync init --preview <id>` 将 Workspace 发布到私有 Git 仓库；`join <remote>` 加入另一台设备。共享记录、文档正文、Project env、共享插件和 SecretBinding 引用以明文同步；检出目录、端点覆盖、本地文档、未共享插件、插件设置、Provider 会话和信任从不离开设备。参阅[私有同步指南](docs/content/zh-CN/sync.md)。
 
 在完成首次发布或加入后，可以在本机运行 `ctxferry sync auto on`。CLI 保存共享更改后会在后台同步，托管 hook 会用 `context inject --auto-sync` 刷新上下文，最多等待 3 秒。普通 `context inject` 始终离线。用 `ctxferry sync auto off` 关闭，已安装的系统服务需另行运行 `ctxferry sync uninstall-service` 移除。
 

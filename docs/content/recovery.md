@@ -84,11 +84,13 @@ name, scope or revision; the document keeps those. For example:
 
 `"deleted": true` resolves to a deletion instead. The resolution stays shared.
 Security-relevant references, purposes,
-env templates, sensitivity, and Skill pins always require an explicit
-choice; clocks and Git text merges do not choose a winner.
+env templates, sensitivity, Skill pins, and shared plugins always require an
+explicit choice; clocks and Git text merges do not choose a winner. For a
+shared plugin conflict, `sync conflicts` includes each version's file text, and
+choosing a local removal also settles pending deletions of its scopes.
 
 Unrelated records continue to sync. Pending records connected by Project,
-Resource, credential, provider, or Skill dependencies
+Resource, credential, provider, Skill, or plugin dependencies
 form publication units, so a conflicted member can hold its dependent records.
 A pending Project is in the same unit as the pending Resources and
 SecretBindings its env templates name.

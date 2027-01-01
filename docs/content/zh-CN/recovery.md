@@ -69,9 +69,9 @@ ctxferry sync resolve <record-uuid> --if-conflict <conflict-id> \
 }
 ```
 
-`"deleted": true` 会改为解决为删除。解决结果保持共享。安全相关引用、用途、env 模板、敏感级别和 Skill pin 始终需要显式选择；时钟和 Git 文本合并不会决定胜者。
+`"deleted": true` 会改为解决为删除。解决结果保持共享。安全相关引用、用途、env 模板、敏感级别、Skill pin 和共享插件始终需要显式选择；时钟和 Git 文本合并不会决定胜者。发生共享插件冲突时，`sync conflicts` 会附带各版本的文件文本；选择保留本地移除时，也会一并处理其作用域的待删除记录。
 
-不相关记录会继续同步。通过 Project、Resource、凭据、Provider 或 Skill 依赖关联的待处理记录构成发布单元，因此发生冲突的成员可能阻止其依赖记录。待处理的 Project 与其 env 模板所指名的待处理 Resource 和 SecretBinding 属于同一发布单元。同步状态中的 `data.blocked` 会指出记录和原因。Project slug 或 Project 摘要唯一性冲突、同一作用域中已发布的 Context 文档名称，同一 Project 中已发布的 Resource 名称、已被另一个 Project 使用的远程仓库和子目录，或同一 Project 中同一 Resource（或独立凭据）上已绑定的 SecretBinding 别名，同样会保留不兼容的待处理投影，同时不违反本地 catalog 约束。重命名待处理记录即可发布。
+不相关记录会继续同步。通过 Project、Resource、凭据、Provider、Skill 或插件依赖关联的待处理记录构成发布单元，因此发生冲突的成员可能阻止其依赖记录。待处理的 Project 与其 env 模板所指名的待处理 Resource 和 SecretBinding 属于同一发布单元。同步状态中的 `data.blocked` 会指出记录和原因。Project slug 或 Project 摘要唯一性冲突、同一作用域中已发布的 Context 文档名称，同一 Project 中已发布的 Resource 名称、已被另一个 Project 使用的远程仓库和子目录，或同一 Project 中同一 Resource（或独立凭据）上已绑定的 SecretBinding 别名，同样会保留不兼容的待处理投影，同时不违反本地 catalog 约束。重命名待处理记录即可发布。
 
 ## 删除或恢复一篇共享文档
 

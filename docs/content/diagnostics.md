@@ -39,6 +39,7 @@ these fields to choose a next step:
 | `dependencies` | Whether `git`, `gh`, `infisical`, and `bw` resolve on `PATH` | That an optional tool is authenticated |
 | `resources` | Each Resource's effective endpoint on this device and its source (`override`, `resource`, `parent`, `parent-override`), or `missing` | That the service is reachable; CtxFerry never probes it |
 | `agentDelivery` | The CtxFerry Skill, each supported agent's instruction block and hook on this device (`harnesses`), the size of the context here (`contextCharacters`), and whether `ctxferry` is on `PATH` | That an agent ran `context inject`, or that Codex trusts its hook |
+| `plugins` | Active plugins here and their character count against the 4,096-character plugin budget, or `unavailable` when an enabled plugin does not fit | That a plugin's source is reachable, or that its settings work |
 
 A successful sync becomes `stale` in `lastSync` after 24 hours, independently of
 queued changes and the recorded sync state. A future timestamp is reported as
@@ -129,12 +130,15 @@ GitHub metadata access; do not initialize over an unverified destination.
 | `approval-denied` | Someone declined this command or trust review, at the prompt of `exec` or with `trust deny` in the last two minutes | Do not retry it. To approve it after all, a human runs `trust grant <token>` or `trust enable` |
 | `approval-stale` | The request passed with `--request` was already granted or denied | Review the current one with `trust pending` |
 | `human-required` | `trust enable`, `trust grant`, `trust deny` or `trust watch`, or a workspace's first `plugin share`, ran inside a coding agent's session | Run it in your own terminal, outside the agent |
-| `secret-detected` from `artifact add` | A file holds a token, a private key, or an env file's credential fields | Remove the secret, or pass `--accept-file <path>` for a file you checked |
+| `secret-detected` from `artifact add` or `plugin set` | A file holds a token, a private key, or an env file's credential fields; or a plugin setting value looks like a credential | Remove the secret (or pass `--accept-file <path>` for a checked artifact file); never put secrets in plugin settings |
+| `plugin-still-enabled` | `plugin disable` with `--project` or `--tag` would leave the plugin active through a wider scope (everywhere or a tag) | Disable the wider scope and enable only the Projects or tags that need it, or run `plugin mute` on this device |
+| `plugin-source-unknown` | `plugin update` ran for a shared plugin whose local directory or SSH source is known only on the device that shared it | Run `plugin update` on the sharing device, then `ctxferry sync` |
+| `plugin-changed` | A plugin's source content or sharing state changed after the preview was created | Rerun the command without `--confirm` (or reopen the review in desktop) and check the new preview |
 | `conflict` | One or more records have preserved base/local/remote versions | Follow [Resolve a record conflict](recovery.md#resolve-a-record-conflict) |
 | `branch-exists` | First initialization found an existing sync branch | Inspect and validate that Workspace; to join it, use a fresh data root rather than overwriting the branch |
 | `missing-branch` | Routine sync or join cannot find the configured branch | Verify the repository and branch and restore access; routine sync and join never initialize a missing branch |
 | `incomplete` | Remote records or objects are missing, partial, corrupt, or fail validation | Preserve the last confirmed local data; inspect and repair the remote catalog before retrying |
-| `unsupported-schema` | This client does not understand the local or remote record schema | Upgrade to a compatible CLI; do not force publication that could drop unknown fields |
+| `unsupported-schema` | This client does not understand the local or remote record schema (for example, a Workspace that has shared a plugin on a pre-plugin build) | Upgrade to a compatible CLI and desktop app; do not force publication that could drop unknown fields |
 | `history-rewritten` | The remote head no longer extends confirmed history | Stop automatic publication, preserve local work, and inspect remote history; do not force publication or assume a restore can bypass the ancestry check |
 | `store-busy` or `sync-busy` | Another local writer or sync owner is active | Retry, or use explicit `sync` to wait for the existing driver; do not run a second service for the same store |
 

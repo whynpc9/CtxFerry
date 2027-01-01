@@ -1,9 +1,9 @@
 # Glossary
 
-Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Resource, SecretBinding, Provider, Device, Skill, Artifact) are defined in `PRD.md` and `docs/content/`. [ADR 0003](docs/adr/0003-private-agents-overlay-and-minimal-execution.md) records the current model, building on [ADR 0002](docs/adr/0002-profile-environments-and-topology.md); [ADR 0005](docs/adr/0005-artifact-store-and-hosted-reports.md) moves artifacts to Cloudflare R2.
+Domain terms for CtxFerry's internals. Product terms (Workspace, Project, Checkout, Resource, SecretBinding, Provider, Device, Skill, Artifact, Plugin) are defined in `PRD.md` and `docs/content/`. [ADR 0003](docs/adr/0003-private-agents-overlay-and-minimal-execution.md) records the current model, building on [ADR 0002](docs/adr/0002-profile-environments-and-topology.md); [ADR 0005](docs/adr/0005-artifact-store-and-hosted-reports.md) moves artifacts to Cloudflare R2; [ADR 0008](docs/adr/0008-plugins.md) adds text-only plugins.
 
 **Record kind**
-A type of published record (`project`, `device`, `provider`, `artifact-store`, `context`, `resource`, `secret-binding`, `run`, `artifact`, `skill-pin`, `skill-group`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
+A type of published record (`project`, `device`, `provider`, `artifact-store`, `context`, `resource`, `secret-binding`, `run`, `artifact`, `skill-pin`, `skill-group`, `plugin`, `plugin-scope`). Each kind is one `recordKind` entry in `internal/app/record_kind.go`. The entry covers how the kind is decoded, validated, installed, exported and planned. Sync code iterates the registry and never switches on kind names.
 
 **Sync backend**
 The seam between the sync protocol and the private remote (`syncBackend` in `internal/app/sync_backend.go`). It owns every Git and GitHub operation in a sync round. Production uses managed Git; package tests use an in-memory remote.
@@ -26,7 +26,7 @@ _Avoid_: layer.
 A context document with `overlay: true`: a private `AGENTS.md` fragment that `context inject` prints whole at agent session start. Other documents are reference documents, read on demand by name.
 
 **Context injection**
-The Markdown `context inject` renders for a directory: the visible overlay documents, then a `## CtxFerry` block of live facts. It opens the catalog read-only and never migrates it (`internal/app/context_inject.go`).
+The Markdown `context inject` renders for a directory: the visible overlay documents, then a `## Plugins` block for active plugins, then a `## CtxFerry` block of live facts. It opens the catalog read-only and never migrates it (`internal/app/context_inject.go`).
 
 **Plugin**
 A pinned package of third-party text: context fragments that `context inject` renders while the plugin is active, and guides. It holds nothing that runs and writes nothing outside the catalog (`internal/app/plugin.go`). See [ADR 0008](docs/adr/0008-plugins.md).

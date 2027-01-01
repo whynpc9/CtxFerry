@@ -5,8 +5,11 @@ UUID-addressed Project notes and agent-disclosure modes with named documents in
 scopes. Disclosure policy and the Task index are gone.
 [ADR 0003](../adr/0003-private-agents-overlay-and-minimal-execution.md) added
 overlay documents (`overlay: true`), which `context inject` prints whole at
-agent session start, global scope first, then tags, then the Project; synced
-before local within a scope, then by name.
+agent session start, global scope first, then tags, then the Project, then
+device scope; synced before local within a scope, then by name.
+[ADR 0008](../adr/0008-plugins.md) adds a `## Plugins` block of active plugins
+after the overlay documents (up to 4,096 characters) and before the
+`## CtxFerry` live facts block.
 
 ## Names and scopes
 

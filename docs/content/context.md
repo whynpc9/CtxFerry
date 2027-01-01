@@ -141,13 +141,18 @@ replacement keeps the overlay setting unless you pass it again;
 1. overlay documents from global scope, then the Project's tags in sorted
    order, then Project scope and finally device scope. Within a scope, synced
    documents precede legacy local-only documents, each ordered by name.
-2. A short `## CtxFerry` block with the Checkout and branch, devices, env
+2. a `## Plugins` block when any [plugins](plugins.md) are active here, in name
+   order up to 4,096 characters: each plugin's matching fragments and one line
+   per guide (`ctxferry plugin read <plugin>/<guide>`). Plugins that do not fit
+   are left out whole with a note naming `ctxferry plugin list`.
+3. A short `## CtxFerry` block with the Checkout and branch, devices, env
    variable names after applying the active variant, linked Projects,
    Resources with effective SecretBinding aliases, and reference document names.
 
-Outside a bound Project it prints global and device overlays. With nothing to
-print its output is empty. It reads the local catalog, makes no network calls,
-and fails with `migration-required` when the catalog needs an upgrade.
+Outside a bound Project it prints global and device overlays and plugins
+enabled everywhere. With nothing to print its output is empty. It reads the
+local catalog, makes no network calls, and fails with `migration-required` when
+the catalog needs an upgrade.
 
 The 8 KiB facts block includes credential-free endpoints with inheritance and device overrides, standalone Project aliases and confirm-each-run markers. Agents can use these facts directly.
 

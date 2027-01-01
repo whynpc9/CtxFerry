@@ -32,6 +32,7 @@ ctxferry doctor --json
 | `dependencies` | `git`、`gh`、`infisical` 和 `bw` 是否能在 `PATH` 中解析 | 可选工具已完成身份验证 |
 | `resources` | 每个 Resource 在此设备上的生效端点及其来源（`override`、`resource`、`parent`、`parent-override`），或 `missing` | 服务是否可达；CtxFerry 从不探测 |
 | `agentDelivery` | 此设备上的 CtxFerry Skill、每个受支持 Agent 的托管说明和 hook（`harnesses`）、此处上下文的大小（`contextCharacters`），以及 `ctxferry` 是否在 `PATH` 中 | Agent 已运行 `context inject`，或 Codex 已信任其 hook |
+| `plugins` | 此处生效的插件及其在 4,096 字符插件预算中的字符数；已启用的插件放不下时报告 `unavailable` | 插件来源是否可达，或其设置是否可用 |
 
 一次成功同步在 24 小时后会在 `lastSync` 中变为 `stale`，与排队变更和已记录同步状态无关。未来时间戳会报告为未知，不会被接受为新鲜。Git 机制线索只报告 SSH agent socket 或元数据令牌环境已配置等事实，不会输出其值。
 
@@ -100,12 +101,15 @@ ctxferry sync status --json
 | `approval-denied` | 有人拒绝了该命令或持久信任请求：在 `exec` 的提示中拒绝，或在最近两分钟内运行了 `trust deny` | 不要重试。如需批准，由人运行 `trust grant <token>` 或 `trust enable` |
 | `approval-stale` | `--request` 指定的请求已被批准或拒绝 | 用 `trust pending` 查看当前请求 |
 | `human-required` | 在编码 Agent 的会话中运行了 `trust enable`、`trust grant`、`trust deny` 或 `trust watch`，或 Workspace 的第一次 `plugin share` | 在 Agent 之外、你自己的终端中运行 |
-| `artifact add` 的 `secret-detected` | 某个文件包含令牌、私钥，或 env 文件中的凭据字段 | 移除 Secret，或对已检查的文件传入 `--accept-file <path>` |
+| `artifact add` 或 `plugin set` 的 `secret-detected` | 某个文件包含令牌、私钥或 env 文件中的凭据字段，或者插件设置的值疑似凭据 | 移除 Secret（或对已检查的 Artifact 文件传入 `--accept-file <path>`）；不要在插件设置中填入 Secret |
+| `plugin-still-enabled` | 带 `--project` 或 `--tag` 的 `plugin disable` 无法使其关闭，因为更宽的作用域（所有位置或标签）仍会使它生效 | 关闭更宽的作用域并只为需要的 Project 或标签启用，或在此设备上运行 `plugin mute` |
+| `plugin-source-unknown` | 对已共享插件运行了 `plugin update`，但其本地目录或 SSH 来源仅共享该插件的设备知道 | 在共享该插件的设备上运行 `plugin update`，再运行 `ctxferry sync` |
+| `plugin-changed` | 插件的来源内容或共享状态自上次预览后发生了变化 | 不带 `--confirm` 重新运行命令（或在桌面应用中重新打开审核），检查新预览后再确认 |
 | `conflict` | 一条或多条记录具有保留的 base/local/remote 版本 | 按照[解决记录冲突](recovery.md#解决记录冲突)处理 |
 | `branch-exists` | 首次初始化发现同步分支已存在 | 检查并验证该 Workspace；要加入它，使用全新数据根目录，不要覆盖分支 |
 | `missing-branch` | 常规同步或加入找不到配置的分支 | 验证仓库和分支并恢复访问；常规同步和加入绝不会初始化缺失分支 |
 | `incomplete` | 远程记录或对象缺失、不完整、损坏或未通过验证 | 保留最后确认的本地数据；检查并修复远程 catalog 后重试 |
-| `unsupported-schema` | 此客户端不理解本地或远程记录 schema | 升级到兼容 CLI；不要强制发布，以免丢弃未知字段 |
+| `unsupported-schema` | 此客户端不理解本地或远程记录 schema（例如旧版本遇到已共享插件的 Workspace） | 升级到兼容的 CLI 和桌面应用；不要强制发布，以免丢弃未知字段 |
 | `history-rewritten` | 远程 head 不再延续已确认历史 | 停止自动发布，保留本地工作并检查远程历史；不要强制发布，也不要认为恢复可以绕过祖先检查 |
 | `store-busy` 或 `sync-busy` | 另一个本地写入方或同步所有者正在活动 | 重试，或使用显式 `sync` 等待现有驱动；不要为同一存储运行第二个服务 |
 

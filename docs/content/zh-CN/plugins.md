@@ -36,19 +36,21 @@ ctxferry plugin disable t3os                      # 全部关闭
 ctxferry plugin mute t3os                         # 仅在此设备上关闭；用 unmute 恢复
 ```
 
-作用域只会叠加。若要让某个 Project 不使用插件，请按 Project 或标签为其他 Project 启用，而不是在所有位置启用。更改对新会话生效。
+作用域只会叠加。若要让某个 Project 不使用插件，请按 Project 或标签为其他 Project 启用，而不是在所有位置启用；带 `--project` 或 `--tag` 运行 `plugin disable` 时，如果有更宽的作用域仍会使其生效，命令会拒绝执行。更改对新会话生效，启用后若此处完整上下文超过 10,000 个字符会给出提示。
 
-有些插件带有设置，设置只保存在此设备上。它们会进入 Agent 的上下文，因此不要填入 Secret：
+有些插件带有设置，设置只保存在此设备上。它们会进入 Agent 的上下文，因此疑似凭据的值会被拒绝。传空值会清除该设置：
 
 ```sh
 ctxferry plugin set t3os hosts="my-box, my-other-box"
+ctxferry plugin set t3os hosts=
 ```
 
 ## 查看开销
 
 ```sh
-ctxferry plugin list          # 此处的状态和字符数
-ctxferry plugin show t3os     # 在此处注入的确切文本
+ctxferry plugin list              # 此处的状态和字符数
+ctxferry plugin show t3os         # 在此处注入的确切文本
+ctxferry plugin read t3os/handoff # 直接读取一篇指南（在 Project 之外也可使用）
 ```
 
 单个插件最多增加 1,500 个字符，所有插件合计最多 4,096 个。放不下的插件会整体略去，上下文、`plugin list` 和 `doctor` 都会说明。
@@ -85,7 +87,7 @@ Workspace 的第一次共享需要你在自己的终端中运行：Agent 会话�
 - 来自本地目录或 SSH 地址的插件，只能在知道来源的设备上更新；来源不会共享。
 - 共享的插件可以移除，但不能取消共享。
 
-如果两台设备把插件更新到不同版本，同步会报告[冲突](recovery.md)并显示两份文本。
+如果两台设备把插件更新到不同版本，或一台更新而另一台移除，同步会报告[冲突](recovery.md#解决记录冲突)并显示两份文本。移除共享插件优先于另一台设备同时进行的启用。如果当前 Workspace 尚未配置同步，在运行 `ctxferry sync enable` 之前不会有任何内容离开此设备。
 
 ## 让所有 Agent 使用 T3OS 机器
 
@@ -134,12 +136,13 @@ skills/<name>/SKILL.md   指南：一个 Markdown 文件，front matter 中包�
 }
 ```
 
+- CtxFerry 会拒绝 `extensions["io.github.whynpc9.ctxferry"]` 中的未知字段，并忽略其他客户端的扩展字段。
 - 只有清单列出的 `context/` 文件才会使用。`when` 中的条件必须全部成立：`deviceTags` 是设备的标签，包括 `<os>` 和 `<os>/<arch>`；`settings` 中的设置必须有值。
-- `{{host}}` 会插入设置的值。该文件必须在 `when` 中要求这个设置。每次使用按 200 个字符（设置的最大长度）计入 1,500 的上限。
-- 指南必须在一个文件内写完整，`name` 必须与目录名一致。Agent 根据 description 决定是否读取。
+- `{{host}}` 会插入设置的值（单行可见文本，最多 200 字节）。该文件必须在 `when` 中要求这个设置。每次使用按 200 个字符（设置的最大长度）计入 1,500 的上限。
+- 指南必须在一个文件内写完整，`name` 必须与目录名一致。Agent 根据 description 决定是否通过 `ctxferry plugin read <plugin>/<guide>` 读取。
 - 保存的文本最多 256 KiB。含有隐藏字符的文本会被拒绝。
 
 ## 后续步骤
 
-- [把上下文交付给 Agent](context.md)
-- [CLI 参考](cli-reference.md)
+- [把上下文交付给 Agent](context.md#把叠加层交付给-agent)
+- [CLI 参考](cli-reference.md#plugin)

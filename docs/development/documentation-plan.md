@@ -15,6 +15,7 @@ output; the installed Skill uses JSON for agent tool calls.
 | Work in a project | [env-and-resources.md](../content/env-and-resources.md) | Describe Resources as service URIs, set the env and its variants, and run commands with `exec`. |
 | Work in a project | [credentials.md](../content/credentials.md) | Add a provider, bind a vault entry, inspect provider state and review execution trust. |
 | Work in a project | [skills-and-artifacts.md](../content/skills-and-artifacts.md) | Preview a Skill installation and register or retrieve an artifact. |
+| Work in a project | [plugins.md](../content/plugins.md) | Add, enable, share, update, remove and write text-only plugins, including the built-in T3OS plugin. |
 | Work across devices | [sync.md](../content/sync.md) | Review plaintext scope, publish to a private repository and join from a second device. |
 | Work across devices | [recovery.md](../content/recovery.md) | Inspect a conflict, choose a resolution and distinguish local recovery from shared restore. |
 | Reference | [cli-reference.md](../content/cli-reference.md) | Look up global flags, output contracts, command syntax and command-specific options. |
@@ -43,13 +44,17 @@ replaced Tasks, disclosure modes and layered configuration with Profiles,
 named documents and scopes. [ADR 0003](../adr/0003-private-agents-overlay-and-minimal-execution.md)
 replaced configuration and Profiles with overlay documents and Project env,
 and Resource routing with service URIs and endpoint overrides.
+[ADR 0008](../adr/0008-plugins.md) adds text-only plugins that render into
+`context inject` and sync after explicit sharing.
 
 The illustrated desktop guide follows the redesign merged in `2b43bdd`. Its
 Home and Queue images are exact copies of frames 01 and 14 from the
 [isolated native capture](desktop/screenshots/native-redesign-93bc2d0/manifest.json);
 see the [implementation review](desktop/review-native-redesign.md). The
 environment preview and Catalog images are frames 05 and 09 of the
-[ADR 0003 capture](desktop/review-adr-0003.md).
+[ADR 0003 capture](desktop/review-adr-0003.md). The Plugins page image is from
+the [plugins capture](desktop/screenshots/plugins-58f8b7f/manifest.json); see
+the [plugins page review](desktop/review-plugins.md).
 
 ## Mounting the guide in Nimbus
 

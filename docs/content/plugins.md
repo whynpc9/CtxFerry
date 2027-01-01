@@ -46,20 +46,26 @@ ctxferry plugin mute t3os                         # off on this device; unmute u
 ```
 
 Scopes only add. To keep a plugin out of one Project, enable it for the others
-by Project or tag instead of everywhere. A change applies to new sessions.
+by Project or tag instead of everywhere; `plugin disable` with `--project` or
+`--tag` refuses when a wider scope would keep the plugin on there. A change
+applies to new sessions, and enabling warns when the whole context here passes
+10,000 characters.
 
 Some plugins have settings, which stay on this device. They go into agents'
-context, so never put a secret in one:
+context, so values that look like credentials are refused. An empty value
+clears a setting:
 
 ```sh
 ctxferry plugin set t3os hosts="my-box, my-other-box"
+ctxferry plugin set t3os hosts=
 ```
 
 ## See what it costs
 
 ```sh
-ctxferry plugin list          # state here and characters
-ctxferry plugin show t3os     # the exact text it injects here
+ctxferry plugin list              # state here and characters
+ctxferry plugin show t3os         # the exact text it injects here
+ctxferry plugin read t3os/handoff # read one guide directly (works outside a Project)
 ```
 
 One plugin can add at most 1,500 characters, and all of them together 4,096. A
@@ -109,8 +115,11 @@ From then on:
   device that knows the source, which is not shared.
 - You can remove a shared plugin, but not unshare it.
 
-If two devices update the plugin to different versions, sync reports a
-[conflict](recovery.md) and shows both texts.
+If two devices update the plugin to different versions, or one updates it while
+another removes it, sync reports a [conflict](recovery.md#resolve-a-record-conflict)
+and shows both texts. Removing a shared plugin supersedes enabling it on another
+device at the same time. If this workspace is not synced yet, nothing leaves
+this device until you run `ctxferry sync enable`.
 
 ## Use T3OS machines from every agent
 
@@ -167,13 +176,17 @@ format. CtxFerry's part is under `extensions`:
 }
 ```
 
+- CtxFerry refuses unknown members in `extensions["io.github.whynpc9.ctxferry"]`
+  and ignores other clients' extensions.
 - A file in `context/` is used only if the manifest lists it. Every condition in
   `when` must hold: `deviceTags` are tags of the device, including `<os>` and
   `<os>/<arch>`, and `settings` must have a value.
-- `{{host}}` inserts a setting. The fragment must require it in `when`. Each use
-  counts as 200 characters, the longest a setting can be, toward the 1,500.
+- `{{host}}` inserts a setting (one line of visible text, at most 200 bytes).
+  The fragment must require it in `when`. Each use counts as 200 characters,
+  the longest a setting can be, toward the 1,500.
 - A guide must be complete in its one file, and its `name` must match its
-  directory. Agents decide from the description whether to read it.
+  directory. Agents decide from the description whether to read it with
+  `ctxferry plugin read <plugin>/<guide>`.
 - The stored text may have 256 KiB. Hidden characters are refused.
 
 ## Next steps

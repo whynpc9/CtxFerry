@@ -71,7 +71,7 @@ that has one checkout on this device uses it.
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`, `--file <path\|->`, `--title <title>`, `--summary <text>`, `--scope <project\|tag:<name>\|global\|device>`, `--overlay`, `--if-revision <revision>` | Create or replace a named document. Use exactly one of `--body` or `--file`. A replacement keeps the title, summary and overlay setting unless passed again. Device-scoped documents stay local. `--overlay` makes a document part of the private AGENTS.md overlay. |
-| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`, `--dir <path>` | Print the private AGENTS.md overlay for the current directory as Markdown, for a session hook or agent instructions. `--format` prints the JSON that agent expects from its hook, for the workspace the agent names. Offline by default. With auto-sync enabled, the flag requests a refresh and waits up to three seconds. |
+| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`, `--dir <path>` | Print the private AGENTS.md overlay, active plugins and live facts for the current directory as Markdown, for a session hook or agent instructions. `--format` prints the JSON that agent expects from its hook, for the workspace the agent names. Offline by default. With auto-sync enabled, the flag requests a refresh and waits up to three seconds. |
 | `ctxferry context show` | `--variant <name>`, `--cursor <cursor>`, `--sync` | The agent landing page within 8 KiB: Project, environment, topology, execution, devices, and Resource and document indexes. |
 | `ctxferry context get <name>` | `--scope <scope>`, `--sync` | Read a document in device, Project, tag, then global scope, or in the explicitly selected scope. |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`, `--sync` | Search documents with literal keywords, at most 100 results per page. |
@@ -249,7 +249,7 @@ history.
 
 | Command | Command-specific flags | Purpose |
 | --- | --- | --- |
-| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, each Resource's endpoint on this device, and the agent Skill, instructions and hooks. |
+| `ctxferry doctor` | — | Report local Device capabilities, catalog and binding evidence, recorded sync state, optional dependencies, each Resource's endpoint on this device, the agent Skill, instructions and hooks, and active plugins. |
 
 `doctor` works offline and does not initialize or migrate a missing catalog,
 probe Resources, or perform live Git or provider authentication. A successful

@@ -10,6 +10,7 @@
 - [Context storage and query contracts](development/context-storage.md) describes schema migrations, indexing and response limits.
 - [Sync protocol and test transport](development/sync-protocol.md) describes the Git format, reconciliation rules and fault-injection scenarios.
 - [Native redesign review](development/desktop/review-native-redesign.md) records the running application, data state and screenshot provenance for the current desktop guide.
+- [Plugins page review](development/desktop/review-plugins.md) records the design council rounds, screenshots and independent review for the desktop Plugins page.
 - [Desktop acceptance](development/desktop/acceptance-28.md) covers the Overview, sync queue, remote checks and confirmed backups.
 - [Initial desktop implementation review](development/desktop/review-28.md) records the tested revision, screenshots and findings.
 - [Issue tracking](agents/issue-tracker.md), [triage labels](agents/triage-labels.md) and [domain documentation](agents/domain.md) describe contributor workflows.

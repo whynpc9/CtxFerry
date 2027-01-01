@@ -99,9 +99,10 @@ ctxferry context put subscriptions --overlay --scope device \
 `ctxferry context inject` 打印当前目录的叠加层：
 
 1. 先输出 global 叠加层，再按排序后的标签依次输出各标签的叠加层，接着输出 Project，最后输出 device。同一作用域内，同步文档在旧版仅限本机的文档之前，各自按名称排序。
-2. 一个简短的 `## CtxFerry` 实时信息块，包含检出目录和分支、设备、应用生效变体后的 env 变量名、关联 Project、各 Resource 生效的 SecretBinding 别名，以及参考文档名称。
+2. 此处有生效的[插件](plugins.md)时，按名称顺序输出 `## Plugins` 块，最多 4,096 个字符：包含每个插件匹配的片段，以及每篇指南的一行说明（`ctxferry plugin read <plugin>/<guide>`）。放不下的插件会整体略去，并附上提示指向 `ctxferry plugin list`。
+3. 一个简短的 `## CtxFerry` 实时信息块，包含检出目录和分支、设备、应用生效变体后的 env 变量名、关联 Project、各 Resource 生效的 SecretBinding 别名，以及参考文档名称。
 
-在已绑定 Project 之外，命令会打印 global 和 device 叠加层。没有可打印的内容时输出为空。命令只读取本地 catalog，不发起网络调用。catalog 需要升级时返回 `migration-required`。
+在已绑定 Project 之外，命令会打印 global 和 device 叠加层，以及在所有位置启用的插件。没有可打印的内容时输出为空。命令只读取本地 catalog，不发起网络调用。catalog 需要升级时返回 `migration-required`。
 
 实时信息块最多 8 KiB，列出本机生效的无凭据端点（包括父级继承和本机覆盖）、独立的 Project 密钥别名及逐次确认标记。已载入这些信息后，无需重复查询。
 

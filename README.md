@@ -41,7 +41,7 @@ cd cmd/ctxferry-desktop
 go run .
 ```
 
-Home, Projects, Artifacts, This device and Sync open the same local workspace as the CLI. Home lists what needs attention and opens where to resolve it. A Project's tabs cover its env and variants, auto-exec rules and trust, Context and the private AGENTS.md overlay, Resources, credentials, runs and artifacts, and Skills. Artifacts holds the Library, runs, uploads, the artifact store and retention across Projects. This device covers shims, agent delivery, providers and local records. Open **Approvals** to review pending requests, copy a command for your terminal or check the decision log. Sync separates automatic triggers from the OS service and shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
+Home, Projects, Artifacts, Plugins, This device and Sync open the same local workspace as the CLI. Home lists what needs attention and opens where to resolve it. A Project's tabs cover its env and variants, auto-exec rules and trust, Context and the private AGENTS.md overlay, Resources, credentials, runs and artifacts, and Skills. Artifacts holds the Library, runs, uploads, the artifact store and retention across Projects. Plugins manages third-party instructions, per-scope switches, device-local settings, updates and sharing. This device covers shims, agent delivery, providers and local records. Open **Approvals** to review pending requests, copy a command for your terminal or check the decision log. Sync separates automatic triggers from the OS service and shows the repository, queue and backup scope. See the [illustrated desktop guide](docs/content/desktop.md).
 
 ## Projects and topology
 
@@ -72,7 +72,7 @@ ctxferry context search "release"
 ctxferry context import ./notes.md --scan
 ```
 
-A document marked `--overlay` is part of your private `AGENTS.md`. Agents follow it without a file in the repository. `ctxferry context inject` prints global, tag, Project and device overlays in that order, followed by live facts including the active env and Resource binding aliases. Outside a bound Project it prints global and device overlays.
+A document marked `--overlay` is part of your private `AGENTS.md`. Agents follow it without a file in the repository. `ctxferry context inject` prints global, tag, Project and device overlays in that order, then any active plugins, followed by live facts including the active env and Resource binding aliases. Outside a bound Project it prints global and device overlays and plugins enabled everywhere.
 
 ```sh
 ctxferry context put review --overlay --scope tag:gitlab-internal \
@@ -84,7 +84,7 @@ ctxferry context inject
 
 Agents receive the overlay in one of two ways you choose. `ctxferry skill bootstrap install --instructions` writes a short managed block into the user-level instruction file of each agent found on the device, telling it to run `context inject` at the start of work. `ctxferry hook install <agent>` instead has the agent run it for every session, through a hook, extension or plugin. Supported agents are `claude-code`, `codex`, `pi`, `opencode`, `gemini-cli`, `copilot-cli` and `cursor`; see [which delivery each one supports](docs/content/context.md#deliver-the-overlay-to-agents). CtxFerry never installs a hook unasked.
 
-[Plugins](docs/content/plugins.md) add third-party instructions to that context, such as how to use your T3OS machines. Each one can be enabled everywhere, per Project or per tag, and adds nothing while it is off.
+[Plugins](docs/content/plugins.md) add third-party instructions to that context, such as how to use your T3OS machines. Each one can be enabled everywhere, per Project or per tag, and adds nothing while it is off. Plugins stay on this device until shared with `plugin share`; settings and `mute` always stay local.
 
 `context show` is the agent landing page. Within 8 KiB it reports the Project, this device and its tags, the current branch and the env variant that applies, topology, the env and variants, the other devices, and paginated indexes of Resources and documents. See the [context guide](docs/content/context.md).
 
@@ -219,7 +219,7 @@ A one-run grant covers the same directory, program and arguments. In Pi, review 
 
 ## Sync
 
-`sync enable --remote <private-repo>`, `sync preview` and `sync init --preview <id>` publish the Workspace to a private Git repository; `join <remote>` adds another device. Shared records, document bodies, Project env and SecretBinding references sync in plaintext; checkouts, endpoint overrides, local documents, provider sessions and trust never leave the device. See the [private sync guide](docs/content/sync.md).
+`sync enable --remote <private-repo>`, `sync preview` and `sync init --preview <id>` publish the Workspace to a private Git repository; `join <remote>` adds another device. Shared records, document bodies, Project env, shared plugins and SecretBinding references sync in plaintext; checkouts, endpoint overrides, local documents, unshared plugins, plugin settings, provider sessions and trust never leave the device. See the [private sync guide](docs/content/sync.md).
 
 After initial publication or join, opt in on this device with `ctxferry sync auto on`. Shared CLI edits trigger background sync. Managed hooks use `context inject --auto-sync` and wait up to three seconds for a refresh. Plain `context inject` stays offline. Use `ctxferry sync auto off` to opt out and `ctxferry sync uninstall-service` to remove a separately installed service.
 

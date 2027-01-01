@@ -57,7 +57,7 @@ ctxferry [global flags] <command> [arguments] [command flags]
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
 | `ctxferry context put <name>` | `--body <markdown>`、`--file <path\|->`、`--title <title>`、`--summary <text>`、`--scope <project\|tag:<name>\|global\|device>`、`--overlay`、`--if-revision <revision>` | 创建或替换命名文档。`--body` 和 `--file` 必须二选一。替换时保留标题、摘要和叠加层设置，除非再次传入。device 作用域的文档只保留在本机。`--overlay` 将文档加入私有 AGENTS.md 叠加层。 |
-| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`、`--dir <path>` | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层，供会话 hook 或 Agent 说明使用。`--format` 针对 Agent 指明的工作区，打印该 Agent 的 hook 所需的 JSON。默认离线只读。本机开启自动同步后，传入该选项可请求刷新，最多等待三秒。 |
+| `ctxferry context inject` | `--auto-sync`, `--format <markdown\|gemini-cli\|copilot-cli\|cursor>`、`--dir <path>` | 以 Markdown 打印当前目录的私有 AGENTS.md 叠加层、生效的插件和实时信息，供会话 hook 或 Agent 说明使用。`--format` 针对 Agent 指明的工作区，打印该 Agent 的 hook 所需的 JSON。默认离线只读。本机开启自动同步后，传入该选项可请求刷新，最多等待三秒。 |
 | `ctxferry context show` | `--variant <name>`、`--cursor <cursor>`、`--sync` | 8 KiB 以内的 Agent 入口页：Project、环境、拓扑、执行信息、设备，以及 Resource 和文档索引。 |
 | `ctxferry context get <name>` | `--scope <scope>`、`--sync` | 按 device、Project、标签、global 的顺序查找文档，也可显式指定作用域。 |
 | `ctxferry context search <keywords>` | `--cursor <cursor>`、`--sync` | 用字面关键词搜索文档，每页最多 100 条结果。 |
@@ -216,6 +216,6 @@ Artifact 字节按原样存储：不要添加包含 Secret 的文件。
 
 | 命令 | 命令专用参数 | 用途 |
 | --- | --- | --- |
-| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖，每个 Resource 在此设备上的端点，以及 Agent 的 Skill、说明和 hook。 |
+| `ctxferry doctor` | — | 报告本地 Device 能力、catalog 和绑定证据、已记录同步状态、可选依赖，每个 Resource 在此设备上的端点，Agent 的 Skill、说明和 hook，以及生效的插件。 |
 
 `doctor` 可以离线工作，不会初始化或迁移缺失的 catalog、探测 Resource，也不会执行实时 Git 或 Provider 身份验证。命令成功不代表报告的每项能力都健康；请检查[诊断](diagnostics.md)中的各项检查结果。

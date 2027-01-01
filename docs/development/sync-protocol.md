@@ -49,6 +49,24 @@ it is never overwritten. Routine sync and join use the same validated record for
   These bytes count toward the ordinary staging and routine publication
   budgets, including when an artifact references the same object.
   Install directories, link targets and ownership receipts are device-local.
+- Shared plugins are published as `plugin` records (workspace scope) and one
+  `plugin-scope` record per enabled scope (`workspace`, `tag:<name>`, or
+  `project`). Record IDs derive deterministically from the names, and
+  `mergeEqual` avoids conflicts when two devices arrive at the same state. A
+  `plugin` record carries manifest metadata, an optional credential-free public
+  HTTPS Git source (`source`, `subdir`, `ref`, `commit`; local paths and SSH
+  addresses are omitted), and file manifests pointing to `objects/<sha256>`
+  blobs (at most 256 KiB per plugin). `plugin-scope` depends on its `plugin`
+  record (and its Project for a Project scope). Removing a shared plugin
+  supersedes concurrent scope additions; concurrent version updates or
+  update-vs-removal require explicit conflict resolution (with `sync conflicts`
+  attaching file texts and choosing a local removal including pending dependent
+  scope deletions). Local `plugins` and `plugin_scopes` tables (schema v21; v22
+  guards against pre-sharing builds editing shared plugins without records)
+  project those records; settings and mute remain device-local. Because older
+  clients without `plugin` / `plugin-scope` stop syncing with
+  `unsupported-schema` (including on tombstones after removal), a workspace's
+  first `plugin share` requires a human outside an agent session.
 - README describes plaintext, repository-wide access, history and recovery limits.
 - Schema 4 adds local access configuration, immutable preview snapshots, stable
   structural export identities and pending/confirmed publication state. These

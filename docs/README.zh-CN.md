@@ -10,6 +10,7 @@
 - [Context 存储与查询约定](development/context-storage.md)介绍 schema 迁移、索引和响应限制。
 - [同步协议与测试传输](development/sync-protocol.md)介绍 Git 格式、协调规则和故障注入场景。
 - [原生重设计评审](development/desktop/review-native-redesign.md)记录当前桌面指南对应的运行应用、数据状态和截图来源。
+- [Plugins 页面评审](development/desktop/review-plugins.md)记录桌面 Plugins 页面的设计评审轮次、截图和独立评审结果。
 - [桌面验收](development/desktop/acceptance-28.md)涵盖 Overview、同步队列、远程检查和确认备份。
 - [初版桌面实现评审](development/desktop/review-28.md)记录测试版本、截图和发现。
 - [Issue 跟踪](agents/issue-tracker.md)、[分类标签](agents/triage-labels.md)和[领域文档](agents/domain.md)介绍贡献者工作流。
