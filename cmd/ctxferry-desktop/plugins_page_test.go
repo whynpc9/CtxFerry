@@ -224,6 +224,37 @@ func TestFirstPluginShareNeedsThePerson(t *testing.T) {
 	}
 }
 
+func TestPluginShareShowsTheTextItConfirms(t *testing.T) {
+	core, _, _ := setupPerfWorkspace(t)
+	dir := addTestPlugin(t, core, "demo", "OLD-TEXT")
+	d, w := pluginsDesktop(t, core)
+	old := d.plugins.data
+	writeTestPlugin(t, dir, "demo", "1.1.0", "NEW-TEXT")
+	plan, err := core.UpdatePlugin(t.Context(), "demo", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = core.UpdatePlugin(t.Context(), "demo", "", plan.Confirm); err != nil {
+		t.Fatal(err)
+	}
+	clickDesktopControl(t, w, "Share with your devices…")
+	d.plugins.data = old // The page is read again after the preview opens.
+	w.Frame()
+	clickDesktopControl(t, w, "Read context/all.md")
+	requireLabels(t, w, "NEW-TEXT")
+
+	share, err := core.SharePlugin(t.Context(), "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = core.SharePlugin(t.Context(), "demo", share.Confirm); err != nil {
+		t.Fatal(err)
+	}
+	clickDesktopControl(t, w, "Cancel")
+	clickDesktopControl(t, w, "Share with your devices…")
+	requireLabels(t, w, "Already shared")
+}
+
 func TestPluginResultIsDroppedAfterLeaving(t *testing.T) {
 	core, _, _ := setupPerfWorkspace(t)
 	addTestPlugin(t, core, "aa", "FIRST")

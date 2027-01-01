@@ -1448,10 +1448,14 @@ func (d *desktop) previewPluginShare(name string) {
 	p := &d.plugins
 	p.leave()
 	pluginWork(d, "share", false, func(ctx context.Context) (app.PluginShare, error) { return d.core.SharePlugin(ctx, name, "") }, func(share app.PluginShare) {
-		p.share, p.mode, p.opened = share, pluginShare, nil
-		if v := p.selected(); v == nil || v.Digest != share.Plugin.Digest {
-			d.loadPlugins() // The review shows the text of this digest.
+		if v := p.selected(); v == nil || v.Digest != share.Plugin.Digest || share.Confirm == "" {
+			d.loadPlugins() // It changed elsewhere since the page was read.
 		}
+		if share.Confirm == "" {
+			p.done, p.doneNote, p.doneSync = "Already shared", "The CLI or another window shared it.", false
+			return
+		}
+		p.share, p.mode, p.opened = share, pluginShare, nil
 	})
 }
 
@@ -1525,7 +1529,7 @@ func (d *desktop) pluginShareView() {
 				} else {
 					detail += " · guide, read on demand"
 				}
-				d.pluginFileRow(f.File, detail, v.Files[f.File], "", "")
+				d.pluginFileRow(f.File, detail, share.Text[f.File], "", "")
 			}
 		})
 		if !share.Syncing {
